@@ -1,0 +1,99 @@
+package app.iikanji.ime.engine
+
+import android.content.res.AssetManager
+
+/**
+ * かな漢字変換エンジン (third_party/shunti-kkc) の窓口。
+ *
+ * エンジンは 1 つのスレッドから使う前提。[complete] 以外は、同じ専用スレッドから呼ぶこと。
+ * 辞書とモデルは APK の資産 (無圧縮) をそのまま使う。
+ */
+class KkcEngine private constructor(private var handle: Long) {
+
+    /** 変換でモデル (shuntelligence) をどう使うか */
+    enum class Mode(val value: Int) {
+        /** 辞書のコストだけ */
+        DICTIONARY_ONLY(0),
+        /** 常にモデルを通す */
+        MODEL(1),
+        /** 辞書だけで変換し、1 位と 2 位が近いときだけモデルを通す */
+        STAGED(2),
+    }
+
+    /** 1 位の候補の語の区切り。ends[i] = i 語目の読みの終わり、lens[i] = i 語目の表記の長さ (どちらも UTF-16) */
+    class Segments(val ends: IntArray, val lens: IntArray)
+
+    /** 変換の結果。timesMs = [ラティス, ドラフト, エンコーダ, 区間と語, 上位 k] のミリ秒 */
+    class Result(val candidates: List<String>, val segments: Segments, val timesMs: DoubleArray)
+
+    val isOpen: Boolean get() = handle != 0L
+
+    /** モデルがカーソルの後ろの文脈を使うか (使わないなら [setRightContext] は不要) */
+    val usesRightContext: Boolean get() = handle != 0L && nativeHasRightContext(handle)
+
+    /**
+     * 変換する。
+     * @param leftContext 確定済みの左の文脈 (カーソルの前の文)
+     * @param kana 読み (ひらがな)
+     */
+    fun convert(leftContext: String, kana: String, max: Int = 10, mode: Mode = Mode.MODEL): Result {
+        val times = DoubleArray(5)
+        if (handle == 0L || kana.isEmpty()) return Result(emptyList(), Segments(IntArray(0), IntArray(0)), times)
+        val cands = nativeConvert(handle, leftContext, kana, max, mode.value, times).toList()
+        val seg = nativeLastSegments(handle)
+        val n = seg.size / 2
+        return Result(cands, Segments(IntArray(n) { seg[2 * it] }, IntArray(n) { seg[2 * it + 1] }), times)
+    }
+
+    /**
+     * 次の変換 1 回に、ローマ字で打ったキーの並びを渡す (英字のまま打った語の候補・打ち間違いの直しに使われる)。
+     * @param spanEnd 読みの i 文字目が keys の何文字目までで決まったか (読みと同じ長さ、単調増加)
+     */
+    fun setKeys(keys: String, spanEnd: IntArray) {
+        if (handle != 0L) nativeSetKeys(handle, keys, spanEnd)
+    }
+
+    /** 次の変換 1 回に、カーソルの後ろの文 (80 字ほど) を渡す */
+    fun setRightContext(text: String) {
+        if (handle != 0L) nativeSetRightContext(handle, text)
+    }
+
+    /** 予測: 読みが prefix で始まる辞書の語を、よく使う順に。変換と別のスレッドから呼んでもよい */
+    fun complete(prefix: String, max: Int = 5, maxExtra: Int = 6): List<String> =
+        if (handle == 0L || prefix.isEmpty()) emptyList() else nativeComplete(handle, prefix, maxExtra, max).toList()
+
+    fun setThreads(n: Int) {
+        if (handle != 0L) nativeSetThreads(handle, n)
+    }
+
+    fun close() {
+        if (handle != 0L) nativeClose(handle)
+        handle = 0L
+    }
+
+    companion object {
+        const val LEXICON = "kkc_lex.bin"
+        const val MODEL_STANDARD = "kkc_model.bin"
+        const val MODEL_LIGHT = "kkc_model_light.bin"
+
+        init {
+            System.loadLibrary("kkc")
+        }
+
+        /** 資産から開く。辞書かモデルが無い・読めないときは null */
+        fun open(assets: AssetManager, model: String = MODEL_STANDARD, threads: Int = 4): KkcEngine? {
+            val h = nativeOpen(assets, LEXICON, model, threads)
+            return if (h == 0L) null else KkcEngine(h)
+        }
+
+        @JvmStatic private external fun nativeOpen(am: AssetManager, lex: String, model: String, threads: Int): Long
+        @JvmStatic private external fun nativeClose(h: Long)
+        @JvmStatic private external fun nativeSetThreads(h: Long, n: Int)
+        @JvmStatic private external fun nativeConvert(h: Long, ctx: String, kana: String, max: Int, mode: Int, times: DoubleArray?): Array<String>
+        @JvmStatic private external fun nativeLastSegments(h: Long): IntArray
+        @JvmStatic private external fun nativeSetKeys(h: Long, keys: String, spanEnd: IntArray)
+        @JvmStatic private external fun nativeSetRightContext(h: Long, text: String)
+        @JvmStatic private external fun nativeHasRightContext(h: Long): Boolean
+        @JvmStatic private external fun nativeComplete(h: Long, prefix: String, maxExtra: Int, maxOut: Int): Array<String>
+    }
+}

@@ -1,0 +1,45 @@
+# shunti-kkc (取り込んだ変換エンジン)
+
+shunti IME のかな漢字変換エンジン (shuntelligence の推論エンジン) のうち、
+このアプリで使うソースだけを写したものです。
+
+| 項目 | 内容 |
+|---|---|
+| 取得元 | https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next |
+| ブランチ | `claude/harmonyos-japanese-ime-app-3OaxO` (リポジトリの既定ブランチ) |
+| コミット | `913605be286af133c5612141ff3ec26d226aba0e` (2026-12-15) |
+| ライセンス | ソース: MIT (`LICENSE`)。辞書・モデルは下記 |
+
+## 写したファイル
+
+`src/` は取得元の `entry/src/main/cpp/` から、次のファイルを**改変せずに**写しています。
+
+- `engine.cpp` / `engine.h` / `engine_simd.h` — 変換エンジン本体と公開 API (`kkc_*`)
+- `glide.cpp` / `glide.h` / `glide_nn.cpp` / `glide_nn.h` — なぞり入力 (engine.cpp が参照するためビルドに必要)
+- `pos_voice.h` / `voice_ph.inc` — 音声入力用の表 (engine.cpp が include するため必要)
+- `ai_learn.h` — 個人化学習 (将来 JNI から使う予定。現状は未使用)
+
+`LICENSE` / `THIRD_PARTY_NOTICES.md` / `DATA_SOURCES.md` / `ai_assets.json` も取得元の同じコミットから写しています。
+
+取得元の Android 用 JNI (`android/app/src/main/cpp/jni.cpp`) は写さず、
+このアプリ用の JNI (`app/src/main/cpp/kkc_jni.cpp`) を別に書いています。
+
+## 辞書とモデル
+
+辞書とモデルはリポジトリに含めず、`tools/fetch_engine_assets.ps1` で取得元の
+GitHub Releases (`shuntelligence-v9`) から `engine-assets/` に取得します (SHA-256 を検証)。
+
+| ファイル | 大きさ | ライセンス |
+|---|---|---|
+| `kkc_lex.bin` (辞書 shuntorge) | 約 96MB | 全体は CC BY-SA 4.0 (Wikipedia・JMdict 由来の語を含む)。内訳は `DATA_SOURCES.md` |
+| `kkc_model.bin` (shuntelligence S9、標準) | 約 8.3MB | MIT |
+| `kkc_model_light.bin` (shuntelligence XS6、軽量) | 約 2.7MB | MIT |
+
+アプリを配布するときは、アプリ内に `LICENSE` と `THIRD_PARTY_NOTICES.md` に相当する
+ライセンス表示 (辞書の帰属表示を含む) を出す必要があります。
+
+## 更新するとき
+
+1. 取得元の新しいコミットから同じファイルを写し、上の表のコミットを書き換える
+2. `ai_assets.json` も写し、`tools/fetch_engine_assets.ps1` で取得し直す
+3. `engine.h` の API に変更がないか確認し、必要なら `app/src/main/cpp/kkc_jni.cpp` を直す

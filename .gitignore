@@ -1,0 +1,20 @@
+# Gradle / Android Studio
+.gradle/
+build/
+/local.properties
+.idea/
+*.iml
+.cxx/
+.externalNativeBuild/
+captures/
+
+# 変換エンジンの辞書とモデル (tools/fetch_engine_assets.ps1 で取得する。約 110MB)
+/engine-assets/
+
+# ホストで試すエンジンの CLI のビルド結果
+/tools/engine-cli/out/
+
+# 署名鍵
+*.jks
+*.keystore
+keystore.properties
