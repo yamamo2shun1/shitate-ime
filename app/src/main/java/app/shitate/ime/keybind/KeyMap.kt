@@ -22,6 +22,14 @@ enum class KeyAction {
     NEXT_CANDIDATE,
     /** 前の候補 */
     PREV_CANDIDATE,
+    /** 左の文節へ移る (変換中) */
+    FOCUS_LEFT,
+    /** 右の文節へ移る (変換中) */
+    FOCUS_RIGHT,
+    /** 選んでいる文節を 1 字縮める (変換中) */
+    SHRINK_SEGMENT,
+    /** 選んでいる文節を 1 字伸ばす (変換中) */
+    EXTEND_SEGMENT,
     /** 1 文字消す */
     BACKSPACE,
     /** 取り消す (入力中なら変換前の文字列を消す、変換中なら変換をやめて読みに戻る) */

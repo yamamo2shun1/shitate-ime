@@ -20,8 +20,11 @@ class KkcEngine private constructor(private var handle: Long) {
         STAGED(2),
     }
 
-    /** 1 位の候補の語の区切り。ends[i] = i 語目の読みの終わり、lens[i] = i 語目の表記の長さ (どちらも UTF-16) */
-    class Segments(val ends: IntArray, val lens: IntArray)
+    /**
+     * 1 位の候補の語の区切り。ends[i] = i 語目の読みの終わり、lens[i] = i 語目の表記の長さ (どちらも UTF-16)。
+     * lids / rids = i 語目の品詞の左右 ID (取れなかったときは空)
+     */
+    class Segments(val ends: IntArray, val lens: IntArray, val lids: IntArray = IntArray(0), val rids: IntArray = IntArray(0))
 
     /** 変換の結果。timesMs = [ラティス, ドラフト, エンコーダ, 区間と語, 上位 k] のミリ秒 */
     class Result(val candidates: List<String>, val segments: Segments, val timesMs: DoubleArray)
@@ -42,7 +45,13 @@ class KkcEngine private constructor(private var handle: Long) {
         val cands = nativeConvert(handle, leftContext, kana, max, mode.value, times).toList()
         val seg = nativeLastSegments(handle)
         val n = seg.size / 2
-        return Result(cands, Segments(IntArray(n) { seg[2 * it] }, IntArray(n) { seg[2 * it + 1] }), times)
+        val pos = nativeLastSegmentPos(handle).takeIf { it.size == seg.size } ?: IntArray(0)
+        val m = pos.size / 2
+        return Result(
+            cands,
+            Segments(IntArray(n) { seg[2 * it] }, IntArray(n) { seg[2 * it + 1] }, IntArray(m) { pos[2 * it] }, IntArray(m) { pos[2 * it + 1] }),
+            times,
+        )
     }
 
     /**
@@ -80,6 +89,9 @@ class KkcEngine private constructor(private var handle: Long) {
             System.loadLibrary("kkc")
         }
 
+        /** 品詞 ID ごとの文節の分類 (1 = 付属語・2 = 接頭・3 = サ変接続の名詞・4 = サ変の動詞・0 = 自立語) */
+        val posClasses: String by lazy { nativePosClasses() }
+
         /** 資産から開く。辞書かモデルが無い・読めないときは null */
         fun open(assets: AssetManager, model: String = MODEL_STANDARD, threads: Int = 4): KkcEngine? {
             val h = nativeOpen(assets, LEXICON, model, threads)
@@ -91,6 +103,8 @@ class KkcEngine private constructor(private var handle: Long) {
         @JvmStatic private external fun nativeSetThreads(h: Long, n: Int)
         @JvmStatic private external fun nativeConvert(h: Long, ctx: String, kana: String, max: Int, mode: Int, times: DoubleArray?): Array<String>
         @JvmStatic private external fun nativeLastSegments(h: Long): IntArray
+        @JvmStatic private external fun nativeLastSegmentPos(h: Long): IntArray
+        @JvmStatic private external fun nativePosClasses(): String
         @JvmStatic private external fun nativeSetKeys(h: Long, keys: String, spanEnd: IntArray)
         @JvmStatic private external fun nativeSetRightContext(h: Long, text: String)
         @JvmStatic private external fun nativeHasRightContext(h: Long): Boolean

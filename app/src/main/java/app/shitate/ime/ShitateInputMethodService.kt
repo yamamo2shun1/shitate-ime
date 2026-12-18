@@ -4,6 +4,10 @@ import android.graphics.Typeface
 import android.inputmethodservice.InputMethodService
 import android.inputmethodservice.InputMethodService.Insets
 import android.os.Build
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.BackgroundColorSpan
+import android.text.style.UnderlineSpan
 import android.text.InputType
 import android.util.Log
 import android.util.TypedValue
@@ -34,8 +38,9 @@ import app.shitate.ime.romaji.RomajiTable
  *
  * - 物理キーボードのキーを [onKeyDown] で受け、キー設定 ([KeyMap]) とローマ字表 ([RomajiTable]) で処理する
  * - 変換前の文字列は入力欄に下線つきで出し (setComposingText)、Enter などで確定する
- * - Space で変換エンジン ([EngineWorker]) が文全体を変換し、候補の帯に並べる。
- *   Space / Shift+Space で選び、Enter か候補のタップで確定する (文節の区切り直しはまだない)
+ * - Space で変換エンジン ([EngineWorker]) が文全体を変換し、文節に分ける ([Conversion])。
+ *   ← → で文節を移り、Shift+← → で選んでいる文節を縮める・伸ばす。選んでいる文節の候補を候補の帯に並べ、
+ *   Space / Shift+Space で選び、Enter か候補のタップで確定する
  *
  * ローマ字表とキー設定は assets の既定のもの (romaji_default.tsv / keymap_default.tsv) に、
  * アプリの内部領域 (filesDir) に romaji_user.tsv / keymap_user.tsv があればその項目を上書きで足す。
@@ -224,6 +229,10 @@ class ShitateInputMethodService : InputMethodService() {
             }
             KeyAction.NEXT_CANDIDATE -> moveCandidate(+1)
             KeyAction.PREV_CANDIDATE -> moveCandidate(-1)
+            KeyAction.FOCUS_LEFT -> conversion?.let { if (it.focusLeft()) showConversion() }
+            KeyAction.FOCUS_RIGHT -> conversion?.let { if (it.focusRight()) showConversion() }
+            KeyAction.SHRINK_SEGMENT -> conversion?.let { if (it.shrink()) showConversion() }
+            KeyAction.EXTEND_SEGMENT -> conversion?.let { if (it.extend()) showConversion() }
             KeyAction.BACKSPACE -> if (converting) {
                 cancelConversion()
             } else {
@@ -252,7 +261,7 @@ class ShitateInputMethodService : InputMethodService() {
 
     // ---- 変換 ----
 
-    /** 変換前の文字列を変換エンジンで変換し、1 位の候補を入力欄に出す */
+    /** 変換前の文字列を変換エンジンで変換して文節に分け、1 位の候補を入力欄に出す */
     private fun startConversion() {
         val ic = currentInputConnection ?: return
         // 入力欄に出ている変換前の文字列の長さ (左の文脈から除くため)。pending をかなにしきる前に測る
@@ -266,8 +275,7 @@ class ShitateInputMethodService : InputMethodService() {
         val before = ic.getTextBeforeCursor(LEFT_CONTEXT + shownLength, 0)?.toString().orEmpty()
         val left = before.dropLast(shownLength).takeLast(LEFT_CONTEXT)
         val right = ic.getTextAfterCursor(RIGHT_CONTEXT, 0)?.toString().orEmpty()
-        val candidates = engine.convert(EngineWorker.Request(left, reading, right, composer.keys, composer.spanEnd))
-        conversion = Conversion.build(reading, candidates)
+        conversion = Conversion.start(engine, left, reading, right, composer.keys, composer.spanEnd)
         showConversion()
     }
 
@@ -277,16 +285,23 @@ class ShitateInputMethodService : InputMethodService() {
         showConversion()
     }
 
+    /** 変換中の文字列を入力欄に出す (全体に下線、選んでいる文節に背景の色)。選んでいる文節の候補を帯に並べる */
     private fun showConversion() {
         val c = conversion ?: return
-        currentInputConnection?.setComposingText(c.current, 1)
+        c.loadFocused()
+        val text = SpannableString(c.text)
+        text.setSpan(UnderlineSpan(), 0, text.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+        if (c.segments.size > 1) {
+            text.setSpan(BackgroundColorSpan(SELECTED_COLOR), c.focusStart, c.focusEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        currentInputConnection?.setComposingText(text, 1)
         updateViews()
     }
 
-    /** 選んでいる候補を確定する */
+    /** 文節ごとに選んでいる候補をつないで確定する */
     private fun commitConversion() {
         val c = conversion ?: return
-        currentInputConnection?.commitText(c.current, 1)
+        currentInputConnection?.commitText(c.text, 1)
         conversion = null
         composer.clear()
         updateViews()
@@ -408,23 +423,24 @@ class ShitateInputMethodService : InputMethodService() {
             candidateScroll?.scrollTo(0, 0)
             return
         }
-        // 候補を番号つきで並べる。選んでいる候補に色を付け、タップでその候補を確定する
+        // 選んでいる文節の候補を番号つきで並べる。選んでいる候補に色を付け、タップでその候補を選んで全体を確定する
         val pad = dp(10)
         var selectedView: View? = null
-        c.candidates.forEachIndexed { i, text ->
+        val seg = c.focused
+        seg.candidates.forEachIndexed { i, text ->
             val chip = TextView(this).apply {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
                 isSingleLine = true
                 this.text = getString(R.string.ime_candidate, i + 1, text)
                 setPadding(pad, pad / 2, pad, pad / 2)
-                if (i == c.index) setBackgroundColor(SELECTED_COLOR)
+                if (i == seg.index) setBackgroundColor(SELECTED_COLOR)
                 setOnClickListener {
                     conversion?.select(i)
                     commitConversion()
                 }
             }
             row.addView(chip, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-            if (i == c.index) selectedView = chip
+            if (i == seg.index) selectedView = chip
         }
         // 選んでいる候補が見えるように帯を送る
         selectedView?.let { v -> candidateScroll?.post { candidateScroll?.smoothScrollTo(maxOf(0, v.left - pad * 2), 0) } }

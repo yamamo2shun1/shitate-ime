@@ -19,6 +19,9 @@ shunti IME のかな漢字変換エンジン (shuntelligence の推論エンジ�
 - `pos_voice.h` / `voice_ph.inc` — 音声入力用の表 (engine.cpp が include するため必要)
 - `ai_learn.h` — 個人化学習 (将来 JNI から使う予定。現状は未使用)
 
+`src/pos_classes.h` だけは、取得元の PC 版 `desktop/core/pos_classes.h` から**改変せずに**写しています
+(品詞 ID ごとの文節の分類の表。mozc の id.def から生成されたもの。JNI で変換の結果を文節にまとめるのに使う)。
+
 `LICENSE` / `THIRD_PARTY_NOTICES.md` / `DATA_SOURCES.md` / `ai_assets.json` も取得元の同じコミットから写しています。
 
 取得元の Android 用 JNI (`android/app/src/main/cpp/jni.cpp`) は写さず、
@@ -41,7 +44,7 @@ GitHub Releases (`shuntelligence-v9`) から `engine-assets/` に取得します
 
 ## 更新するとき
 
-1. 取得元の新しいコミットから同じファイルを写し、上の表のコミットを書き換える
+1. 取得元の新しいコミットから同じファイル (`desktop/core/pos_classes.h` を含む) を写し、上の表のコミットを書き換える
 2. `ai_assets.json` も写し、`tools/fetch_engine_assets.ps1` で取得し直す
 3. `engine.h` の API に変更がないか確認し、必要なら `app/src/main/cpp/kkc_jni.cpp` を直す
 4. 取得元の `THIRD_PARTY_NOTICES.md`・`DATA_SOURCES.md` の差分を見て、アプリのライセンス表示を

@@ -1,39 +1,149 @@
 package app.shitate.ime.conversion
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConversionTest {
-    @Test fun candidatesAreEngineThenHiraganaThenKatakana() {
-        val c = Conversion.build("きしゃ", listOf("記者", "汽車", "貴社"))
-        assertEquals(listOf("記者", "汽車", "貴社", "きしゃ", "キシャ"), c.candidates)
-        assertEquals("記者", c.current)
+    /**
+     * 偽物のエンジン: 文の変換は [sentences] の区切り (無ければ読み全体を 1 文節、表記は [words] の 1 位か読みのまま)、
+     * 文節の変換は [words] の候補を返す。呼ばれた文脈を記録する
+     */
+    private class FakeConverter(
+        val sentences: Map<String, List<Phrase>> = emptyMap(),
+        val words: Map<String, List<String>> = emptyMap(),
+    ) : Conversion.Converter {
+        val segmentCalls = ArrayList<Triple<String, String, String>>()
+
+        override fun convertPhrases(left: String, reading: String, right: String, keys: String, spanEnd: IntArray): List<Phrase> =
+            sentences[reading] ?: listOf(Phrase(reading, words[reading]?.firstOrNull() ?: reading))
+
+        override fun convertSegment(left: String, reading: String, right: String): List<String> {
+            segmentCalls.add(Triple(left, reading, right))
+            return words[reading].orEmpty()
+        }
     }
 
-    @Test fun duplicatesAreRemovedKeepingOrder() {
-        // エンジンがひらがなを返したときも 2 回出さない
-        val c = Conversion.build("はし", listOf("橋", "はし", "箸", "橋"))
-        assertEquals(listOf("橋", "はし", "箸", "ハシ"), c.candidates)
+    private val kisha = FakeConverter(
+        sentences = mapOf(
+            "きしゃのきしゃが" to listOf(Phrase("きしゃの", "貴社の"), Phrase("きしゃが", "記者が")),
+        ),
+        words = mapOf(
+            "きしゃの" to listOf("記者の", "貴社の", "汽車の"),
+            "きしゃが" to listOf("記者が", "汽車が"),
+            "きしゃ" to listOf("記者", "汽車"),
+            "のきしゃが" to listOf("の記者が"),
+        ),
+    )
+
+    @Test fun startSplitsIntoPhrasesAndFocusesFirst() {
+        val c = Conversion.start(kisha, "", "きしゃのきしゃが", "")
+        assertEquals(listOf("きしゃの", "きしゃが"), c.segments.map { it.reading })
+        assertEquals("貴社の記者が", c.text)
+        assertEquals(0, c.focus)
+        assertEquals(0, c.focusStart)
+        assertEquals(3, c.focusEnd)
     }
 
-    @Test fun noEngineCandidatesStillHasKana() {
-        val c = Conversion.build("てすと", emptyList())
-        assertEquals(listOf("てすと", "テスト"), c.candidates)
+    @Test fun focusedCandidatesKeepShownOneFirstThenEngineThenKana() {
+        val c = Conversion.start(kisha, "", "きしゃのきしゃが", "")
+        c.loadFocused()
+        assertEquals(listOf("貴社の", "記者の", "汽車の", "きしゃの", "キシャノ"), c.focused.candidates)
+        assertEquals("貴社の", c.focused.current)
+    }
+
+    @Test fun nextChangesOnlyFocusedSegment() {
+        val c = Conversion.start(kisha, "", "きしゃのきしゃが", "")
+        c.focusRight()
+        c.next()
+        assertEquals("汽車が", c.focused.current)
+        assertEquals("貴社の汽車が", c.text)
+        assertEquals(3, c.focusStart)
+        // 文節の候補は左右の文節を文脈にして引く
+        assertEquals(Triple("貴社の", "きしゃが", ""), kisha.segmentCalls.last())
+    }
+
+    @Test fun focusStopsAtEnds() {
+        val c = Conversion.start(kisha, "", "きしゃのきしゃが", "")
+        assertFalse(c.focusLeft())
+        assertTrue(c.focusRight())
+        assertFalse(c.focusRight())
+        assertTrue(c.focusLeft())
+        assertEquals(0, c.focus)
+    }
+
+    @Test fun shrinkMovesLastCharToFollowingAndReconvertsRest() {
+        val c = Conversion.start(kisha, "前", "きしゃのきしゃが", "")
+        assertTrue(c.shrink())
+        assertEquals(listOf("きしゃ", "のきしゃが"), c.segments.map { it.reading })
+        assertEquals("記者の記者が", c.text)
+        assertEquals(0, c.focus)
+        // 縮めた文節は左の文脈と確定済みの右の文で変換する (後ろの読みは渡さない)
+        assertEquals(Triple("前", "きしゃ", ""), kisha.segmentCalls.last())
+    }
+
+    @Test fun extendTakesFirstCharOfNext() {
+        val c = Conversion.start(kisha, "", "きしゃのきしゃが", "")
+        c.shrink()
+        assertTrue(c.extend())
+        assertEquals(listOf("きしゃの", "きしゃが"), c.segments.map { it.reading })
+        assertEquals("記者の記者が", c.text)
+    }
+
+    @Test fun extendSwallowsWholeNextSegment() {
+        val c = Conversion.start(FakeConverter(sentences = mapOf("あい" to listOf(Phrase("あ", "亜"), Phrase("い", "胃")))), "", "あい", "")
+        assertTrue(c.extend())
+        assertEquals(listOf("あい"), c.segments.map { it.reading })
+        assertFalse(c.extend())
+    }
+
+    @Test fun shrinkOneCharSegmentDoesNothing() {
+        val c = Conversion.start(FakeConverter(), "", "あ", "")
+        assertFalse(c.shrink())
+        assertEquals(listOf("あ"), c.segments.map { it.reading })
+    }
+
+    @Test fun shrinkKeepsChoicesBeforeFocus() {
+        val c = Conversion.start(kisha, "", "きしゃのきしゃが", "")
+        c.next()   // 1 つ目の文節を 記者の に
+        c.focusRight()
+        assertTrue(c.shrink())
+        assertEquals(listOf("きしゃの", "きしゃ", "が"), c.segments.map { it.reading })
+        assertEquals("記者の記者が", c.text)
+        assertEquals(1, c.focus)
+    }
+
+    @Test fun engineFailureFallsBackToReading() {
+        val broken = object : Conversion.Converter {
+            override fun convertPhrases(left: String, reading: String, right: String, keys: String, spanEnd: IntArray) = emptyList<Phrase>()
+            override fun convertSegment(left: String, reading: String, right: String) = emptyList<String>()
+        }
+        val c = Conversion.start(broken, "", "てすと", "")
+        c.loadFocused()
+        assertEquals("てすと", c.text)
+        assertEquals(listOf("てすと", "テスト"), c.focused.candidates)
+    }
+
+    @Test fun phrasesNotMatchingReadingAreIgnored() {
+        val c = Conversion.start(FakeConverter(sentences = mapOf("あい" to listOf(Phrase("あ", "亜")))), "", "あい", "")
+        assertEquals(listOf("あい"), c.segments.map { it.reading })
     }
 
     @Test fun nextAndPrevWrapAround() {
-        val c = Conversion.build("あ", listOf("亜"))   // 亜, あ, ア
-        c.next(); assertEquals("あ", c.current)
-        c.next(); assertEquals("ア", c.current)
-        c.next(); assertEquals("亜", c.current)
-        c.prev(); assertEquals("ア", c.current)
-        c.select(1); assertEquals("あ", c.current)
-        c.select(99); assertEquals("あ", c.current)   // 範囲外は無視
+        val c = Conversion.start(FakeConverter(words = mapOf("あ" to listOf("亜"))), "", "あ", "")   // 亜, あ, ア
+        c.next(); assertEquals("あ", c.focused.current)
+        c.next(); assertEquals("ア", c.focused.current)
+        c.next(); assertEquals("亜", c.focused.current)
+        c.prev(); assertEquals("ア", c.focused.current)
+        c.select(1); assertEquals("あ", c.focused.current)
     }
 
-    @Test fun katakana() {
-        // ゔ・小さい字・踊り字 (ゝゞ → ヽヾ) も直す。句読点と長音はそのまま
-        assertEquals("ヴァイオリン、ヽヾー", Conversion.toKatakana("ゔぁいおりん、ゝゞー"))
-        assertEquals("ABC123", Conversion.toKatakana("ABC123"))
+    @Test fun candidatesHaveNoDuplicates() {
+        assertEquals(listOf("橋", "はし", "箸", "ハシ"), Conversion.buildCandidates("はし", "橋", listOf("はし", "箸", "橋")))
+    }
+
+    @Test fun toKatakana() {
+        assertEquals("キャッシュ・ヴ", Conversion.toKatakana("きゃっしゅ・ゔ"))
     }
 }

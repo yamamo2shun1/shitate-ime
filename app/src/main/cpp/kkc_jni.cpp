@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "engine.h"
+#include "pos_classes.h"
 
 namespace {
 
@@ -134,6 +135,29 @@ extern "C" JNIEXPORT jintArray JNICALL Java_app_shitate_ime_engine_KkcEngine_nat
     jintArray a = env->NewIntArray(jsize(v.size()));
     if (!v.empty()) env->SetIntArrayRegion(a, 0, jsize(v.size()), v.data());
     return a;
+}
+
+// 直前の変換の 1 位の候補の語ごとの品詞の左右 ID: [左0, 右0, 左1, 右1, ...] (辞書に無い語は名詞の ID)。
+// nativeConvert と同じスレッドで、その直後に呼ぶ。語を文節にまとめるのに使う
+extern "C" JNIEXPORT jintArray JNICALL Java_app_shitate_ime_engine_KkcEngine_nativeLastSegmentPos(JNIEnv* env, jclass, jlong p) {
+    Handle* h = as_handle(p);
+    int32_t lids[512], rids[512];
+    int n = h ? kkc_last_segment_pos(h->e, lids, rids, 512) : 0;
+    if (n < 0) n = 0;
+    std::vector<jint> v;
+    v.reserve(size_t(n) * 2);
+    for (int i = 0; i < n; i++) {
+        v.push_back(lids[i]);
+        v.push_back(rids[i]);
+    }
+    jintArray a = env->NewIntArray(jsize(v.size()));
+    if (!v.empty()) env->SetIntArrayRegion(a, 0, jsize(v.size()), v.data());
+    return a;
+}
+
+// 品詞 ID ごとの文節の分類 (pos_classes.h の POS_CLASSES。1 = 付属語・2 = 接頭・3 = サ変接続の名詞・4 = サ変の動詞・0 = 自立語)
+extern "C" JNIEXPORT jstring JNICALL Java_app_shitate_ime_engine_KkcEngine_nativePosClasses(JNIEnv* env, jclass) {
+    return env->NewStringUTF(shunti::POS_CLASSES);
 }
 
 // 次の変換 1 回に、打ったキーの並びと「読みの i 文字目がキーの何文字目までで決まったか」を渡す

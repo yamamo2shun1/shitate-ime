@@ -2,6 +2,9 @@ package app.shitate.ime.engine
 
 import android.content.res.AssetManager
 import android.util.Log
+import app.shitate.ime.conversion.Conversion
+import app.shitate.ime.conversion.Phrase
+import app.shitate.ime.conversion.Phrases
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -11,23 +14,14 @@ import java.util.concurrent.TimeUnit
  *
  * エンジンは 1 つのスレッドから使う前提なので、開く・変換する・閉じるをすべてこのスレッドで行う。
  * 開くのには 1 秒ほどかかるので [open] は待たずに戻る。
- * [convert] は結果を待って返す (キーの順番どおりに処理するため)。まだ開けていない・時間切れのときは空を返す。
+ * 変換は結果を待って返す (キーの順番どおりに処理するため)。まだ開けていない・時間切れのときは空を返す。
  */
-class EngineWorker(private val assets: AssetManager) {
+class EngineWorker(private val assets: AssetManager) : Conversion.Converter {
     private val executor: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "kkc-engine") }
     private var engine: KkcEngine? = null   // 専用スレッドからだけ触る
 
     @Volatile var isReady: Boolean = false
         private set
-
-    /** 変換に必要な情報。keys / spanEnd は打ったキーの並び (読みと長さが合うときだけ使う) */
-    class Request(
-        val leftContext: String,
-        val kana: String,
-        val rightContext: String,
-        val keys: String,
-        val spanEnd: IntArray,
-    )
 
     fun open() {
         executor.execute {
@@ -38,22 +32,43 @@ class EngineWorker(private val assets: AssetManager) {
         }
     }
 
-    fun convert(req: Request, max: Int = 20, timeoutMs: Long = 2000): List<String> {
-        val future = executor.submit<List<String>> {
-            val e = engine ?: return@submit emptyList()
-            if (req.keys.isNotEmpty() && req.spanEnd.size == req.kana.length) e.setKeys(req.keys, req.spanEnd)
-            if (req.rightContext.isNotEmpty() && e.usesRightContext) e.setRightContext(req.rightContext)
+    /**
+     * 読みを文として変換し、1 位の候補を文節に分ける。
+     * keys / spanEnd は打ったキーの並び (読みと長さが合うときだけ使う)
+     */
+    override fun convertPhrases(left: String, reading: String, right: String, keys: String, spanEnd: IntArray): List<Phrase> =
+        call(emptyList()) { e ->
+            if (keys.isNotEmpty() && spanEnd.size == reading.length) e.setKeys(keys, spanEnd)
+            if (right.isNotEmpty() && e.usesRightContext) e.setRightContext(right.take(RIGHT_CONTEXT))
             val t0 = System.nanoTime()
-            val r = e.convert(req.leftContext, req.kana, max)
-            Log.d(TAG, "変換 ${req.kana} -> ${r.candidates.firstOrNull()} (%.1f ms)".format((System.nanoTime() - t0) / 1e6))
-            r.candidates
+            val r = e.convert(left.takeLast(LEFT_CONTEXT), reading, max = 1)
+            val top = r.candidates.firstOrNull() ?: return@call emptyList()
+            val seg = r.segments
+            val words = Phrases.words(reading, top, seg.ends, seg.lens, seg.lids, seg.rids)
+            val phrases = if (words == null) listOf(Phrase(reading, top)) else Phrases.group(words, posClass)
+            Log.d(TAG, "変換 $reading -> ${phrases.joinToString("|") { it.surface }} (%.1f ms)".format((System.nanoTime() - t0) / 1e6))
+            phrases
+        }
+
+    /** 読みを 1 つの文節として変換した候補 (良い順) */
+    override fun convertSegment(left: String, reading: String, right: String): List<String> =
+        call(emptyList()) { e ->
+            if (right.isNotEmpty() && e.usesRightContext) e.setRightContext(right.take(RIGHT_CONTEXT))
+            e.convert(left.takeLast(LEFT_CONTEXT), reading, max = MAX_CANDIDATES).candidates
+        }
+
+    /** 専用のスレッドで [block] を動かして結果を待つ。まだ開けていない・時間切れのときは [default] */
+    private fun <T> call(default: T, timeoutMs: Long = 2000, block: (KkcEngine) -> T): T {
+        val future = executor.submit<T> {
+            val e = engine ?: return@submit default
+            block(e)
         }
         return try {
             future.get(timeoutMs, TimeUnit.MILLISECONDS)
         } catch (t: Exception) {
             Log.w(TAG, "変換できませんでした: $t")
             future.cancel(false)
-            emptyList()
+            default
         }
     }
 
@@ -68,5 +83,14 @@ class EngineWorker(private val assets: AssetManager) {
 
     private companion object {
         const val TAG = "ShitateEngine"
+
+        /** 変換に使う左の文脈 (カーソルの前の文) と右の文脈 (後ろの文) の字数 */
+        const val LEFT_CONTEXT = 40
+        const val RIGHT_CONTEXT = 80
+
+        /** 文節の候補の数 */
+        const val MAX_CANDIDATES = 20
+
+        val posClass: (Int) -> Char by lazy { Phrases.classOf(KkcEngine.posClasses) }
     }
 }

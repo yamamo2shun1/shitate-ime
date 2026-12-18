@@ -14,7 +14,7 @@ https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next
 
 ## 1. 変換エンジン shunti-kkc — MIT License
 
-shunti IME のかな漢字変換エンジンのソース (engine.cpp ほか) を改変せずにビルドしたものです。品詞の表の一部 (pos_voice.h) は mozc の id.def から作られています (mozc の表示は 3. の「mozc」)。
+shunti IME のかな漢字変換エンジンのソース (engine.cpp ほか) を改変せずにビルドしたものです。品詞の表の一部 (pos_voice.h、pos_classes.h) は mozc の id.def から作られています (mozc の表示は 3. の「mozc」)。
 
 ```
 MIT License

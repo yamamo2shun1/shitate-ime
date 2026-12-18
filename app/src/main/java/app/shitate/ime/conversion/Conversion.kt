@@ -1,41 +1,178 @@
 package app.shitate.ime.conversion
 
 /**
- * 変換中の状態: 読みと候補の並び、いま選んでいる候補。
+ * 変換中の状態: 文節ごとの読みと候補、いま選んでいる (フォーカスのある) 文節。
  *
- * 候補の並びは [build] で作る (エンジンの候補の後ろに、ひらがな・カタカナを足す)。
- * Android に依存しない (単体テストで確かめる)。
+ * - 変換を始めると、文全体を変換して 1 位の候補を文節に分ける ([start])
+ * - 文節を左右に移り ([focusLeft] / [focusRight])、選んでいる文節の候補を選ぶ ([next] / [prev] / [select])
+ * - 選んでいる文節を 1 字縮める・伸ばす ([shrink] / [extend]) と、その文節を変換し直し、後ろは文として変換し直す
+ *
+ * エンジンは [Converter] を通して呼ぶ (単体テストでは偽物に差し替える)。Android に依存しない。
  */
-class Conversion private constructor(val reading: String, val candidates: List<String>) {
+class Conversion private constructor(
+    private val converter: Converter,
+    /** 変換前の文字列の左右の文 (確定済み)。文節を変換し直すときの文脈に使う */
+    private val leftContext: String,
+    private val rightContext: String,
+    segments: List<Segment>,
+) {
+    /** 変換エンジンの窓口 */
+    interface Converter {
+        /** 読みを文として変換し、1 位の候補を文節に分けたもの。変換できなければ空 */
+        fun convertPhrases(left: String, reading: String, right: String, keys: String = "", spanEnd: IntArray = IntArray(0)): List<Phrase>
 
-    var index: Int = 0
+        /** 読みを 1 つの文節として変換した候補 (良い順)。変換できなければ空 */
+        fun convertSegment(left: String, reading: String, right: String): List<String>
+    }
+
+    /** 文節 1 つ。候補は、フォーカスが来たときにエンジンで引き直して増やす ([loaded]) */
+    class Segment internal constructor(val reading: String, first: String) {
+        var candidates: List<String> = buildCandidates(reading, first, emptyList())
+            internal set
+        var index: Int = 0
+            internal set
+        internal var loaded = false
+        val current: String get() = candidates[index]
+    }
+
+    private val segs: MutableList<Segment> = segments.toMutableList()
+
+    val segments: List<Segment> get() = segs
+
+    /** いま選んでいる文節の番号 */
+    var focus: Int = 0
         private set
 
-    val current: String get() = candidates[index]
+    val focused: Segment get() = segs[focus]
+
+    /** 読み全体 */
+    val reading: String get() = segs.joinToString("") { it.reading }
+
+    /** 入力欄に出す文字列 (文節ごとに選んでいる候補をつないだもの) */
+    val text: String get() = segs.joinToString("") { it.current }
+
+    /** [text] の中で、選んでいる文節の始まりと終わり */
+    val focusStart: Int get() = segs.subList(0, focus).sumOf { it.current.length }
+    val focusEnd: Int get() = focusStart + focused.current.length
+
+    // ---- 候補 ----
+
+    /** 選んでいる文節の候補を、エンジンで引き直していなければ引き直す (候補の帯に並べる前に呼ぶ) */
+    fun loadFocused() {
+        val s = focused
+        if (s.loaded) return
+        val current = s.current
+        val more = converter.convertSegment(leftOf(focus), s.reading, rightOf(focus))
+        s.candidates = buildCandidates(s.reading, current, more)
+        s.index = 0
+        s.loaded = true
+    }
 
     fun next() {
-        index = (index + 1) % candidates.size
+        loadFocused()
+        val s = focused
+        s.index = (s.index + 1) % s.candidates.size
     }
 
     fun prev() {
-        index = (index - 1 + candidates.size) % candidates.size
+        loadFocused()
+        val s = focused
+        s.index = (s.index - 1 + s.candidates.size) % s.candidates.size
     }
 
     fun select(i: Int) {
-        if (i in candidates.indices) index = i
+        loadFocused()
+        if (i in focused.candidates.indices) focused.index = i
     }
+
+    // ---- 文節の移動 ----
+
+    /** 左の文節へ。左端なら何もしない (false) */
+    fun focusLeft(): Boolean {
+        if (focus == 0) return false
+        focus--
+        return true
+    }
+
+    /** 右の文節へ。右端なら何もしない (false) */
+    fun focusRight(): Boolean {
+        if (focus == segs.lastIndex) return false
+        focus++
+        return true
+    }
+
+    // ---- 区切り直し ----
+
+    /** 選んでいる文節を 1 字縮める (縮めた字は後ろの文節の頭になる)。1 字の文節なら何もしない (false) */
+    fun shrink(): Boolean {
+        val s = focused
+        if (s.reading.length <= 1) return false
+        resegment(s.reading.dropLast(1))
+        return true
+    }
+
+    /** 選んでいる文節を 1 字伸ばす (後ろの文節の頭の字を取り込む)。最後の文節なら何もしない (false) */
+    fun extend(): Boolean {
+        if (focus == segs.lastIndex) return false
+        resegment(focused.reading + segs[focus + 1].reading.first())
+        return true
+    }
+
+    /**
+     * 選んでいる文節の読みを [newReading] にして変換し直す。残りの読みは文として変換し直して文節に分ける。
+     * 前の文節で選んだ候補はそのまま残す。
+     */
+    private fun resegment(newReading: String) {
+        val rest = segs.subList(focus, segs.size).joinToString("") { it.reading }.substring(newReading.length)
+        val left = leftOf(focus)
+        // 右の文脈には確定済みの文だけを渡す (後ろの読みはひらがなのままなので、文脈に入れると候補がひらがなに寄る)
+        val focusCands = converter.convertSegment(left, newReading, rightContext)
+        val seg = Segment(newReading, focusCands.firstOrNull { it.isNotEmpty() } ?: newReading).apply {
+            candidates = buildCandidates(newReading, current, focusCands)
+            loaded = true
+        }
+        val tail = if (rest.isEmpty()) emptyList() else phrasesOrWhole(left + seg.current, rest, rightContext).map { Segment(it.reading, it.surface) }
+        while (segs.size > focus) segs.removeAt(segs.lastIndex)
+        segs.add(seg)
+        segs.addAll(tail)
+    }
+
+    private fun phrasesOrWhole(left: String, reading: String, right: String): List<Phrase> =
+        validPhrases(reading, converter.convertPhrases(left, reading, right)) ?: listOf(Phrase(reading, reading))
+
+    /** 文節 i の左の文脈 (確定済みの文 + 前の文節で選んでいる候補) */
+    private fun leftOf(i: Int): String = leftContext + segs.subList(0, i).joinToString("") { it.current }
+
+    /** 文節 i の右の文脈 (後ろの文節で選んでいる候補 + 確定済みの文) */
+    private fun rightOf(i: Int): String = segs.subList(i + 1, segs.size).joinToString("") { it.current } + rightContext
 
     companion object {
         /**
-         * エンジンの候補 (良い順) から変換の状態を作る。エンジンが候補を返さなくても、
-         * ひらがな・カタカナの候補は必ず入るので、候補が空になることはない。
+         * 変換を始める: 読み全体を文として変換し、1 位の候補を文節に分ける。
+         * エンジンが変換できなくても、読みのまま (ひらがな) の文節 1 つになるので、文節が空になることはない。
          */
-        fun build(reading: String, engineCandidates: List<String>): Conversion {
+        fun start(converter: Converter, left: String, reading: String, right: String,
+                  keys: String = "", spanEnd: IntArray = IntArray(0)): Conversion {
+            val phrases = validPhrases(reading, converter.convertPhrases(left, reading, right, keys, spanEnd))
+                ?: listOf(Phrase(reading, reading))
+            return Conversion(converter, left, right, phrases.map { Segment(it.reading, it.surface) })
+        }
+
+        /** 文節の読みをつなぐと [reading] になり、どの文節も空でなければそのまま。そうでなければ null */
+        private fun validPhrases(reading: String, phrases: List<Phrase>): List<Phrase>? =
+            phrases.takeIf { p -> p.isNotEmpty() && p.all { it.reading.isNotEmpty() && it.surface.isNotEmpty() } && p.joinToString("") { it.reading } == reading }
+
+        /**
+         * 文節の候補の並び: [first] (いま出している候補) を先頭に、エンジンの候補、ひらがな、カタカナの順 (重なりは除く)。
+         * ひらがな・カタカナは必ず入るので、候補が空になることはない。
+         */
+        fun buildCandidates(reading: String, first: String, engineCandidates: List<String>): List<String> {
             val list = LinkedHashSet<String>()
+            if (first.isNotEmpty()) list.add(first)
             engineCandidates.filterTo(list) { it.isNotEmpty() }
             list.add(reading)
             list.add(toKatakana(reading))
-            return Conversion(reading, list.toList())
+            return list.toList()
         }
 
         /** ひらがなをカタカナにする (ぁ〜ゖ・ゝゞ。それ以外の字はそのまま) */

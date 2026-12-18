@@ -2,7 +2,8 @@
 # 1 行 1 項目: 状態 <TAB> キー <TAB> 動作。# で始まる行と空行は読み飛ばす。
 #   状態: Direct (直接入力) / Precomposition (かな入力・入力前) / Composition (かな入力・入力中) / Conversion (変換中)
 #   キー: Ctrl+Space のように修飾キー (Ctrl / Alt / Shift / Meta) と + でつなぐ
-#   動作: Commit / Convert / NextCandidate / PrevCandidate / Backspace / Cancel / ToggleMode / KanaMode / DirectMode / None
+#   動作: Commit / Convert / NextCandidate / PrevCandidate / FocusLeft / FocusRight / ShrinkSegment / ExtendSegment /
+#         Backspace / Cancel / ToggleMode / KanaMode / DirectMode / None
 # 表に無いキーは、かな入力中・変換中なら文字として打ち (変換中は選んでいる候補を確定してから)、それ以外はアプリにそのまま渡す。
 
 # かな入力と直接入力の切り替え (どの状態でも。入力中・変換中なら確定してから切り替える)
@@ -43,14 +44,14 @@ Composition	Backspace	Backspace
 Composition	Ctrl+H	Backspace
 Composition	Escape	Cancel
 Composition	Ctrl+G	Cancel
-# カーソル移動は文節の操作をつけるまで何もしない (変換前の文字列が崩れないように)
+# カーソル移動は何もしない (変換前の文字列が崩れないように)
 Composition	Left	None
 Composition	Right	None
 Composition	Up	None
 Composition	Down	None
 Composition	Tab	None
 
-# 変換中 (文全体を 1 つの候補として選ぶ。文節の区切り直しは後で)
+# 変換中: 選んでいる文節の候補を選ぶ
 Conversion	Space	NextCandidate
 Conversion	Henkan	NextCandidate
 Conversion	Down	NextCandidate
@@ -66,5 +67,12 @@ Conversion	Escape	Cancel
 Conversion	Ctrl+G	Cancel
 Conversion	Backspace	Cancel
 Conversion	Ctrl+H	Cancel
-Conversion	Left	None
-Conversion	Right	None
+# 変換中: 文節を移る (← →)・区切りを直す (Shift+← → で選んでいる文節を縮める・伸ばす)。Ctrl でも同じ操作ができる
+Conversion	Left	FocusLeft
+Conversion	Right	FocusRight
+Conversion	Shift+Left	ShrinkSegment
+Conversion	Shift+Right	ExtendSegment
+Conversion	Ctrl+B	FocusLeft
+Conversion	Ctrl+F	FocusRight
+Conversion	Ctrl+I	ShrinkSegment
+Conversion	Ctrl+O	ExtendSegment
