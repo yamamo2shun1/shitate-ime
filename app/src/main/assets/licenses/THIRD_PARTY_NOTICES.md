@@ -8,6 +8,7 @@ Shitate IME のアプリに入っているものだけを載せています。
 - Kotlin 標準ライブラリ — Apache License 2.0
 - LLVM libc++ (lib/*/libkkc.so に静的リンク) — Apache License 2.0 with LLVM Exceptions
 - フォント Noto Sans JP の「あ」の字形 (アプリのアイコン res/drawable/ic_launcher_foreground.xml、res/drawable/ic_launcher_monochrome.xml) — SIL Open Font License 1.1
+- 英単語の予測の一覧 wordfreq (assets/english_words.tsv) — CC BY-SA 4.0 (内訳は 7.)
 
 変換エンジン・モデル・辞書の取得元:
 https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next
@@ -385,3 +386,18 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
+
+## 7. 英単語の予測の一覧 wordfreq — CC BY-SA 4.0
+
+英字の面で打つときの英単語の予測に使う一覧 (assets/english_words.tsv) は、wordfreq 3.1.1 (Robyn Speer、https://github.com/rspeer/wordfreq/) の英語の単語の頻度から、英字だけの語 (アポストロフィ 1 つまでの短縮形を含む) を、よく使う順に上から 30,000 語取り出し、単語と頻度 (Zipf 値の 100 倍) の一覧に加工したものです (一人称の i は I にしています)。wordfreq のデータは Creative Commons Attribution-ShareAlike 4.0 で配布されています。
+ライセンス: https://creativecommons.org/licenses/by-sa/4.0/
+
+wordfreq の英語のデータは、次の出典に由来します (wordfreq の README の記載のとおり)。
+
+- Google Books Ngrams (http://books.google.com/ngrams) と Google Books Syntactic Ngrams。Google Books Ngram Viewer を出典として示します。
+- Wikipedia, the free encyclopedia (http://www.wikipedia.org)、ParaCrawl (https://paracrawl.eu)、The Leeds Internet Corpus (University of Leeds Centre for Translation Studies、http://corpus.leeds.ac.uk/list.html) — Creative Commons のライセンスの出典
+- OPUS OpenSubtitles 2018 (http://opus.nlpl.eu/OpenSubtitles.php)。データは OpenSubtitles (http://www.opensubtitles.org/) に由来します。
+- SUBTLEX の単語の一覧 (SUBTLEX-US、SUBTLEX-UK ほか)。Marc Brysbaert らが作成したもので、http://crr.ugent.be/programs-data/subtitle-frequencies で自由に (無償で) 入手できるデータです。
+  - Brysbaert, M. & New, B. (2009). Moving beyond Kucera and Francis: A Critical Evaluation of Current Word Frequency Norms and the Introduction of a New and Improved Word Frequency Measure for American English. Behavior Research Methods, 41 (4), 977-990.
+  - van Heuven, W. J., Mandera, P., Keuleers, E., & Brysbaert, M. (2014). SUBTLEX-UK: A new and improved word frequency database for British English. The Quarterly Journal of Experimental Psychology, 67(6), 1176-1190.
+- NewsCrawl 2014、GlobalVoices、OSCAR などのニュースとウェブの文章、Twitter の統計 (wordfreq の README の「Sources and supported languages」)

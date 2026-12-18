@@ -40,6 +40,7 @@ import app.shitate.ime.conversion.CharForm
 import app.shitate.ime.conversion.CharForms
 import app.shitate.ime.conversion.Conversion
 import app.shitate.ime.conversion.EmojiTable
+import app.shitate.ime.conversion.EnglishWords
 import app.shitate.ime.conversion.Learning
 import app.shitate.ime.conversion.Predictions
 import app.shitate.ime.conversion.Reconversion
@@ -189,6 +190,22 @@ class ShitateInputMethodService : InputMethodService() {
         }
     }
 
+    /** 英単語の予測に使う一覧 (初めて英字の面で打つときに assets から読む) */
+    private val englishWords: EnglishWords by lazy {
+        try {
+            assets.open(ENGLISH_WORDS).bufferedReader(Charsets.UTF_8).use { EnglishWords.parse(it.readText()) }
+        } catch (e: IOException) {
+            Log.w(TAG, "英単語の一覧を読めませんでした: $e")
+            EnglishWords.EMPTY
+        }
+    }
+
+    /**
+     * 画面のキーボードの英字の面で打っている英単語 (確定前。入力欄には下線付きで出す)。
+     * 打つたびに英単語の予測を出し、空白・↵・英字でない字・候補のタップで確定する
+     */
+    private val alphaWord = StringBuilder()
+
     /** エンジンに入れたユーザー辞書の版 ([UserDictionaryStore.version]) */
     private var dictionaryVersion = -1
 
@@ -279,7 +296,8 @@ class ShitateInputMethodService : InputMethodService() {
         // 欄を離れたら修飾キーの印を消す (次のキーの知らせで読み直す)
         modifiers = Modifiers.NONE
         // 欄を離れたら、変換前の文字列・選んでいる候補は見えているまま確定扱いにする
-        if (!composer.isEmpty || conversion != null) currentInputConnection?.finishComposingText()
+        if (!composer.isEmpty || conversion != null || alphaWord.isNotEmpty()) currentInputConnection?.finishComposingText()
+        alphaWord.setLength(0)
         composer.clear()
         conversion = null
         predictions = Predictions.EMPTY
@@ -295,8 +313,9 @@ class ShitateInputMethodService : InputMethodService() {
         // 入力中・変換中にカーソルが変換前の文字列の外へ動いた (画面をタップしたなど): 見えているまま確定扱いにする。
         // 変換前の文字列が無い (candidatesStart < 0) 知らせは見ない: 確定 (commitText) の直後に次の文字を打つと、
         // 確定のときの古い知らせが新しい入力の後に届き、打ちかけの「k」などを確定してしまうため
-        val active = !composer.isEmpty || conversion != null
+        val active = !composer.isEmpty || conversion != null || alphaWord.isNotEmpty()
         if (active && candidatesStart >= 0 && (newSelStart != candidatesEnd || newSelEnd != candidatesEnd)) {
+            alphaWord.setLength(0)
             composer.clear()
             conversion = null
             predictions = Predictions.EMPTY
@@ -351,6 +370,8 @@ class ShitateInputMethodService : InputMethodService() {
         if (passthrough || currentInputConnection == null || KeyEvent.isModifierKey(keyCode)) {
             return super.onKeyDown(keyCode, event)
         }
+        // 画面のキーボードの英字の面で打ちかけの英単語は、外付けキーボードのキーが来たら確定する
+        if (alphaWord.isNotEmpty()) commitAlphaWord(null)
         val state = currentState()
         val action = keyMap.lookup(state, KeyStroke.from(event))
         // 確定の取り消しは確定の直後だけ: ほかのキーを押したら控えを消す (確定するキーなら、下で新しい控えを作る)
@@ -501,6 +522,7 @@ class ShitateInputMethodService : InputMethodService() {
 
     private fun setMode(m: Mode) {
         if (m == mode) return
+        if (alphaWord.isNotEmpty()) commitAlphaWord(null)
         if (conversion != null) commitConversion() else if (!composer.isEmpty) commitComposing()
         // モードを変えるときの確定は取り消せない (取り消すとモードと状態が食い違う)
         lastCommit = null
@@ -909,8 +931,55 @@ class ShitateInputMethodService : InputMethodService() {
         override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 
-    /** 帯に候補が並んでいるか (変換中か、入力中で予測があるとき) */
-    private fun hasCandidates(): Boolean = conversion != null || (!composer.isEmpty && !predictions.isEmpty)
+    /** 帯に候補が並んでいるか (変換中か、入力中・英単語を打っている途中で予測があるとき) */
+    private fun hasCandidates(): Boolean =
+        conversion != null || ((!composer.isEmpty || alphaWord.isNotEmpty()) && !predictions.isEmpty)
+
+    /** 英単語の予測を、打ちかけの英単語で引き直す: 覚えた英単語、英単語の一覧 (よく使う順) の順 */
+    private fun updateAlphaPredictions() {
+        val typed = alphaWord.toString()
+        if (typed.isEmpty()) {
+            predictions = Predictions.EMPTY
+            return
+        }
+        val lower = typed.lowercase()
+        val learned = learningOrNull()?.completions(EnglishWords.LEARNING_PREFIX + lower, MAX_LEARNED_PREDICTIONS).orEmpty()
+        val words = englishWords.complete(lower, MAX_PREDICTIONS)
+        predictions = Predictions.build(typed, (learned + words).map { EnglishWords.applyCase(typed, it) }, MAX_PREDICTIONS)
+    }
+
+    /** 打ちかけの英単語を確定する ([word] が null でなければ、その予測の候補で確定する)。確定した英単語は学習で覚える */
+    private fun commitAlphaWord(word: String?) {
+        val text = word ?: alphaWord.toString()
+        alphaWord.setLength(0)
+        predictions = Predictions.EMPTY
+        val ic = currentInputConnection
+        if (text.isEmpty()) ic?.finishComposingText() else ic?.commitText(text, 1)
+        learnEnglish(text)
+        updateViews()
+    }
+
+    /** 確定した英単語を覚える (2 字以上で、英字とアポストロフィだけのもの)。読みは「en:」と小文字の英単語 */
+    private fun learnEnglish(word: String) {
+        if (!learnAllowed || word.length < 2) return
+        if (!word.withIndex().all { (i, c) -> EnglishWords.isWordChar(c, i > 0) }) return
+        LearningStore.get(this).record(EnglishWords.LEARNING_PREFIX + word.lowercase(), word, Learning.today())
+        LearningStore.markDirty()
+        mainHandler.removeCallbacks(saveLearning)
+        mainHandler.postDelayed(saveLearning, SAVE_DELAY_MS)
+    }
+
+    /** 予測の候補を押した: その候補で確定する (英単語なら、確定して空白を入れる) */
+    private fun pickPrediction(i: Int) {
+        if (alphaWord.isNotEmpty()) {
+            val word = predictions.items.getOrNull(i) ?: return
+            commitAlphaWord(word)
+            currentInputConnection?.commitText(" ", 1)
+            return
+        }
+        predictions.select(i)
+        commitComposing()
+    }
 
     private fun toggleCandidateList() {
         candidatesExpanded = !candidatesExpanded
@@ -951,8 +1020,7 @@ class ShitateInputMethodService : InputMethodService() {
             predictions.items.forEachIndexed { i, text ->
                 val chip = candidateChip(i, text, i == predictions.index) {
                     candidatesExpanded = false
-                    predictions.select(i)
-                    commitComposing()
+                    pickPrediction(i)
                 }
                 flow.addView(chip)
                 if (i == predictions.index) selectedView = chip
@@ -987,6 +1055,7 @@ class ShitateInputMethodService : InputMethodService() {
 
     /** アプリの設定を開く (入力中・変換中なら確定してから、キーボードを閉じて開く) */
     private fun openSettings() {
+        if (alphaWord.isNotEmpty()) commitAlphaWord(null)
         if (conversion != null) commitConversion() else if (!composer.isEmpty) commitComposing()
         lastCommit = null
         requestHideSelf(0)
@@ -1085,8 +1154,8 @@ class ShitateInputMethodService : InputMethodService() {
                 ImeState.CONVERSION -> getString(R.string.key_next_candidate)
                 else -> getString(R.string.key_space)
             },
-            enter = when (state) {
-                ImeState.COMPOSITION, ImeState.CONVERSION -> getString(R.string.key_commit)
+            enter = when {
+                state == ImeState.COMPOSITION || state == ImeState.CONVERSION || alphaWord.isNotEmpty() -> getString(R.string.key_commit)
                 else -> enterLabel()
             },
             undoEnabled = state == ImeState.PRECOMPOSITION && lastCommit != null,
@@ -1198,8 +1267,17 @@ class ShitateInputMethodService : InputMethodService() {
                 }
                 var text = key.at(dir) ?: return
                 if (shift > 0 && text.length == 1 && text[0] in 'a'..'z') text = text.uppercase()
-                commitDirect(text)
                 if (shift == 1) shift = 0
+                // 英字 (と語の途中のアポストロフィ) は英単語として確定前に持ち、予測を出す。
+                // パスワードなどの欄は予測を出さず、そのまま入れる
+                if (!passthrough && text.length == 1 && EnglishWords.isWordChar(text[0], alphaWord.isNotEmpty())) {
+                    alphaWord.append(text)
+                    currentInputConnection?.setComposingText(alphaWord, 1)
+                    updateAlphaPredictions()
+                    updateViews()
+                    return
+                }
+                commitDirect(text)
             }
             SoftPage.NUMBER -> commitDirect(key.at(dir) ?: return)
         }
@@ -1212,6 +1290,28 @@ class ShitateInputMethodService : InputMethodService() {
         // 確定の取り消しは確定の直後だけ (物理キーと同じ)
         val undo = lastCommit
         lastCommit = null
+        // 英字の面で打ちかけの英単語: ⌫ は 1 字消し、↵ は確定だけ。ほかのキーは確定してから動く (空白なら確定して空白を入れる)
+        if (alphaWord.isNotEmpty()) {
+            when (key) {
+                FlickKeyboardView.ActionKey.BACKSPACE -> {
+                    alphaWord.setLength(alphaWord.length - 1)
+                    if (alphaWord.isEmpty()) {
+                        ic.setComposingText("", 1)
+                        ic.finishComposingText()
+                    } else {
+                        ic.setComposingText(alphaWord, 1)
+                    }
+                    updateAlphaPredictions()
+                    updateViews()
+                    return
+                }
+                FlickKeyboardView.ActionKey.ENTER -> {
+                    commitAlphaWord(null)
+                    return
+                }
+                else -> commitAlphaWord(null)
+            }
+        }
         when (key) {
             FlickKeyboardView.ActionKey.UNDO -> if (state == ImeState.PRECOMPOSITION) {
                 lastCommit = undo
@@ -1258,6 +1358,7 @@ class ShitateInputMethodService : InputMethodService() {
     /** 文字列をそのまま入力欄に入れる (入力中・変換中なら先に確定する) */
     private fun commitDirect(text: String) {
         val ic = currentInputConnection ?: return
+        if (alphaWord.isNotEmpty()) commitAlphaWord(null)
         if (conversion != null) commitConversion() else if (!composer.isEmpty) commitComposing()
         lastCommit = null
         ic.commitText(text, 1)
@@ -1265,6 +1366,7 @@ class ShitateInputMethodService : InputMethodService() {
 
     /** 面を かな → 英字 → 数字 の順に替える (パスワード・数字の欄は英字と数字だけ)。かなの面ならかな入力、ほかは直接入力 */
     private fun cyclePage() {
+        if (alphaWord.isNotEmpty()) commitAlphaWord(null)
         val order = if (passthrough) listOf(SoftPage.ALPHA, SoftPage.NUMBER) else SoftPage.entries
         softPage = order[(order.indexOf(softPage) + 1) % order.size]
         shift = 0
@@ -1318,17 +1420,17 @@ class ShitateInputMethodService : InputMethodService() {
         row.removeAllViews()
         val c = conversion
         if (c == null) {
+            // 打ちかけ (かなの読み、または英字の面の英単語)。無ければ案内
+            val typing = if (alphaWord.isNotEmpty()) alphaWord.toString() else composer.display
             row.addView(TextView(this).apply {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
                 isSingleLine = true
-                setTextColor(if (composer.isEmpty) colors.hint else colors.text)
-                text = if (composer.isEmpty) {
+                setTextColor(if (typing.isEmpty()) colors.hint else colors.text)
+                text = typing.ifEmpty {
                     getString(if (mode == Mode.KANA) R.string.ime_hint_kana else R.string.ime_hint_direct)
-                } else {
-                    composer.display
                 }
             })
-            if (composer.isEmpty || predictions.isEmpty) {
+            if (typing.isEmpty() || predictions.isEmpty) {
                 candidateScroll?.scrollTo(0, 0)
                 return
             }
@@ -1336,10 +1438,7 @@ class ShitateInputMethodService : InputMethodService() {
             val pad = dp(10)
             var selectedView: View? = null
             predictions.items.forEachIndexed { i, text ->
-                val chip = candidateChip(i, text, i == predictions.index) {
-                    predictions.select(i)
-                    commitComposing()
-                }
+                val chip = candidateChip(i, text, i == predictions.index) { pickPrediction(i) }
                 row.addView(chip, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { if (i == 0) marginStart = pad })
                 if (i == predictions.index) selectedView = chip
             }
@@ -1395,6 +1494,9 @@ class ShitateInputMethodService : InputMethodService() {
 
         /** 絵文字・顔文字の表 (assets の中のファイル名) */
         const val EMOJI_TABLE = "emoji_table.tsv"
+
+        /** 英単語の予測に使う一覧 (assets の中のファイル名) */
+        const val ENGLISH_WORDS = "english_words.tsv"
 
         /** 画面のキーボードの配置と、記号・絵文字の一覧 (assets の中のファイル名) */
         const val KEYBOARD_LAYOUT = "keyboard_layout.tsv"
