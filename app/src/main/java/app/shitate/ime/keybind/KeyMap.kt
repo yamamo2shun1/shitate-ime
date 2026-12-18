@@ -18,9 +18,9 @@ enum class KeyAction {
     COMMIT,
     /** 変換する */
     CONVERT,
-    /** 次の候補 */
+    /** 次の候補 (変換中は選んでいる文節の候補、入力中は予測の候補) */
     NEXT_CANDIDATE,
-    /** 前の候補 */
+    /** 前の候補 (変換中は選んでいる文節の候補、入力中は予測の候補) */
     PREV_CANDIDATE,
     /** 左の文節へ移る (変換中) */
     FOCUS_LEFT,

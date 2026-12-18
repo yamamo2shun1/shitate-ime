@@ -26,6 +26,7 @@ import android.widget.TextView
 import app.shitate.ime.config.ConfigKind
 import app.shitate.ime.config.UserConfig
 import app.shitate.ime.conversion.Conversion
+import app.shitate.ime.conversion.Predictions
 import app.shitate.ime.engine.EngineWorker
 import app.shitate.ime.keybind.ImeState
 import app.shitate.ime.keybind.KeyAction
@@ -40,6 +41,7 @@ import app.shitate.ime.romaji.RomajiTable
  *
  * - 物理キーボードのキーを [onKeyDown] で受け、キー設定 ([KeyMap]) とローマ字表 ([RomajiTable]) で処理する
  * - 変換前の文字列は入力欄に下線つきで出し (setComposingText)、Enter などで確定する
+ * - 入力中は読みで始まる語 (予測) を候補の帯に並べ、Tab / ↓ で選んで Enter かタップで確定する
  * - 押している修飾キー (Ctrl・Shift・Alt・Meta) と、入っている Caps Lock を候補の帯のモードの横に出す
  * - Space で変換エンジン ([EngineWorker]) が文全体を変換し、文節に分ける ([Conversion])。
  *   ← → で文節を移り、Shift+← → で選んでいる文節を縮める・伸ばす。選んでいる文節の候補を候補の帯に並べ、
@@ -60,6 +62,9 @@ class ShitateInputMethodService : InputMethodService() {
 
     /** 変換中の状態 (変換していなければ null) */
     private var conversion: Conversion? = null
+
+    /** 入力中の予測の候補 (読みが短い・直接入力のときは空) */
+    private var predictions = Predictions.EMPTY
 
     /** パスワード・数字の欄など、IME で手を加えずにキーをそのまま渡す欄か */
     private var passthrough = false
@@ -118,6 +123,7 @@ class ShitateInputMethodService : InputMethodService() {
         if (UserConfig.stamp(this) != settingsStamp) loadSettings()
         composer.clear()
         conversion = null
+        predictions = Predictions.EMPTY
         consumedKeys.clear()
         passthrough = isPassthrough(attribute)
         // 物理キーボードのときは入力の画面 (ソフトキーボード) が出ないので、候補の帯でモード・変換前の文字列・候補を見せる
@@ -132,6 +138,7 @@ class ShitateInputMethodService : InputMethodService() {
         if (!composer.isEmpty || conversion != null) currentInputConnection?.finishComposingText()
         composer.clear()
         conversion = null
+        predictions = Predictions.EMPTY
         super.onFinishInput()
     }
 
@@ -145,6 +152,7 @@ class ShitateInputMethodService : InputMethodService() {
         if (active && candidatesStart >= 0 && (newSelStart != candidatesEnd || newSelEnd != candidatesEnd)) {
             composer.clear()
             conversion = null
+            predictions = Predictions.EMPTY
             currentInputConnection?.finishComposingText()
             updateViews()
         }
@@ -200,8 +208,8 @@ class ShitateInputMethodService : InputMethodService() {
             // キーボードの配列 (US / JIS) に合わせた文字。Shift も含めて KeyCharacterMap に任せる
             val ch = event.getUnicodeChar(event.metaState)
             if (ch in 0x21..0x7e) {
-                // 変換中に文字を打ったら、選んでいる候補を確定してから次の入力を始める
-                if (conversion != null) commitConversion()
+                // 変換中・予測を選んでいるときに文字を打ったら、選んでいる候補を確定してから次の入力を始める
+                if (conversion != null) commitConversion() else if (predictions.selected != null) commitComposing()
                 composer.input(ch.toChar())
                 updateComposing()
                 consumedKeys.add(keyCode)
@@ -248,24 +256,38 @@ class ShitateInputMethodService : InputMethodService() {
         when (action) {
             KeyAction.COMMIT -> if (converting) commitConversion() else commitComposing()
             KeyAction.CONVERT -> when (state) {
-                ImeState.COMPOSITION -> startConversion()
+                ImeState.COMPOSITION -> {
+                    // 予測を選んでいたら読みに戻してから変換する
+                    if (predictions.selected != null) {
+                        predictions.clearSelection()
+                        showComposing()
+                    }
+                    startConversion()
+                }
                 ImeState.CONVERSION -> moveCandidate(+1)
                 else -> Unit
             }
-            KeyAction.NEXT_CANDIDATE -> moveCandidate(+1)
-            KeyAction.PREV_CANDIDATE -> moveCandidate(-1)
+            KeyAction.NEXT_CANDIDATE -> if (converting) moveCandidate(+1) else movePrediction(+1)
+            KeyAction.PREV_CANDIDATE -> if (converting) moveCandidate(-1) else movePrediction(-1)
             KeyAction.FOCUS_LEFT -> conversion?.let { if (it.focusLeft()) showConversion() }
             KeyAction.FOCUS_RIGHT -> conversion?.let { if (it.focusRight()) showConversion() }
             KeyAction.SHRINK_SEGMENT -> conversion?.let { if (it.shrink()) showConversion() }
             KeyAction.EXTEND_SEGMENT -> conversion?.let { if (it.extend()) showConversion() }
             KeyAction.BACKSPACE -> if (converting) {
                 cancelConversion()
+            } else if (predictions.selected != null) {
+                // 予測を選んでいるときは、選ぶのをやめて読みに戻る
+                predictions.clearSelection()
+                showComposing()
             } else {
                 composer.backspace()
                 updateComposing()
             }
             KeyAction.CANCEL -> if (converting) {
                 cancelConversion()
+            } else if (predictions.selected != null) {
+                predictions.clearSelection()
+                showComposing()
             } else {
                 composer.clear()
                 updateComposing()
@@ -329,6 +351,7 @@ class ShitateInputMethodService : InputMethodService() {
         currentInputConnection?.commitText(c.text, 1)
         conversion = null
         composer.clear()
+        predictions = Predictions.EMPTY
         updateViews()
     }
 
@@ -340,9 +363,17 @@ class ShitateInputMethodService : InputMethodService() {
 
     // ---- 入力欄への反映 ----
 
+    /** 変換前の文字列が変わった: 入力欄に出し直し、予測を引き直す */
     private fun updateComposing() {
+        predictions.clearSelection()
+        showComposing()
+        requestPredictions()
+    }
+
+    /** 入力欄に変換前の文字列 (予測を選んでいればその候補) を出す */
+    private fun showComposing() {
         val ic = currentInputConnection ?: return
-        val text = composer.display
+        val text = predictions.selected ?: composer.display
         if (text.isEmpty()) {
             ic.setComposingText("", 1)
             ic.finishComposingText()
@@ -352,9 +383,41 @@ class ShitateInputMethodService : InputMethodService() {
         updateViews()
     }
 
+    /**
+     * 読みで始まる語を引く (待たずに戻り、結果が来たら帯に並べる)。
+     * 結果が来るまでは前の予測を出しておく (打つたびに帯が消えてちらつかないように)
+     */
+    private fun requestPredictions() {
+        val prefix = composer.kana
+        if (mode != Mode.KANA || conversion != null || prefix.length < Predictions.MIN_PREFIX || !engine.isReady) {
+            if (!predictions.isEmpty) {
+                predictions = Predictions.EMPTY
+                updateViews()
+            }
+            return
+        }
+        if (prefix == predictions.prefix) return
+        engine.complete(prefix, MAX_PREDICTIONS) { items ->
+            // 結果が来るまでに読みが変わった・変換を始めた・確定した: 捨てる
+            if (conversion != null || composer.kana != prefix) return@complete
+            predictions = Predictions.build(prefix, items, MAX_PREDICTIONS)
+            updateViews()
+        }
+    }
+
+    /** 予測の候補を選ぶ (入力欄にもその候補を出す) */
+    private fun movePrediction(delta: Int) {
+        if (predictions.isEmpty) return
+        if (delta > 0) predictions.next() else predictions.prev()
+        showComposing()
+    }
+
+    /** 変換前の文字列を確定する (予測を選んでいればその候補を確定する) */
     private fun commitComposing() {
         val ic = currentInputConnection ?: return
-        val text = composer.commit()
+        val selected = predictions.selected
+        val text = if (selected != null) selected.also { composer.clear() } else composer.commit()
+        predictions = Predictions.EMPTY
         if (text.isEmpty()) {
             ic.setComposingText("", 1)
             ic.finishComposingText()
@@ -463,7 +526,24 @@ class ShitateInputMethodService : InputMethodService() {
                     composer.display
                 }
             })
-            candidateScroll?.scrollTo(0, 0)
+            if (composer.isEmpty || predictions.isEmpty) {
+                candidateScroll?.scrollTo(0, 0)
+                return
+            }
+            // 読みの後ろに予測の候補を番号つきで並べる。タップでその候補を確定する
+            val pad = dp(10)
+            var selectedView: View? = null
+            predictions.items.forEachIndexed { i, text ->
+                val chip = candidateChip(i, text, i == predictions.index) {
+                    predictions.select(i)
+                    commitComposing()
+                }
+                row.addView(chip, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { if (i == 0) marginStart = pad })
+                if (i == predictions.index) selectedView = chip
+            }
+            val sel = selectedView
+            if (sel == null) candidateScroll?.scrollTo(0, 0)
+            else candidateScroll?.post { candidateScroll?.smoothScrollTo(maxOf(0, sel.left - pad * 2), 0) }
             return
         }
         // 選んでいる文節の候補を番号つきで並べる。選んでいる候補に色を付け、タップでその候補を選んで全体を確定する
@@ -471,23 +551,29 @@ class ShitateInputMethodService : InputMethodService() {
         var selectedView: View? = null
         val seg = c.focused
         seg.candidates.forEachIndexed { i, text ->
-            val chip = TextView(this).apply {
-                setTextColor(colors.text)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-                isSingleLine = true
-                this.text = getString(R.string.ime_candidate, i + 1, text)
-                setPadding(pad, pad / 2, pad, pad / 2)
-                if (i == seg.index) setBackgroundColor(SELECTED_COLOR)
-                setOnClickListener {
-                    conversion?.select(i)
-                    commitConversion()
-                }
+            val chip = candidateChip(i, text, i == seg.index) {
+                conversion?.select(i)
+                commitConversion()
             }
             row.addView(chip, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
             if (i == seg.index) selectedView = chip
         }
         // 選んでいる候補が見えるように帯を送る
         selectedView?.let { v -> candidateScroll?.post { candidateScroll?.smoothScrollTo(maxOf(0, v.left - pad * 2), 0) } }
+    }
+
+    /** 候補の帯の候補 1 つ (番号つき。選んでいれば色を付ける) */
+    private fun candidateChip(i: Int, text: String, selected: Boolean, onClick: () -> Unit): TextView {
+        val pad = dp(10)
+        return TextView(this).apply {
+            setTextColor(colors.text)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            isSingleLine = true
+            this.text = getString(R.string.ime_candidate, i + 1, text)
+            setPadding(pad, pad / 2, pad, pad / 2)
+            if (selected) setBackgroundColor(SELECTED_COLOR)
+            setOnClickListener { onClick() }
+        }
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -510,6 +596,9 @@ class ShitateInputMethodService : InputMethodService() {
 
         /** 変換に使う右の文脈 (カーソルの後ろの文) の字数 */
         const val RIGHT_CONTEXT = 80
+
+        /** 予測の候補の数 */
+        const val MAX_PREDICTIONS = 9
 
         /** 選んでいる候補の背景 (明るい画面でも暗い画面でも見えるよう半透明) */
         const val SELECTED_COLOR = 0x553D8BFD

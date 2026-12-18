@@ -47,9 +47,11 @@ Composition	Ctrl+G	Cancel
 # カーソル移動は何もしない (変換前の文字列が崩れないように)
 Composition	Left	None
 Composition	Right	None
-Composition	Up	None
-Composition	Down	None
-Composition	Tab	None
+# 入力中: 予測の候補を選ぶ (Enter で選んだ候補を確定、Esc・Backspace で読みに戻る)
+Composition	Tab	NextCandidate
+Composition	Down	NextCandidate
+Composition	Shift+Tab	PrevCandidate
+Composition	Up	PrevCandidate
 
 # 変換中: 選んでいる文節の候補を選ぶ
 Conversion	Space	NextCandidate
