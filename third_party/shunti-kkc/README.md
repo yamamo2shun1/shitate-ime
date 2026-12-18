@@ -35,11 +35,14 @@ GitHub Releases (`shuntelligence-v9`) から `engine-assets/` に取得します
 | `kkc_model.bin` (shuntelligence S9、標準) | 約 8.3MB | MIT |
 | `kkc_model_light.bin` (shuntelligence XS6、軽量) | 約 2.7MB | MIT |
 
-アプリを配布するときは、アプリ内に `LICENSE` と `THIRD_PARTY_NOTICES.md` に相当する
-ライセンス表示 (辞書の帰属表示を含む) を出す必要があります。
+アプリ内のライセンス表示は、このフォルダの文書をそのまま使わず、アプリに入っている部分だけを
+`app/src/main/assets/licenses/THIRD_PARTY_NOTICES.md` に書いています (ルールは `docs/license-notices.md`)。
+このフォルダの `LICENSE`・`THIRD_PARTY_NOTICES.md`・`DATA_SOURCES.md` は取得元の記録で、アプリには入れません。
 
 ## 更新するとき
 
 1. 取得元の新しいコミットから同じファイルを写し、上の表のコミットを書き換える
 2. `ai_assets.json` も写し、`tools/fetch_engine_assets.ps1` で取得し直す
 3. `engine.h` の API に変更がないか確認し、必要なら `app/src/main/cpp/kkc_jni.cpp` を直す
+4. 取得元の `THIRD_PARTY_NOTICES.md`・`DATA_SOURCES.md` の差分を見て、アプリのライセンス表示を
+   `docs/license-notices.md` に従って直す

@@ -54,6 +54,11 @@ android {
     }
 
     sourceSets["main"].assets.srcDir(engineAssets)
+
+    // 設定の画面でバージョン (BuildConfig.VERSION_NAME) を出す
+    buildFeatures {
+        buildConfig = true
+    }
 }
 
 kotlin {

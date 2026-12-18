@@ -39,7 +39,7 @@ import app.shitate.ime.romaji.RomajiTable
  *
  * ローマ字表とキー設定は assets の既定のもの (romaji_default.tsv / keymap_default.tsv) に、
  * アプリの内部領域 (filesDir) に romaji_user.tsv / keymap_user.tsv があればその項目を上書きで足す。
- * ユーザーの表は設定の画面 ([SettingsActivity]) で編集でき、保存されると次の入力欄から読み直す。
+ * ユーザーの表は設定の画面 ([ConfigEditorActivity]) で編集でき、保存されると次の入力欄から読み直す。
  */
 class ShitateInputMethodService : InputMethodService() {
 

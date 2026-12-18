@@ -10,7 +10,8 @@
 
     <!-- 設定の編集画面 -->
     <string name="settings_title">Shitate IME の設定</string>
-    <string name="settings_open">ローマ字表とキー設定を編集</string>
+    <string name="settings_open">Shitate IME の設定を開く</string>
+    <string name="settings_editor_title">ローマ字表とキー設定</string>
     <string name="settings_romaji">ローマ字表</string>
     <string name="settings_keymap">キー設定</string>
     <string name="settings_help_romaji">1 行に 1 つ: 入力 [Tab] 出力 [Tab] 次の入力に残す文字 (省略可)\n既定の表に上書きで足します (同じ入力はここが勝ちます)。# で始まる行はコメントです。タブは → で表示します。\n例: ci[Tab]き　/　kk[Tab]っ[Tab]k</string>
@@ -35,4 +36,23 @@
     <string name="settings_saved_default">ユーザーの表を消しました。次に入力欄を選んだときから既定の表だけを使います。</string>
     <string name="settings_leave_confirm">保存していない変更があります。保存しないで戻りますか？</string>
     <string name="settings_leave">保存しないで戻る</string>
+
+    <!-- 設定のトップ -->
+    <string name="menu_status_selected">Shitate IME は有効で、いま選ばれています。</string>
+    <string name="menu_status_enabled">Shitate IME は有効ですが、いまは選ばれていません。「キーボードを切り替える」で選べます。</string>
+    <string name="menu_status_disabled">Shitate IME はまだ有効になっていません。「キーボードの設定を開く」で有効にしてください。</string>
+    <string name="menu_keyboard_settings">キーボードの設定を開く</string>
+    <string name="menu_keyboard_settings_desc">Android の設定の「画面キーボード」を開きます。Shitate IME を有効にするときに使います。</string>
+    <string name="menu_switch_keyboard">キーボードを切り替える</string>
+    <string name="menu_switch_keyboard_desc">使うキーボード (入力方法) を選びます。</string>
+    <string name="menu_edit_config">ローマ字表とキー設定を編集</string>
+    <string name="menu_edit_config_desc">ローマ字の割り当てと、キーに割り当てる動作を書き換えます。</string>
+    <string name="menu_licenses">ライセンス</string>
+    <string name="menu_licenses_desc">変換エンジン・辞書・モデルのライセンスと出典を表示します。</string>
+    <string name="menu_version">Shitate IME v%1$s</string>
+
+    <!-- ライセンス -->
+    <string name="license_title">ライセンス</string>
+    <string name="license_intro">Shitate IME v%1$s は、かな漢字変換に shunti IME の変換エンジンを使っています。\nhttps://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next\n\n・変換エンジンのソース: MIT License\n・AI モデル shuntelligence: MIT License\n・辞書 shuntorge: CC BY-SA 4.0 (Wikipedia・JMdict などに由来する語を含みます。内訳は下の一覧)\n\n以下は、このアプリに入っている第三者のソフトウェアとデータのライセンス表示です。</string>
+    <string name="license_apache">Apache License 2.0</string>
 </resources>

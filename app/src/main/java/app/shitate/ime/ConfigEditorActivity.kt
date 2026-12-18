@@ -1,0 +1,324 @@
+package app.shitate.ime
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.Editable
+import android.text.InputType
+import android.text.Spannable
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.TextWatcher
+import android.text.method.ScrollingMovementMethod
+import android.text.style.ReplacementSpan
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.MenuItem
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import android.window.OnBackInvokedDispatcher
+import app.shitate.ime.config.ConfigKind
+import app.shitate.ime.config.UserConfig
+
+/**
+ * ローマ字表とキー設定を編集する画面 (設定のトップ [SettingsActivity] から開く)。
+ *
+ * ここで書くのは「ユーザーの表」で、既定の表に上書きで足される (同じ入力・同じキーはユーザーの表が勝つ)。
+ * 保存すると、IME は次に入力欄が始まったときに読み直す。空にして保存すると既定の表だけに戻る。
+ */
+class ConfigEditorActivity : Activity() {
+
+    private var kind = ConfigKind.ROMAJI
+
+    /** 種類ごとの、保存してある中身と、編集中の中身 */
+    private val saved = HashMap<ConfigKind, String>()
+    private val drafts = HashMap<ConfigKind, String>()
+
+    private lateinit var editor: EditText
+    private lateinit var help: TextView
+    private lateinit var status: TextView
+    private val tabButtons = HashMap<ConfigKind, Button>()
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val checkLater = Runnable { showCheck() }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        for (k in ConfigKind.entries) {
+            saved[k] = UserConfig.readUser(this, k)
+            drafts[k] = savedInstanceState?.getString(k.name) ?: saved.getValue(k)
+        }
+        savedInstanceState?.getString(STATE_KIND)?.let { name -> kind = ConfigKind.valueOf(name) }
+
+        val pad = dp(12)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+            // 画面の上下のシステムバーに重ならないようにする (Android 15 以降は端まで描く)
+            setOnApplyWindowInsetsListener { v, insets ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.ime())
+                    v.setPadding(pad + bars.left, pad + bars.top, pad + bars.right, pad + bars.bottom)
+                }
+                insets
+            }
+        }
+
+        // 種類の切り替え
+        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (k in ConfigKind.entries) {
+            val b = Button(this).apply {
+                text = getString(if (k == ConfigKind.ROMAJI) R.string.settings_romaji else R.string.settings_keymap)
+                isAllCaps = false
+                setOnClickListener { switchTo(k) }
+            }
+            tabButtons[k] = b
+            tabs.addView(b, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        }
+        root.addView(tabs, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
+        help = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(0, pad / 2, 0, pad / 2)
+        }
+        root.addView(help, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
+        editor = EditText(this).apply {
+            typeface = Typeface.MONOSPACE
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            gravity = Gravity.TOP or Gravity.START
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            isSingleLine = false
+            setHorizontallyScrolling(false)
+            hint = getString(R.string.settings_editor_hint)
+            // 物理キーボードの Tab は、次の欄へ移るのではなく区切りのタブを入れる
+            setOnKeyListener { _, keyCode, event ->
+                if (keyCode == KeyEvent.KEYCODE_TAB && event.hasNoModifiers()) {
+                    if (event.action == KeyEvent.ACTION_DOWN) insertTab()
+                    true
+                } else {
+                    false
+                }
+            }
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                override fun afterTextChanged(s: Editable?) {
+                    drafts[kind] = s?.toString() ?: ""
+                    if (s != null) markTabs(s)
+                    mainHandler.removeCallbacks(checkLater)
+                    mainHandler.postDelayed(checkLater, CHECK_DELAY_MS)
+                }
+            })
+        }
+        root.addView(editor, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+
+        status = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(0, pad / 2, 0, pad / 2)
+            // 読めない行が多いときに画面を占領しないよう、6 行までにして中で送る
+            maxLines = 6
+            movementMethod = ScrollingMovementMethod()
+        }
+        root.addView(status, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun action(label: Int, onClick: () -> Unit) = Button(this).apply {
+            text = getString(label)
+            isAllCaps = false
+            setOnClickListener { onClick() }
+        }.also { actions.addView(it, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)) }
+        action(R.string.settings_insert_tab) { insertTab() }
+        action(R.string.settings_show_default) { showDefault() }
+        action(R.string.settings_revert) { revert() }
+        action(R.string.settings_save) { save() }
+        root.addView(actions, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
+        setContentView(root)
+        showKind()
+        // タイトルの左に「←」を出し、押したら前の画面に戻る (戻る操作が分かりにくいので)
+        actionBar?.setDisplayHomeAsUpEnabled(true)
+
+        // 戻るときに保存していない変更があれば確かめる (Android 13 以降は予測型の「戻る」で受ける)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { leave() }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_KIND, kind.name)
+        for (k in ConfigKind.entries) outState.putString(k.name, drafts[k])
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        if (item.itemId == android.R.id.home) {
+            leave()
+            return true
+        }
+        return super.onOptionsItemSelected(item)
+    }
+
+    @Deprecated("Android 12 以前の「戻る」")
+    override fun onBackPressed() = leave()
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacks(checkLater)
+        super.onDestroy()
+    }
+
+    // ---- 表示 ----
+
+    private fun switchTo(k: ConfigKind) {
+        if (k == kind) return
+        kind = k
+        showKind()
+    }
+
+    private fun showKind() {
+        help.text = getString(if (kind == ConfigKind.ROMAJI) R.string.settings_help_romaji else R.string.settings_help_keymap)
+        for ((k, b) in tabButtons) {
+            b.isEnabled = k != kind   // 今の種類のボタンは押せない (どれを開いているかが分かる)
+        }
+        editor.setText(drafts[kind])
+        editor.setSelection(editor.text.length)
+        showCheck()
+    }
+
+    /** 項目の数と読めない行を出す */
+    private fun showCheck() {
+        val text = drafts[kind] ?: ""
+        val check = kind.check(text)
+        val dirty = text != saved[kind]
+        val head = buildString {
+            if (text.isBlank()) append(getString(R.string.settings_status_empty)) else append(getString(R.string.settings_status_entries, check.entries))
+            if (dirty) append(getString(R.string.settings_status_unsaved))
+        }
+        status.text = if (check.errors.isEmpty()) head else head + "\n" + getString(R.string.settings_status_errors, check.errors.size) +
+            "\n" + check.errors.joinToString("\n")
+        status.setTextColor(if (check.errors.isEmpty()) Color.GRAY else ERROR_COLOR)
+        status.scrollTo(0, 0)
+    }
+
+    private fun isDirty(): Boolean = ConfigKind.entries.any { drafts[it] != saved[it] }
+
+    // ---- 操作 ----
+
+    private fun insertTab() {
+        val start = editor.selectionStart.coerceAtLeast(0)
+        val end = editor.selectionEnd.coerceAtLeast(0)
+        editor.text.replace(minOf(start, end), maxOf(start, end), "\t")
+    }
+
+    private fun showDefault() {
+        val text = UserConfig.readDefault(this, kind)
+        val view = TextView(this).apply {
+            typeface = Typeface.MONOSPACE
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            setTextIsSelectable(true)   // 長押しで選んでコピーし、編集欄に貼り付けられる
+            this.text = SpannableString(text).also { markTabs(it) }
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.settings_default_title)
+            .setView(ScrollView(this).apply { addView(view) })
+            .setPositiveButton(R.string.settings_close, null)
+            .show()
+    }
+
+    private fun revert() {
+        if (drafts[kind] == saved[kind]) return
+        AlertDialog.Builder(this)
+            .setMessage(R.string.settings_revert_confirm)
+            .setPositiveButton(R.string.settings_revert) { _, _ ->
+                drafts[kind] = saved[kind] ?: ""
+                showKind()
+            }
+            .setNegativeButton(R.string.settings_keep_editing, null)
+            .show()
+    }
+
+    private fun save() {
+        val text = drafts[kind] ?: ""
+        val check = kind.check(text)
+        if (check.errors.isEmpty()) {
+            doSave(text)
+            return
+        }
+        AlertDialog.Builder(this)
+            .setMessage(getString(R.string.settings_save_with_errors, check.errors.size))
+            .setPositiveButton(R.string.settings_save_anyway) { _, _ -> doSave(text) }
+            .setNegativeButton(R.string.settings_keep_editing, null)
+            .show()
+    }
+
+    private fun doSave(text: String) {
+        try {
+            UserConfig.saveUser(this, kind, text)
+        } catch (e: Exception) {
+            Toast.makeText(this, getString(R.string.settings_save_failed, e.message), Toast.LENGTH_LONG).show()
+            return
+        }
+        saved[kind] = text
+        showCheck()
+        Toast.makeText(this, if (text.isBlank()) R.string.settings_saved_default else R.string.settings_saved, Toast.LENGTH_LONG).show()
+    }
+
+    /** 戻る: 保存していない変更があれば確かめる */
+    private fun leave() {
+        if (!isDirty()) {
+            finish()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setMessage(R.string.settings_leave_confirm)
+            .setPositiveButton(R.string.settings_leave) { _, _ -> finish() }
+            .setNegativeButton(R.string.settings_keep_editing, null)
+            .show()
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    /** タブ文字を「→」で見えるようにする (中身はタブのまま。普通に表示すると空白と見分けられない) */
+    private fun markTabs(text: Spannable) {
+        for (span in text.getSpans(0, text.length, TabMarkSpan::class.java)) text.removeSpan(span)
+        for (i in text.indices) {
+            if (text[i] == '\t') text.setSpan(TabMarkSpan(), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
+    /** タブを 3 文字分の幅の灰色の「→」で描く */
+    private class TabMarkSpan : ReplacementSpan() {
+        override fun getSize(paint: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int =
+            (paint.measureText("m") * 3).toInt()
+
+        override fun draw(canvas: Canvas, text: CharSequence?, start: Int, end: Int, x: Float,
+                          top: Int, y: Int, bottom: Int, paint: Paint) {
+            val color = paint.color
+            paint.color = Color.LTGRAY
+            canvas.drawText("→", x, y.toFloat(), paint)
+            paint.color = color
+        }
+    }
+
+    private companion object {
+        const val STATE_KIND = "kind"
+        const val CHECK_DELAY_MS = 300L
+        const val ERROR_COLOR = 0xFFC62828.toInt()
+    }
+}
