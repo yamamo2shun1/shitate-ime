@@ -1,5 +1,6 @@
 package app.shitate.ime
 
+import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Build
@@ -18,6 +19,8 @@ import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
+import android.widget.Switch
+import android.widget.Toast
 import android.widget.TextView
 
 /**
@@ -27,6 +30,7 @@ import android.widget.TextView
  * - キーボード (入力方法) を切り替える
  * - ローマ字表とキー設定の編集 ([ConfigEditorActivity]) を開く
  * - 画面の明るさ ([AppTheme]) を選ぶ
+ * - 変換の学習 ([LearningStore]) を使うかを切り替え、覚えた中身を消す
  * - ライセンス ([LicenseActivity]) とバージョンを表示する
  *
  * システムの「画面キーボード」の設定 (method.xml の settingsActivity) からも開く。
@@ -101,6 +105,30 @@ class SettingsActivity : ThemedActivity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(dp(4), 0, dp(4), pad)
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
+        // 変換の学習: 使うかの切り替えと、覚えた中身を消すボタン
+        root.addView(Switch(this).apply {
+            text = getString(R.string.menu_learning)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setPadding(dp(4), pad / 2, dp(4), 0)
+            isChecked = LearningStore.isEnabled(this@SettingsActivity)
+            setOnCheckedChangeListener { _, on -> LearningStore.setEnabled(this@SettingsActivity, on) }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(TextView(this).apply {
+            text = getString(R.string.menu_learning_desc)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(dp(4), 0, dp(4), pad / 2)
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        item(R.string.menu_learning_reset, R.string.menu_learning_reset_desc) {
+            AlertDialog.Builder(this)
+                .setMessage(R.string.menu_learning_reset_confirm)
+                .setPositiveButton(R.string.menu_learning_reset_ok) { _, _ ->
+                    LearningStore.clear(this)
+                    Toast.makeText(this, R.string.menu_learning_reset_done, Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+        }
 
         root.addView(TextView(this).apply {
             text = getString(R.string.menu_version, BuildConfig.VERSION_NAME)

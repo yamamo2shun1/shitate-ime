@@ -1,0 +1,115 @@
+package app.shitate.ime.conversion
+
+/**
+ * 変換の学習: 文節の読みごとに、確定した表記を新しい順に覚える。
+ *
+ * - 次に同じ読みの文節が出てきたら、いちばん新しく選んだ表記を 1 位にする ([top])
+ * - 候補の並びも、覚えた表記を新しい順に前へ寄せる ([order])
+ * - 予測では、読みが打った読みで始まる覚えた語を前に出す ([completions])
+ *
+ * 読みは [maxReadings] 個まで (あふれたら、選んだ回数が少なく長く使っていない読みから捨てる)、
+ * 1 つの読みに表記は [MAX_SURFACES] 個まで。保存はタブ区切りの文字列 ([serialize] / [parse])。
+ * Android に依存しない (単体テストで確かめる)。
+ */
+class Learning(private val maxReadings: Int = MAX_READINGS) {
+    private class Entry(val surfaces: ArrayList<String>, var count: Int, var day: Int)
+
+    private val map = HashMap<String, Entry>()
+
+    val size: Int get() = map.size
+
+    /** 覚えている読みか */
+    fun contains(reading: String): Boolean = map.containsKey(reading)
+
+    /** いちばん新しく選んだ表記 (覚えていなければ null) */
+    fun top(reading: String): String? = map[reading]?.surfaces?.firstOrNull()
+
+    /** 覚えた表記 (新しい順) */
+    fun surfaces(reading: String): List<String> = map[reading]?.surfaces?.toList().orEmpty()
+
+    /** 候補の並びの前に、覚えた表記を新しい順に寄せる (重なりは除く) */
+    fun order(reading: String, candidates: List<String>): List<String> {
+        val learned = map[reading]?.surfaces ?: return candidates
+        return (learned + candidates).distinct()
+    }
+
+    /** 確定した文節を覚える。表記にタブ・改行があるもの、読みか表記が空のものは覚えない */
+    fun record(reading: String, surface: String, day: Int) {
+        if (reading.isEmpty() || surface.isEmpty() || reading.any { it == '\t' || it == '\n' } || surface.any { it == '\t' || it == '\n' }) return
+        val e = map[reading]
+        if (e == null) {
+            if (map.size >= maxReadings) evict()
+            map[reading] = Entry(arrayListOf(surface), 1, day)
+            return
+        }
+        e.surfaces.remove(surface)
+        e.surfaces.add(0, surface)
+        while (e.surfaces.size > MAX_SURFACES) e.surfaces.removeAt(e.surfaces.lastIndex)
+        e.count++
+        e.day = maxOf(e.day, day)
+    }
+
+    /** 読みが [prefix] で始まり、それより長い覚えた語の表記 (最近選んだ順に最大 [max] 個) */
+    fun completions(prefix: String, max: Int): List<String> {
+        if (prefix.isEmpty() || max <= 0) return emptyList()
+        return map.entries
+            .filter { it.key.length > prefix.length && it.key.startsWith(prefix) }
+            .sortedWith(compareByDescending<Map.Entry<String, Entry>> { it.value.day }.thenByDescending { it.value.count })
+            .mapNotNull { it.value.surfaces.firstOrNull() }
+            .distinct()
+            .take(max)
+    }
+
+    fun clear() = map.clear()
+
+    /** 選んだ回数が少なく、長く使っていない読みを 1 つ捨てる */
+    private fun evict() {
+        val victim = map.entries.minWithOrNull(compareBy<Map.Entry<String, Entry>> { it.value.count }.thenBy { it.value.day })
+        if (victim != null) map.remove(victim.key)
+    }
+
+    /** 保存する形: 1 行目は見出し、以降は 読み <TAB> 回数 <TAB> 日 <TAB> 表記 (新しい順) … */
+    fun serialize(): String = buildString {
+        append(HEADER).append('\n')
+        for ((reading, e) in map) {
+            append(reading).append('\t').append(e.count).append('\t').append(e.day)
+            for (s in e.surfaces) append('\t').append(s)
+            append('\n')
+        }
+    }
+
+    companion object {
+        const val MAX_READINGS = 10_000
+        const val MAX_SURFACES = 5
+        private const val HEADER = "# Shitate IME learning v1"
+
+        /** [serialize] の形を読む。読めない行は飛ばす */
+        fun parse(text: String, maxReadings: Int = MAX_READINGS): Learning {
+            val l = Learning(maxReadings)
+            for (line in text.lineSequence()) {
+                if (line.isEmpty() || line.startsWith("#")) continue
+                val f = line.split('\t')
+                if (f.size < 4 || f[0].isEmpty()) continue
+                val count = f[1].toIntOrNull() ?: continue
+                val day = f[2].toIntOrNull() ?: continue
+                val surfaces = f.drop(3).filter { it.isNotEmpty() }.distinct().take(MAX_SURFACES)
+                if (surfaces.isEmpty() || l.map.size >= maxReadings) continue
+                l.map[f[0]] = Entry(ArrayList(surfaces), count.coerceAtLeast(1), day)
+            }
+            return l
+        }
+
+        /** 1970-01-01 からの日数 */
+        fun today(): Int = (System.currentTimeMillis() / 86_400_000L).toInt()
+
+        /**
+         * 覚えてよい表記か。英数だけ (F9・F10 で変えたもの) と半角カタカナは、そのときだけの形なので覚えない
+         */
+        fun learnable(surface: String): Boolean {
+            if (surface.isEmpty()) return false
+            if (surface.all { it in '!'..'~' || it == ' ' || it in '！'..'～' || it == '\u3000' }) return false
+            if (surface.any { it in '\uFF61'..'\uFF9F' }) return false
+            return true
+        }
+    }
+}

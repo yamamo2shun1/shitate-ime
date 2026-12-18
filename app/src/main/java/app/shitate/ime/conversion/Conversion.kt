@@ -7,6 +7,7 @@ package app.shitate.ime.conversion
  * - 文節を左右に移り ([focusLeft] / [focusRight])、選んでいる文節の候補を選ぶ ([next] / [prev] / [select])
  * - 選んでいる文節を 1 字縮める・伸ばす ([shrink] / [extend]) と、その文節を変換し直し、後ろは文として変換し直す
  * - 先頭から選んでいる文節までを確定し、残りを変換中のまま続ける ([splitAtFocus])
+ * - [learning] があれば、覚えた表記を文節の 1 位にし、候補の並びの前に寄せる
  *
  * エンジンは [Converter] を通して呼ぶ (単体テストでは偽物に差し替える)。Android に依存しない。
  */
@@ -19,6 +20,8 @@ class Conversion private constructor(
     /** 打ったキーの並びと、読みの i 文字目がキーの何文字目までで決まったか (英数に変えるときに使う。分からなければ空) */
     private val keys: String = "",
     private val spanEnd: IntArray = IntArray(0),
+    /** 変換の学習 (使わなければ null) */
+    private val learning: Learning? = null,
 ) {
     /** 変換エンジンの窓口 */
     interface Converter {
@@ -31,6 +34,8 @@ class Conversion private constructor(
 
     /** 文節 1 つ。候補は、フォーカスが来たときにエンジンで引き直して増やす ([loaded]) */
     class Segment internal constructor(val reading: String, first: String) {
+        /** 文節ができたときに 1 位に出した表記 (確定のときに、選び直したかを見る) */
+        val initial: String = first
         var candidates: List<String> = buildCandidates(reading, first, emptyList())
             internal set
         var index: Int = 0
@@ -66,7 +71,7 @@ class Conversion private constructor(
         val s = focused
         if (s.loaded) return
         val current = s.current
-        val more = converter.convertSegment(leftOf(focus), s.reading, rightOf(focus))
+        val more = order(s.reading, converter.convertSegment(leftOf(focus), s.reading, rightOf(focus)))
         s.candidates = buildCandidates(s.reading, current, more)
         s.index = 0
         s.loaded = true
@@ -119,18 +124,18 @@ class Conversion private constructor(
     // ---- 文節ごとの確定 ----
 
     /** [splitAtFocus] の結果: 確定する文字列と、その読みの長さ、変換中のまま残る文節 (残りが無ければ null) */
-    class Split(val committed: String, val readingLength: Int, val rest: Conversion?)
+    class Split(val committed: String, val readingLength: Int, val rest: Conversion?, val segments: List<Segment>)
 
     /**
      * 先頭から選んでいる文節までを確定する分として切り出す。残りの文節は選んでいる候補のまま、
      * 確定した文字列を左の文脈に足した新しい変換の状態にする (フォーカスは残りの先頭)
      */
     fun splitAtFocus(): Split {
-        val head = segs.subList(0, focus + 1)
+        val head = segs.subList(0, focus + 1).toList()
         val committed = head.joinToString("") { it.current }
         val n = head.sumOf { it.reading.length }
         val restSegs = segs.subList(focus + 1, segs.size).toList()
-        if (restSegs.isEmpty()) return Split(committed, n, null)
+        if (restSegs.isEmpty()) return Split(committed, n, null, head)
         // 打ったキーの並びも、確定した読みの分を除いて残りに渡す (分からなければ空)
         val total = segs.sumOf { it.reading.length }
         var restKeys = ""
@@ -142,7 +147,7 @@ class Conversion private constructor(
                 restSpans = IntArray(total - n) { spanEnd[n + it] - cut }
             }
         }
-        return Split(committed, n, Conversion(converter, leftContext + committed, rightContext, restSegs, restKeys, restSpans))
+        return Split(committed, n, Conversion(converter, leftContext + committed, rightContext, restSegs, restKeys, restSpans, learning), head)
     }
 
     // ---- 文節の移動 ----
@@ -186,16 +191,20 @@ class Conversion private constructor(
         val rest = segs.subList(focus, segs.size).joinToString("") { it.reading }.substring(newReading.length)
         val left = leftOf(focus)
         // 右の文脈には確定済みの文だけを渡す (後ろの読みはひらがなのままなので、文脈に入れると候補がひらがなに寄る)
-        val focusCands = converter.convertSegment(left, newReading, rightContext)
+        val focusCands = order(newReading, converter.convertSegment(left, newReading, rightContext))
         val seg = Segment(newReading, focusCands.firstOrNull { it.isNotEmpty() } ?: newReading).apply {
             candidates = buildCandidates(newReading, current, focusCands)
             loaded = true
         }
-        val tail = if (rest.isEmpty()) emptyList() else phrasesOrWhole(left + seg.current, rest, rightContext).map { Segment(it.reading, it.surface) }
+        val tail = if (rest.isEmpty()) emptyList() else phrasesOrWhole(left + seg.current, rest, rightContext).map { segmentOf(it, learning) }
         while (segs.size > focus) segs.removeAt(segs.lastIndex)
         segs.add(seg)
         segs.addAll(tail)
     }
+
+    /** 覚えた表記を前に寄せた候補の並び (学習が無ければそのまま) */
+    private fun order(reading: String, candidates: List<String>): List<String> =
+        learning?.order(reading, candidates) ?: candidates
 
     private fun phrasesOrWhole(left: String, reading: String, right: String): List<Phrase> =
         validPhrases(reading, converter.convertPhrases(left, reading, right)) ?: listOf(Phrase(reading, reading))
@@ -212,19 +221,23 @@ class Conversion private constructor(
          * エンジンが変換できなくても、読みのまま (ひらがな) の文節 1 つになるので、文節が空になることはない。
          */
         fun start(converter: Converter, left: String, reading: String, right: String,
-                  keys: String = "", spanEnd: IntArray = IntArray(0)): Conversion {
+                  keys: String = "", spanEnd: IntArray = IntArray(0), learning: Learning? = null): Conversion {
             val phrases = validPhrases(reading, converter.convertPhrases(left, reading, right, keys, spanEnd))
                 ?: listOf(Phrase(reading, reading))
-            return Conversion(converter, left, right, phrases.map { Segment(it.reading, it.surface) }, keys, spanEnd)
+            return Conversion(converter, left, right, phrases.map { segmentOf(it, learning) }, keys, spanEnd, learning)
         }
+
+        /** 文節を作る。覚えた表記があればそれを 1 位にする */
+        private fun segmentOf(p: Phrase, learning: Learning?): Segment =
+            Segment(p.reading, learning?.top(p.reading) ?: p.surface)
 
         /**
          * 読み全体を 1 つの文節にして [text] を出した変換の状態を作る (入力中に F6〜F10 の変換キーを押したとき)。
          * 候補は、その文節にフォーカスが来たときにエンジンで引く ([loadFocused])
          */
         fun single(converter: Converter, left: String, reading: String, right: String, text: String,
-                   keys: String = "", spanEnd: IntArray = IntArray(0)): Conversion =
-            Conversion(converter, left, right, listOf(Segment(reading, text.ifEmpty { reading })), keys, spanEnd)
+                   keys: String = "", spanEnd: IntArray = IntArray(0), learning: Learning? = null): Conversion =
+            Conversion(converter, left, right, listOf(Segment(reading, text.ifEmpty { reading })), keys, spanEnd, learning)
 
         /** 文節の読みをつなぐと [reading] になり、どの文節も空でなければそのまま。そうでなければ null */
         private fun validPhrases(reading: String, phrases: List<Phrase>): List<Phrase>? =

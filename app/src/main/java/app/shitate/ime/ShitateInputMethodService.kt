@@ -5,6 +5,8 @@ import android.graphics.Typeface
 import android.inputmethodservice.InputMethodService
 import android.inputmethodservice.InputMethodService.Insets
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.BackgroundColorSpan
@@ -28,6 +30,7 @@ import app.shitate.ime.config.UserConfig
 import app.shitate.ime.conversion.CharForm
 import app.shitate.ime.conversion.CharForms
 import app.shitate.ime.conversion.Conversion
+import app.shitate.ime.conversion.Learning
 import app.shitate.ime.conversion.Predictions
 import app.shitate.ime.engine.EngineWorker
 import app.shitate.ime.keybind.ImeState
@@ -45,6 +48,7 @@ import app.shitate.ime.romaji.RomajiTable
  * - 変換前の文字列は入力欄に下線つきで出し (setComposingText)、Enter などで確定する
  * - 入力中は読みで始まる語 (予測) を候補の帯に並べ、Tab / ↓ で選んで Enter かタップで確定する
  * - F6〜F10 で読み (変換中は選んでいる文節) をひらがな・カタカナ・半角カタカナ・全角英数・半角英数にする
+ * - 確定した文節の表記を覚え ([LearningStore])、次から変換の 1 位・予測の前に出す
  * - 押している修飾キー (Ctrl・Shift・Alt・Meta) と、入っている Caps Lock を候補の帯のモードの横に出す
  * - Space で変換エンジン ([EngineWorker]) が文全体を変換し、文節に分ける ([Conversion])。
  *   ← → で文節を移り、Shift+← → で選んでいる文節を縮める・伸ばす。選んでいる文節の候補を候補の帯に並べ、
@@ -72,6 +76,12 @@ class ShitateInputMethodService : InputMethodService() {
     /** パスワード・数字の欄など、IME で手を加えずにキーをそのまま渡す欄か */
     private var passthrough = false
 
+    /** この入力欄で学習を使うか (設定でオン) と、覚えてよいか (パスワードなどの欄・覚えないでと頼まれた欄では覚えない) */
+    private var learningOn = true
+    private var learnAllowed = true
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val saveLearning = Runnable { LearningStore.save(this) }
+
     /** onKeyDown で受け取ったキー。対になる onKeyUp もアプリに渡さない */
     private val consumedKeys = HashSet<Int>()
 
@@ -94,6 +104,8 @@ class ShitateInputMethodService : InputMethodService() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacks(saveLearning)
+        LearningStore.save(this)
         engine.close()
         super.onDestroy()
     }
@@ -129,6 +141,9 @@ class ShitateInputMethodService : InputMethodService() {
         predictions = Predictions.EMPTY
         consumedKeys.clear()
         passthrough = isPassthrough(attribute)
+        learningOn = LearningStore.isEnabled(this)
+        learnAllowed = learningOn && !passthrough &&
+            (attribute.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) == 0
         // 物理キーボードのときは入力の画面 (ソフトキーボード) が出ないので、候補の帯でモード・変換前の文字列・候補を見せる
         setCandidatesViewShown(!passthrough)
         updateViews()
@@ -142,6 +157,8 @@ class ShitateInputMethodService : InputMethodService() {
         composer.clear()
         conversion = null
         predictions = Predictions.EMPTY
+        mainHandler.removeCallbacks(saveLearning)
+        LearningStore.save(this)
         super.onFinishInput()
     }
 
@@ -333,11 +350,11 @@ class ShitateInputMethodService : InputMethodService() {
         val left = before.dropLast(shownLength).takeLast(LEFT_CONTEXT)
         val right = ic.getTextAfterCursor(RIGHT_CONTEXT, 0)?.toString().orEmpty()
         conversion = if (form == null) {
-            Conversion.start(engine, left, reading, right, composer.keys, composer.spanEnd)
+            Conversion.start(engine, left, reading, right, composer.keys, composer.spanEnd, learningOrNull())
         } else {
             // F6〜F10: 読み全体を 1 つの文節にして、その字の種類で出す (Space で漢字の候補も選べる)
             Conversion.single(engine, left, reading, right, CharForms.apply(form, reading, composer.keys, reading),
-                composer.keys, composer.spanEnd)
+                composer.keys, composer.spanEnd, learningOrNull())
         }
         showConversion()
     }
@@ -385,9 +402,34 @@ class ShitateInputMethodService : InputMethodService() {
         updateViews()
     }
 
+    /** 学習を使うときの覚えた中身 (使わなければ null) */
+    private fun learningOrNull(): Learning? = if (learningOn) LearningStore.get(this) else null
+
+    /**
+     * 確定した文節を覚える。選び直した文節 (1 位に出したものと違う) と、もう覚えている読みの文節だけを覚える
+     * (エンジンの 1 位のまま確定した文節は、文脈で変わる 1 位を固定しないように覚えない)
+     */
+    private fun learn(segments: List<Conversion.Segment>) {
+        if (!learnAllowed) return
+        val l = LearningStore.get(this)
+        val day = Learning.today()
+        var changed = false
+        for (s in segments) {
+            if ((s.current != s.initial || l.contains(s.reading)) && Learning.learnable(s.current)) {
+                l.record(s.reading, s.current, day)
+                changed = true
+            }
+        }
+        if (!changed) return
+        LearningStore.markDirty()
+        mainHandler.removeCallbacks(saveLearning)
+        mainHandler.postDelayed(saveLearning, SAVE_DELAY_MS)
+    }
+
     /** 文節ごとに選んでいる候補をつないで確定する */
     private fun commitConversion() {
         val c = conversion ?: return
+        learn(c.segments)
         currentInputConnection?.commitText(c.text, 1)
         conversion = null
         composer.clear()
@@ -405,6 +447,7 @@ class ShitateInputMethodService : InputMethodService() {
             return
         }
         val ic = currentInputConnection ?: return
+        learn(split.segments)
         ic.beginBatchEdit()
         ic.commitText(split.committed, 1)
         conversion = rest
@@ -459,7 +502,9 @@ class ShitateInputMethodService : InputMethodService() {
         engine.complete(prefix, MAX_PREDICTIONS) { items ->
             // 結果が来るまでに読みが変わった・変換を始めた・確定した: 捨てる
             if (conversion != null || composer.kana != prefix) return@complete
-            predictions = Predictions.build(prefix, items, MAX_PREDICTIONS)
+            // 覚えた語を前に出す (読みが打った読みで始まるもの)
+            val learned = learningOrNull()?.completions(prefix, MAX_LEARNED_PREDICTIONS).orEmpty()
+            predictions = Predictions.build(prefix, learned + items, MAX_PREDICTIONS)
             updateViews()
         }
     }
@@ -658,6 +703,12 @@ class ShitateInputMethodService : InputMethodService() {
 
         /** 予測の候補の数 */
         const val MAX_PREDICTIONS = 9
+
+        /** 予測の前に出す覚えた語の数 */
+        const val MAX_LEARNED_PREDICTIONS = 3
+
+        /** 覚えてから保存するまで待つ時間 (続けて確定したときにまとめて書く) */
+        const val SAVE_DELAY_MS = 3000L
 
         /** 選んでいる候補の背景 (明るい画面でも暗い画面でも見えるよう半透明) */
         const val SELECTED_COLOR = 0x553D8BFD

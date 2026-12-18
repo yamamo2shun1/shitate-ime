@@ -37,6 +37,38 @@ class ConversionTest {
         ),
     )
 
+    @Test fun learnedTopReplacesFirst() {
+        val l = Learning()
+        l.record("きしゃが", "汽車が", 1)
+        val c = Conversion.start(kisha, "", "きしゃのきしゃが", "", learning = l)
+        assertEquals("貴社の汽車が", c.text)
+        assertEquals("貴社の", c.segments[0].initial)
+        assertEquals("汽車が", c.segments[1].initial)
+        // 候補を引き直しても、覚えた表記が先頭のまま
+        c.focusRight()
+        c.loadFocused()
+        assertEquals("汽車が", c.focused.candidates[0])
+        assertEquals("記者が", c.focused.candidates[1])
+    }
+
+    @Test fun learnedOrderInResegment() {
+        val l = Learning()
+        l.record("きしゃ", "汽車", 1)
+        val c = Conversion.start(kisha, "", "きしゃのきしゃが", "", learning = l)
+        c.shrink()   // きしゃ | のきしゃが
+        assertEquals("汽車", c.focused.current)
+        assertEquals(listOf("汽車", "記者"), c.focused.candidates.take(2))
+    }
+
+    @Test fun splitCarriesSegments() {
+        val c = Conversion.start(kisha, "", "きしゃのきしゃが", "")
+        c.focusRight()
+        c.next()
+        val s = c.splitAtFocus()
+        assertEquals(listOf("貴社の", "汽車が"), s.segments.map { it.current })
+        assertEquals(listOf("貴社の", "記者が"), s.segments.map { it.initial })
+    }
+
     @Test fun splitAtFocusCommitsHeadAndKeepsRest() {
         val keys = "kisyanokisyaga"
         val spanEnd = intArrayOf(2, 5, 5, 7, 9, 12, 12, 14)
