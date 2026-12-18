@@ -6,7 +6,7 @@
 ローマ字表とキー設定を自分で仕立てて使えます。
 かな漢字変換には [shunti IME](https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next) の変換エンジンを使っています。
 
-開発中です (v0.1.0)。
+開発中です (v0.7.0)。
 
 ## できること
 
