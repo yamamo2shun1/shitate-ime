@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/icon.svg" width="128" alt="Shitate IME のアイコン"></p>
+
 # Shitate IME
 
 外付けキーボードでの入力を中心にした、Android の日本語入力 (IME) です。
@@ -72,6 +74,7 @@ pwsh tools/fetch_engine_assets.ps1
 | `tools/engine-cli/` | PC で変換エンジンを試す CLI |
 | `icon/` | アプリのアイコンの元データ |
 | `docs/license-notices.md` | アプリ内のライセンス表示を保守するルール |
+| `docs/icon.svg` | README に出すアイコン (`icon/icon.svg` に背景を付けたもの) |
 
 ## ライセンス
 
