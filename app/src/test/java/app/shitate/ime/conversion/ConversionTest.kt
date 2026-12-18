@@ -266,4 +266,28 @@ class ConversionTest {
     @Test fun toKatakana() {
         assertEquals("キャッシュ・ヴ", Conversion.toKatakana("きゃっしゅ・ゔ"))
     }
+
+    @Test fun emojiAfterEngineCandidates() {
+        val engine = FakeConverter(words = mapOf("おこる" to listOf("怒る", "起こる", "😠")))
+        val emoji = EmojiTable.parse("# 表\nおこる\t😠\t😡\t(`Д´)\n")
+        val c = Conversion.start(engine, "", "おこる", "", emoji = emoji)
+        c.loadFocused()
+        // エンジンの候補の後ろに、表にあってエンジンに無いものだけを足す (読みのまま・カタカナは最後)
+        assertEquals(listOf("怒る", "起こる", "😠", "😡", "(`Д´)", "おこる", "オコル"), c.focused.candidates)
+    }
+
+    @Test fun candidatePages() {
+        val many = (1..25).map { "候補$it" }
+        val c = Conversion.start(FakeConverter(words = mapOf("こうほ" to many)), "", "こうほ", "")
+        c.loadFocused()
+        val n = c.focused.candidates.size   // 25 + ひらがな + カタカナ = 27
+        assertEquals(27, n)
+        c.nextPage(); assertEquals(10, c.focused.index)
+        c.next(); c.next(); c.nextPage(); assertEquals(20, c.focused.index)
+        c.nextPage(); assertEquals(26, c.focused.index)   // 最後の組: 最後の候補
+        c.nextPage(); assertEquals(0, c.focused.index)    // 最後の候補の次は最初
+        c.prevPage(); assertEquals(20, c.focused.index)   // 最初の前は最後の組の頭
+        c.next(); c.next(); c.prevPage(); assertEquals(20, c.focused.index)   // 組の途中ならその組の頭
+        c.prevPage(); assertEquals(10, c.focused.index)
+    }
 }

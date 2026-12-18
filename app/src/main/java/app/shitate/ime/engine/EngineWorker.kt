@@ -138,7 +138,7 @@ class EngineWorker(private val assets: AssetManager) : Conversion.Converter {
         const val RIGHT_CONTEXT = 80
 
         /** 文節の候補の数 */
-        const val MAX_CANDIDATES = 20
+        const val MAX_CANDIDATES = 100
 
         val posClass: (Int) -> Char by lazy { Phrases.classOf(KkcEngine.posClasses) }
     }

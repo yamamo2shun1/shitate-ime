@@ -24,6 +24,10 @@ enum class KeyAction {
     NEXT_CANDIDATE,
     /** 前の候補 (変換中は選んでいる文節の候補、入力中は予測の候補) */
     PREV_CANDIDATE,
+    /** 候補を 10 個先の組の頭へ送る (変換中) */
+    NEXT_CANDIDATE_PAGE,
+    /** 候補を 10 個前の組の頭へ戻す (変換中) */
+    PREV_CANDIDATE_PAGE,
     /** 左の文節へ移る (変換中) */
     FOCUS_LEFT,
     /** 右の文節へ移る (変換中) */

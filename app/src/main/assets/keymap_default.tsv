@@ -2,7 +2,7 @@
 # 1 行 1 項目: 状態 <TAB> キー <TAB> 動作。# で始まる行と空行は読み飛ばす。
 #   状態: Direct (直接入力) / Precomposition (かな入力・入力前) / Composition (かな入力・入力中) / Conversion (変換中)
 #   キー: Ctrl+Space のように修飾キー (Ctrl / Alt / Shift / Meta) と + でつなぐ
-#   動作: Commit / CommitSegment / Convert / NextCandidate / PrevCandidate / FocusLeft / FocusRight / ShrinkSegment / ExtendSegment /
+#   動作: Commit / CommitSegment / Convert / NextCandidate / PrevCandidate / NextCandidatePage / PrevCandidatePage / FocusLeft / FocusRight / ShrinkSegment / ExtendSegment /
 #         ToHiragana / ToKatakana / ToHalfKatakana / ToFullAlnum / ToHalfAlnum / ToHalf /
 #         Backspace / Cancel / ToggleMode / KanaMode / DirectMode / Reconvert / UndoCommit / None
 # 表に無いキーは、かな入力中・変換中なら文字として打ち (変換中は選んでいる候補を確定してから)、それ以外はアプリにそのまま渡す。
@@ -74,6 +74,9 @@ Conversion	Tab	NextCandidate
 Conversion	Shift+Space	PrevCandidate
 Conversion	Up	PrevCandidate
 Conversion	Shift+Tab	PrevCandidate
+# 変換中: 候補を 10 個ずつ送る・戻す (候補の組の頭へ)
+Conversion	PageDown	NextCandidatePage
+Conversion	PageUp	PrevCandidatePage
 Conversion	Enter	Commit
 Conversion	NumpadEnter	Commit
 Conversion	Ctrl+M	Commit

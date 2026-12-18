@@ -10,6 +10,7 @@ package app.shitate.ime.conversion
  * - [learning] があれば、覚えた表記を文節の 1 位にし、候補の並びの前に寄せる
  * - [dictionary] (ユーザー辞書) があれば、読みがちょうど一致する登録語を候補の並びの前に寄せる
  *   (読み全体が登録語の読みなら、1 つの文節にして登録語を 1 位にする)
+ * - [emoji] (絵文字・顔文字の表) があれば、読みがちょうど一致する分をエンジンの候補の後ろに足す
  *
  * エンジンは [Converter] を通して呼ぶ (単体テストでは偽物に差し替える)。Android に依存しない。
  */
@@ -26,6 +27,8 @@ class Conversion private constructor(
     private val learning: Learning? = null,
     /** ユーザー辞書 (使わなければ null) */
     private val dictionary: UserDictionary? = null,
+    /** 絵文字・顔文字の表 (使わなければ null) */
+    private val emoji: EmojiTable? = null,
 ) {
     /** 変換エンジンの窓口 */
     interface Converter {
@@ -98,6 +101,27 @@ class Conversion private constructor(
         if (i in focused.candidates.indices) focused.index = i
     }
 
+    /** 次の [PAGE] 個の頭の候補を選ぶ (最後の組なら最後の候補。最後の候補なら最初) */
+    fun nextPage() {
+        loadFocused()
+        val s = focused
+        s.index = when {
+            s.index >= s.candidates.lastIndex -> 0
+            else -> minOf((s.index / PAGE + 1) * PAGE, s.candidates.lastIndex)
+        }
+    }
+
+    /** 前の [PAGE] 個の頭の候補を選ぶ (組の途中ならその組の頭。最初の候補なら最後の組の頭) */
+    fun prevPage() {
+        loadFocused()
+        val s = focused
+        s.index = when {
+            s.index == 0 -> s.candidates.lastIndex / PAGE * PAGE
+            s.index % PAGE != 0 -> s.index / PAGE * PAGE
+            else -> s.index - PAGE
+        }
+    }
+
     /** 選んでいる文節に [text] を出す (候補に無ければ先頭に足して選ぶ)。F6〜F10 の変換キーで使う */
     fun setFocusedText(text: String) {
         if (text.isEmpty()) return
@@ -151,7 +175,7 @@ class Conversion private constructor(
                 restSpans = IntArray(total - n) { spanEnd[n + it] - cut }
             }
         }
-        return Split(committed, n, Conversion(converter, leftContext + committed, rightContext, restSegs, restKeys, restSpans, learning, dictionary), head)
+        return Split(committed, n, Conversion(converter, leftContext + committed, rightContext, restSegs, restKeys, restSpans, learning, dictionary, emoji), head)
     }
 
     // ---- 文節の移動 ----
@@ -206,10 +230,12 @@ class Conversion private constructor(
         segs.addAll(tail)
     }
 
-    /** 候補の並び: 覚えた表記、ユーザー辞書の登録語、エンジンの候補の順に寄せる */
+    /** 候補の並び: 覚えた表記、ユーザー辞書の登録語、エンジンの候補、絵文字・顔文字の表の順に寄せる */
     private fun order(reading: String, candidates: List<String>): List<String> {
+        val extra = emoji?.lookup(reading).orEmpty()
+        val withEmoji = if (extra.isEmpty()) candidates else candidates + extra.filter { it !in candidates }
         val user = dictionary?.lookup(reading).orEmpty()
-        val withUser = if (user.isEmpty()) candidates else user + candidates.filter { it !in user }
+        val withUser = if (user.isEmpty()) withEmoji else user + withEmoji.filter { it !in user }
         return learning?.order(reading, withUser) ?: withUser
     }
 
@@ -223,21 +249,24 @@ class Conversion private constructor(
     private fun rightOf(i: Int): String = segs.subList(i + 1, segs.size).joinToString("") { it.current } + rightContext
 
     companion object {
+        /** [nextPage] / [prevPage] で送る候補の数 */
+        const val PAGE = 10
+
         /**
          * 変換を始める: 読み全体を文として変換し、1 位の候補を文節に分ける。
          * エンジンが変換できなくても、読みのまま (ひらがな) の文節 1 つになるので、文節が空になることはない。
          */
         fun start(converter: Converter, left: String, reading: String, right: String,
                   keys: String = "", spanEnd: IntArray = IntArray(0), learning: Learning? = null,
-                  dictionary: UserDictionary? = null): Conversion {
+                  dictionary: UserDictionary? = null, emoji: EmojiTable? = null): Conversion {
             // 読み全体が登録語の読み: 1 つの文節にして登録語 (覚えた表記があればそれ) を 1 位にする
             dictionary?.lookup(reading)?.firstOrNull()?.let { word ->
                 val seg = Segment(reading, learning?.top(reading) ?: word)
-                return Conversion(converter, left, right, listOf(seg), keys, spanEnd, learning, dictionary)
+                return Conversion(converter, left, right, listOf(seg), keys, spanEnd, learning, dictionary, emoji)
             }
             val phrases = validPhrases(reading, converter.convertPhrases(left, reading, right, keys, spanEnd))
                 ?: listOf(Phrase(reading, reading))
-            return Conversion(converter, left, right, phrases.map { segmentOf(it, learning) }, keys, spanEnd, learning, dictionary)
+            return Conversion(converter, left, right, phrases.map { segmentOf(it, learning) }, keys, spanEnd, learning, dictionary, emoji)
         }
 
         /** 文節を作る。覚えた表記があればそれを 1 位にする */
@@ -250,8 +279,8 @@ class Conversion private constructor(
          */
         fun single(converter: Converter, left: String, reading: String, right: String, text: String,
                    keys: String = "", spanEnd: IntArray = IntArray(0), learning: Learning? = null,
-                   dictionary: UserDictionary? = null): Conversion =
-            Conversion(converter, left, right, listOf(Segment(reading, text.ifEmpty { reading })), keys, spanEnd, learning, dictionary)
+                   dictionary: UserDictionary? = null, emoji: EmojiTable? = null): Conversion =
+            Conversion(converter, left, right, listOf(Segment(reading, text.ifEmpty { reading })), keys, spanEnd, learning, dictionary, emoji)
 
         /** 文節の読みをつなぐと [reading] になり、どの文節も空でなければそのまま。そうでなければ null */
         private fun validPhrases(reading: String, phrases: List<Phrase>): List<Phrase>? =

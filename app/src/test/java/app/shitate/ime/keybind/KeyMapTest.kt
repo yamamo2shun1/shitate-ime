@@ -70,4 +70,13 @@ class KeyMapTest {
         assertTrue(user.errors.isEmpty())
         assertEquals(KeyAction.UNDO_COMMIT, user.lookup(ImeState.PRECOMPOSITION, KeyStroke.parse("Ctrl+Backspace")!!))
     }
+
+    @Test fun candidatePageKeysWhileConverting() {
+        assertEquals(KeyAction.NEXT_CANDIDATE_PAGE, keyMap.lookup(ImeState.CONVERSION, KeyStroke.parse("PageDown")!!))
+        assertEquals(KeyAction.PREV_CANDIDATE_PAGE, keyMap.lookup(ImeState.CONVERSION, KeyStroke.parse("PageUp")!!))
+        assertNull(keyMap.lookup(ImeState.PRECOMPOSITION, KeyStroke.parse("PageDown")!!))
+        val user = KeyMap.parse("Conversion\tCtrl+N\tNextCandidatePage")
+        assertTrue(user.errors.isEmpty())
+        assertEquals(KeyAction.NEXT_CANDIDATE_PAGE, user.lookup(ImeState.CONVERSION, KeyStroke.parse("Ctrl+N")!!))
+    }
 }

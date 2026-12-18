@@ -31,6 +31,7 @@ import app.shitate.ime.config.UserConfig
 import app.shitate.ime.conversion.CharForm
 import app.shitate.ime.conversion.CharForms
 import app.shitate.ime.conversion.Conversion
+import app.shitate.ime.conversion.EmojiTable
 import app.shitate.ime.conversion.Learning
 import app.shitate.ime.conversion.Predictions
 import app.shitate.ime.conversion.Reconversion
@@ -43,6 +44,7 @@ import app.shitate.ime.keybind.Modifiers
 import app.shitate.ime.romaji.InputStyle
 import app.shitate.ime.romaji.RomajiComposer
 import app.shitate.ime.romaji.RomajiTable
+import java.io.IOException
 
 /**
  * Shitate IME の本体。
@@ -53,6 +55,7 @@ import app.shitate.ime.romaji.RomajiTable
  * - F6〜F10 で読み (変換中は選んでいる文節) をひらがな・カタカナ・半角カタカナ・全角英数・半角英数にする
  * - 確定した文節の表記を覚え ([LearningStore])、次から変換の 1 位・予測の前に出す
  * - ユーザー辞書 ([UserDictionaryStore]) の語を変換エンジンに入れ、読みが一致すれば候補・予測の前に出す
+ * - 絵文字・顔文字の表 ([EmojiTable]、assets/emoji_table.tsv) の、読みが一致する分を変換の候補の後ろに足す
  * - 句読点・数字・記号・入力前のスペースの形は設定 ([InputStyleStore]) に従う (Shift+Space はスペースの幅が反対)
  * - 押している修飾キー (Ctrl・Shift・Alt・Meta) と、入っている Caps Lock を候補の帯のモードの横に出す
  * - 確定の直後なら確定を取り消して変換中に戻せる ([KeyAction.UNDO_COMMIT])。
@@ -123,6 +126,16 @@ class ShitateInputMethodService : InputMethodService() {
         // エンジンを開くのには 1 秒ほどかかるので、IME ができたときに裏で開いておく
         engine = EngineWorker(assets).also { it.open() }
         syncUserDictionary()
+    }
+
+    /** 絵文字・顔文字の表 (初めて変換するときに assets から読む。読めなければ空) */
+    private val emojiTable: EmojiTable by lazy {
+        try {
+            assets.open(EMOJI_TABLE).bufferedReader(Charsets.UTF_8).use { EmojiTable.parse(it.readText()) }
+        } catch (e: IOException) {
+            Log.w(TAG, "絵文字・顔文字の表を読めませんでした: $e")
+            EmojiTable.EMPTY
+        }
     }
 
     /** エンジンに入れたユーザー辞書の版 ([UserDictionaryStore.version]) */
@@ -353,6 +366,8 @@ class ShitateInputMethodService : InputMethodService() {
             }
             KeyAction.NEXT_CANDIDATE -> if (converting) moveCandidate(+1) else movePrediction(+1)
             KeyAction.PREV_CANDIDATE -> if (converting) moveCandidate(-1) else movePrediction(-1)
+            KeyAction.NEXT_CANDIDATE_PAGE -> conversion?.let { it.nextPage(); showConversion() }
+            KeyAction.PREV_CANDIDATE_PAGE -> conversion?.let { it.prevPage(); showConversion() }
             KeyAction.FOCUS_LEFT -> conversion?.let { if (it.focusLeft()) showConversion() }
             KeyAction.FOCUS_RIGHT -> conversion?.let { if (it.focusRight()) showConversion() }
             KeyAction.SHRINK_SEGMENT -> conversion?.let { if (it.shrink()) showConversion() }
@@ -428,11 +443,11 @@ class ShitateInputMethodService : InputMethodService() {
         val right = ic.getTextAfterCursor(RIGHT_CONTEXT, 0)?.toString().orEmpty()
         conversion = if (form == null) {
             Conversion.start(engine, left, reading, right, composer.keys, composer.spanEnd, learningOrNull(),
-                UserDictionaryStore.get(this))
+                UserDictionaryStore.get(this), emojiTable)
         } else {
             // F6〜F10: 読み全体を 1 つの文節にして、その字の種類で出す (Space で漢字の候補も選べる)
             Conversion.single(engine, left, reading, right, CharForms.apply(form, reading, composer.keys, reading),
-                composer.keys, composer.spanEnd, learningOrNull(), UserDictionaryStore.get(this))
+                composer.keys, composer.spanEnd, learningOrNull(), UserDictionaryStore.get(this), emojiTable)
         }
         showConversion()
     }
@@ -840,6 +855,9 @@ class ShitateInputMethodService : InputMethodService() {
 
     private companion object {
         const val TAG = "ShitateIME"
+
+        /** 絵文字・顔文字の表 (assets の中のファイル名) */
+        const val EMOJI_TABLE = "emoji_table.tsv"
 
         /** 変換に使う左の文脈 (カーソルの前の文) の字数 */
         const val LEFT_CONTEXT = 40
