@@ -258,6 +258,7 @@ class ShitateInputMethodService : InputMethodService() {
         val converting = state == ImeState.CONVERSION
         when (action) {
             KeyAction.COMMIT -> if (converting) commitConversion() else commitComposing()
+            KeyAction.COMMIT_SEGMENT -> if (converting) commitSegment()
             KeyAction.CONVERT -> when (state) {
                 ImeState.COMPOSITION -> {
                     // 予測を選んでいたら読みに戻してから変換する
@@ -392,6 +393,25 @@ class ShitateInputMethodService : InputMethodService() {
         composer.clear()
         predictions = Predictions.EMPTY
         updateViews()
+    }
+
+    /** 先頭から選んでいる文節までを確定し、残りは変換中のまま続ける (残りが無ければ全体を確定する) */
+    private fun commitSegment() {
+        val c = conversion ?: return
+        val split = c.splitAtFocus()
+        val rest = split.rest
+        if (rest == null) {
+            commitConversion()
+            return
+        }
+        val ic = currentInputConnection ?: return
+        ic.beginBatchEdit()
+        ic.commitText(split.committed, 1)
+        conversion = rest
+        // 変換をやめたときに残りの読みへ戻れるように、確定した分を読みからも除く
+        composer.dropKana(split.readingLength)
+        showConversion()
+        ic.endBatchEdit()
     }
 
     /** 変換をやめて読み (変換前の文字列) に戻る */
@@ -585,14 +605,14 @@ class ShitateInputMethodService : InputMethodService() {
             else candidateScroll?.post { candidateScroll?.smoothScrollTo(maxOf(0, sel.left - pad * 2), 0) }
             return
         }
-        // 選んでいる文節の候補を番号つきで並べる。選んでいる候補に色を付け、タップでその候補を選んで全体を確定する
+        // 選んでいる文節の候補を番号つきで並べる。選んでいる候補に色を付け、タップでその候補を選んで、その文節までを確定する
         val pad = dp(10)
         var selectedView: View? = null
         val seg = c.focused
         seg.candidates.forEachIndexed { i, text ->
             val chip = candidateChip(i, text, i == seg.index) {
                 conversion?.select(i)
-                commitConversion()
+                commitSegment()
             }
             row.addView(chip, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
             if (i == seg.index) selectedView = chip

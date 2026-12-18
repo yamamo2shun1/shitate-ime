@@ -37,6 +37,35 @@ class ConversionTest {
         ),
     )
 
+    @Test fun splitAtFocusCommitsHeadAndKeepsRest() {
+        val keys = "kisyanokisyaga"
+        val spanEnd = intArrayOf(2, 5, 5, 7, 9, 12, 12, 14)
+        val c = Conversion.start(kisha, "前", "きしゃのきしゃが", "後", keys, spanEnd)
+        c.focusRight()
+        c.next()            // 2 つ目の文節を 汽車が に
+        c.focusLeft()
+        val s = c.splitAtFocus()
+        assertEquals("貴社の", s.committed)
+        assertEquals(4, s.readingLength)
+        val rest = s.rest!!
+        assertEquals("汽車が", rest.text)
+        assertEquals(0, rest.focus)
+        assertEquals("kisyaga", rest.focusedKeys())
+        // 残りの文節を変換し直すときは、確定した文字列が左の文脈に入る
+        kisha.segmentCalls.clear()
+        rest.shrink()
+        assertEquals("前貴社の", kisha.segmentCalls.first().first)
+    }
+
+    @Test fun splitAtLastFocusCommitsAll() {
+        val c = Conversion.start(kisha, "", "きしゃのきしゃが", "")
+        c.focusRight()
+        val s = c.splitAtFocus()
+        assertEquals("貴社の記者が", s.committed)
+        assertEquals(8, s.readingLength)
+        assertEquals(null, s.rest)
+    }
+
     @Test fun startSplitsIntoPhrasesAndFocusesFirst() {
         val c = Conversion.start(kisha, "", "きしゃのきしゃが", "")
         assertEquals(listOf("きしゃの", "きしゃが"), c.segments.map { it.reading })

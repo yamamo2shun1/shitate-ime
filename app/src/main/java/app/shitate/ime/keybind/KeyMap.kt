@@ -16,6 +16,8 @@ enum class ImeState {
 enum class KeyAction {
     /** 確定する (入力中なら変換前の文字列、変換中なら選んでいる候補) */
     COMMIT,
+    /** 変換中に、先頭から選んでいる文節までを確定する (残りは変換中のまま) */
+    COMMIT_SEGMENT,
     /** 変換する */
     CONVERT,
     /** 次の候補 (変換中は選んでいる文節の候補、入力中は予測の候補) */

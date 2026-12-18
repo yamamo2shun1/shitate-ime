@@ -6,6 +6,7 @@ package app.shitate.ime.conversion
  * - 変換を始めると、文全体を変換して 1 位の候補を文節に分ける ([start])
  * - 文節を左右に移り ([focusLeft] / [focusRight])、選んでいる文節の候補を選ぶ ([next] / [prev] / [select])
  * - 選んでいる文節を 1 字縮める・伸ばす ([shrink] / [extend]) と、その文節を変換し直し、後ろは文として変換し直す
+ * - 先頭から選んでいる文節までを確定し、残りを変換中のまま続ける ([splitAtFocus])
  *
  * エンジンは [Converter] を通して呼ぶ (単体テストでは偽物に差し替える)。Android に依存しない。
  */
@@ -113,6 +114,35 @@ class Conversion private constructor(
         val k0 = if (start == 0) 0 else spanEnd[start - 1]
         val k1 = spanEnd[end - 1]
         return if (k0 in 0..k1 && k1 <= keys.length) keys.substring(k0, k1) else null
+    }
+
+    // ---- 文節ごとの確定 ----
+
+    /** [splitAtFocus] の結果: 確定する文字列と、その読みの長さ、変換中のまま残る文節 (残りが無ければ null) */
+    class Split(val committed: String, val readingLength: Int, val rest: Conversion?)
+
+    /**
+     * 先頭から選んでいる文節までを確定する分として切り出す。残りの文節は選んでいる候補のまま、
+     * 確定した文字列を左の文脈に足した新しい変換の状態にする (フォーカスは残りの先頭)
+     */
+    fun splitAtFocus(): Split {
+        val head = segs.subList(0, focus + 1)
+        val committed = head.joinToString("") { it.current }
+        val n = head.sumOf { it.reading.length }
+        val restSegs = segs.subList(focus + 1, segs.size).toList()
+        if (restSegs.isEmpty()) return Split(committed, n, null)
+        // 打ったキーの並びも、確定した読みの分を除いて残りに渡す (分からなければ空)
+        val total = segs.sumOf { it.reading.length }
+        var restKeys = ""
+        var restSpans = IntArray(0)
+        if (keys.isNotEmpty() && spanEnd.size == total) {
+            val cut = spanEnd[n - 1]
+            if (cut in 0..keys.length) {
+                restKeys = keys.substring(cut)
+                restSpans = IntArray(total - n) { spanEnd[n + it] - cut }
+            }
+        }
+        return Split(committed, n, Conversion(converter, leftContext + committed, rightContext, restSegs, restKeys, restSpans))
     }
 
     // ---- 文節の移動 ----

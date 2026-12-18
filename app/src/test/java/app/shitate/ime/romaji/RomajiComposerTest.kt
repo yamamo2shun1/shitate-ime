@@ -15,6 +15,25 @@ class RomajiComposerTest {
 
     private fun commit(keys: String, t: RomajiTable = table): String = type(keys, t).commit()
 
+    @Test fun dropKanaKeepsKeysInStep() {
+        val c = type("kisyanokisyaga")
+        c.dropKana(4)   // きしゃの を除く
+        assertEquals("きしゃが", c.kana)
+        assertEquals("kisyaga", c.keys)
+        assertArrayEquals(intArrayOf(2, 5, 5, 7), c.spanEnd)
+        // 残りを全部除くと空
+        c.dropKana(4)
+        assertTrue(c.isEmpty)
+        assertEquals("", c.keys)
+    }
+
+    @Test fun dropKanaIgnoredWithPending() {
+        val c = type("kak")
+        c.dropKana(1)
+        assertEquals("か", c.kana)
+        assertEquals("k", c.pending)
+    }
+
     @Test fun basic() {
         assertEquals("きょうはいいてんきですね", commit("kyouhaiitenkidesune"))
         assertEquals("しゃしん", commit("shashin"))

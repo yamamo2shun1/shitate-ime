@@ -91,6 +91,24 @@ class RomajiComposer(var table: RomajiTable) {
         keyBuf.setLength(spans.lastOrNull() ?: 0)
     }
 
+    /**
+     * かなの先頭 [n] 字と、それに当たるキーを除く (変換中に前の文節を確定したとき)。
+     * まだかなになっていないキー (pending) があるときは何もしない (変換を始めるときにかなにしきっている)
+     */
+    fun dropKana(n: Int) {
+        if (n <= 0 || pendingBuf.isNotEmpty()) return
+        if (n >= kanaBuf.length) {
+            clear()
+            return
+        }
+        val cut = spans[n - 1].coerceAtMost(keyBuf.length)
+        kanaBuf.delete(0, n)
+        keyBuf.delete(0, cut)
+        val rest = spans.subList(n, spans.size).map { it - cut }
+        spans.clear()
+        spans.addAll(rest)
+    }
+
     /** 確定する文字列を返して空にする (pending はかなにしきる) */
     fun commit(): String {
         flushPending()
