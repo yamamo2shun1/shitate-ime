@@ -1,12 +1,15 @@
 package app.shitate.ime
 
 import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.text.InputType
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -16,8 +19,9 @@ import app.shitate.ime.engine.KkcEngine
 import java.util.concurrent.Executors
 
 /**
- * 変換エンジンの動作確認用の画面 (IME 本体ができるまでの仮のもの)。
- * 左の文脈と読みを入れて「変換」を押すと、候補・語の区切り・時間を表示する。
+ * 動作確認用の画面 (設定画面ができるまでの仮のもの)。
+ * - IME を有効にする・選ぶボタンと、物理キーで打って試す欄
+ * - 変換エンジン: 左の文脈と読みを入れて「変換」を押すと、候補・語の区切り・時間を表示する
  */
 class EngineTestActivity : Activity() {
     // エンジンは 1 つのスレッドから使う
@@ -35,6 +39,20 @@ class EngineTestActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
         }
+        // IME を有効にする・選ぶ入口と、物理キーで打って試す欄
+        val imeSettings = Button(this).apply {
+            text = "入力方法の設定を開く (Shitate IME を有効にする)"
+            setOnClickListener { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
+        }
+        val imePicker = Button(this).apply {
+            text = "入力方法を選ぶ"
+            setOnClickListener { getSystemService(InputMethodManager::class.java).showInputMethodPicker() }
+        }
+        val typing = EditText(this).apply { hint = "ここで外付けキーボードで打って試す"; inputType = InputType.TYPE_CLASS_TEXT }
+        root.addView(imeSettings, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(imePicker, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(typing, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
         status = TextView(this).apply { text = "エンジンを開いています…" }
         val ctx = EditText(this).apply { hint = "左の文脈 (任意)"; inputType = InputType.TYPE_CLASS_TEXT }
         val kana = EditText(this).apply { hint = "読み (ひらがな)"; inputType = InputType.TYPE_CLASS_TEXT; setText("きょうはいいてんきですね") }

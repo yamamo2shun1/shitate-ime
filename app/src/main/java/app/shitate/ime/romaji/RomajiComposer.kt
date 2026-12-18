@@ -1,0 +1,108 @@
+package app.shitate.ime.romaji
+
+/**
+ * 打ったキーを [RomajiTable] でかなにしていく、変換前の文字列 (未確定の読み) の状態。
+ *
+ * - [kana]: かなになった部分
+ * - [pending]: まだかなになっていないキー (「k」「ky」など)
+ * - [keys] / [spanEnd]: 打ったキーの並びと、かなの i 文字目がキーの何文字目までで決まったか。
+ *   変換エンジンの kkc_set_keys (英字のまま打った語・打ち間違いの直し) に渡すためのもの
+ *
+ * Android に依存しない (単体テストで確かめる)。
+ */
+class RomajiComposer(var table: RomajiTable) {
+    private val kanaBuf = StringBuilder()
+    private val spans = ArrayList<Int>()
+    private val keyBuf = StringBuilder()
+    private var pendingBuf = ""
+
+    val kana: String get() = kanaBuf.toString()
+    val pending: String get() = pendingBuf
+    val keys: String get() = keyBuf.toString()
+    val spanEnd: IntArray get() = spans.toIntArray()
+
+    /** 画面に出す変換前の文字列 (かな + まだかなになっていないキー) */
+    val display: String get() = kanaBuf.toString() + pendingBuf
+
+    val isEmpty: Boolean get() = kanaBuf.isEmpty() && pendingBuf.isEmpty()
+
+    /** 1 文字打つ。英字の大文字は小文字として表を引く */
+    fun input(ch: Char) {
+        val c = if (ch in 'A'..'Z') ch.lowercaseChar() else ch
+        keyBuf.append(c)
+        feed(c)
+    }
+
+    private fun feed(c: Char) {
+        val s = pendingBuf + c
+        // まだ続きがありうる (「k」→「ky」→「kya」)。ぴったり合う項目があっても待つ (「n」のあとの「na」など)
+        if (table.isPrefix(s)) {
+            pendingBuf = s
+            return
+        }
+        val e = table.exact(s)
+        if (e != null) {
+            emit(e.output, e.pending)
+            return
+        }
+        // pending + c ではつながらない: いまの pending を片付けてから c を打ち直す
+        if (pendingBuf.isNotEmpty()) {
+            flushPending()
+            feed(c)
+            return
+        }
+        // 表に無い 1 文字はそのまま
+        emit(c.toString(), "")
+    }
+
+    /** かなを出し、残す文字を pending にする */
+    private fun emit(output: String, rest: String) {
+        pendingBuf = rest
+        val decidedKeys = keyBuf.length - rest.length
+        for (ch in output) {
+            kanaBuf.append(ch)
+            spans.add(decidedKeys)
+        }
+    }
+
+    /** pending をかなにしきる (「n」→「ん」。表に無ければキーのまま) */
+    fun flushPending() {
+        var guard = 0
+        while (pendingBuf.isNotEmpty() && guard++ < 8) {
+            val e = table.exact(pendingBuf)
+            if (e != null && e.pending != pendingBuf) {
+                emit(e.output, e.pending)
+            } else {
+                emit(pendingBuf, "")
+            }
+        }
+    }
+
+    /** 1 文字消す。pending があればキーを 1 つ、無ければかなを 1 字 */
+    fun backspace() {
+        if (pendingBuf.isNotEmpty()) {
+            pendingBuf = pendingBuf.dropLast(1)
+            if (keyBuf.isNotEmpty()) keyBuf.setLength(keyBuf.length - 1)
+            return
+        }
+        if (kanaBuf.isEmpty()) return
+        kanaBuf.setLength(kanaBuf.length - 1)
+        spans.removeAt(spans.size - 1)
+        keyBuf.setLength(spans.lastOrNull() ?: 0)
+    }
+
+    /** 確定する文字列を返して空にする (pending はかなにしきる) */
+    fun commit(): String {
+        flushPending()
+        val s = kanaBuf.toString()
+        clear()
+        return s
+    }
+
+    fun clear() {
+        kanaBuf.setLength(0)
+        spans.clear()
+        keyBuf.setLength(0)
+        pendingBuf = ""
+    }
+}

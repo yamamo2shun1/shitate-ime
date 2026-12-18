@@ -60,6 +60,11 @@ kotlin {
     jvmToolchain(17)
 }
 
+dependencies {
+    // 単体テストだけ (APK には入らない)
+    testImplementation("junit:junit:4.13.2")
+}
+
 // 辞書とモデルが無いままビルドしたときに気付けるようにする (ビルドは止めない)
 val checkEngineAssets by tasks.registering {
     doLast {

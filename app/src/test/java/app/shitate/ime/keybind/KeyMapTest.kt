@@ -1,0 +1,54 @@
+package app.shitate.ime.keybind
+
+import android.view.KeyEvent
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class KeyMapTest {
+    private val keyMap = KeyMap.parse(File("src/main/assets/keymap_default.tsv").readText())
+
+    @Test fun defaultFileHasNoErrors() {
+        assertTrue("読めない行: ${keyMap.errors}", keyMap.errors.isEmpty())
+        assertTrue(keyMap.size > 0)
+    }
+
+    @Test fun parseKeyStroke() {
+        assertEquals(KeyStroke(KeyEvent.KEYCODE_SPACE, ctrl = true), KeyStroke.parse("Ctrl+Space"))
+        assertEquals(KeyStroke(KeyEvent.KEYCODE_SPACE, ctrl = true), KeyStroke.parse("control + space"))
+        assertEquals(KeyStroke(KeyEvent.KEYCODE_H, ctrl = true, shift = true), KeyStroke.parse("Shift+Ctrl+H"))
+        assertEquals(KeyStroke(KeyEvent.KEYCODE_HENKAN), KeyStroke.parse("Henkan"))
+        assertEquals(KeyStroke(KeyEvent.KEYCODE_F5), KeyStroke.parse("F5"))
+        assertNull(KeyStroke.parse("Hyper+A"))
+        assertNull(KeyStroke.parse("NoSuchKey"))
+        assertNull(KeyStroke.parse(""))
+    }
+
+    @Test fun keyStrokeRoundTrip() {
+        for (text in listOf("Ctrl+Space", "Alt+Grave", "Ctrl+Shift+Left", "ZenkakuHankaku", "Enter", "A", "F12")) {
+            assertEquals(text, KeyStroke.parse(text).toString())
+        }
+    }
+
+    @Test fun lookupByState() {
+        val space = KeyStroke(KeyEvent.KEYCODE_SPACE)
+        assertEquals(KeyAction.CONVERT, keyMap.lookup(ImeState.COMPOSITION, space))
+        // 入力前の Space はキー設定に無い (アプリに空白として渡す)
+        assertNull(keyMap.lookup(ImeState.PRECOMPOSITION, space))
+        val toggle = KeyStroke(KeyEvent.KEYCODE_SPACE, ctrl = true)
+        for (s in ImeState.entries) assertEquals(KeyAction.TOGGLE_MODE, keyMap.lookup(s, toggle))
+        assertEquals(KeyAction.KANA_MODE, keyMap.lookup(ImeState.DIRECT, KeyStroke(KeyEvent.KEYCODE_HENKAN)))
+        assertEquals(KeyAction.DIRECT_MODE, keyMap.lookup(ImeState.COMPOSITION, KeyStroke(KeyEvent.KEYCODE_MUHENKAN)))
+    }
+
+    @Test fun userMapOverridesAndReportsErrors() {
+        val user = KeyMap.parse("composition\tSpace\tcommit\nComposition\tBadKey\tCommit\n")
+        val merged = keyMap.overriddenBy(user)
+        assertEquals(KeyAction.COMMIT, merged.lookup(ImeState.COMPOSITION, KeyStroke(KeyEvent.KEYCODE_SPACE)))
+        assertEquals(1, merged.errors.size)
+        // 上書きしていない項目はそのまま
+        assertEquals(KeyAction.BACKSPACE, merged.lookup(ImeState.COMPOSITION, KeyStroke(KeyEvent.KEYCODE_DEL)))
+    }
+}

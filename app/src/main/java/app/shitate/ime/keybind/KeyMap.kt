@@ -1,0 +1,80 @@
+package app.shitate.ime.keybind
+
+/** IME の状態。キー設定はこの状態ごとに引く (同じ Space でも、入力中なら変換、入力前なら空白) */
+enum class ImeState {
+    /** 直接入力 (英字のまま) */
+    DIRECT,
+    /** かな入力で、変換前の文字列が無い */
+    PRECOMPOSITION,
+    /** かな入力で、変換前の文字列がある */
+    COMPOSITION,
+}
+
+/** キーに割り当てる動作 */
+enum class KeyAction {
+    /** 変換前の文字列をそのまま確定する */
+    COMMIT,
+    /** 変換する (変換エンジンをつなぐまでは、かなのまま確定する) */
+    CONVERT,
+    /** 1 文字消す */
+    BACKSPACE,
+    /** 変換前の文字列を消す */
+    CANCEL,
+    /** かな入力と直接入力を切り替える */
+    TOGGLE_MODE,
+    /** かな入力にする */
+    KANA_MODE,
+    /** 直接入力にする */
+    DIRECT_MODE,
+    /** 何もしない (キーをアプリに渡さない) */
+    NONE,
+}
+
+/**
+ * キー設定。1 行 1 項目の TSV:
+ *
+ *     状態 <TAB> キー <TAB> 動作
+ *
+ * 状態は [ImeState] の名前 (Direct / Precomposition / Composition、大文字小文字は区別しない)。
+ * キーは [KeyStroke.parse] の書き方 (「Ctrl+Space」)、動作は [KeyAction] の名前 (ToggleMode のような書き方も可)。
+ * `#` で始まる行と空行は読み飛ばす。同じ状態・キーが複数あれば後の行が勝つ。
+ */
+class KeyMap private constructor(private val bindings: Map<Pair<ImeState, KeyStroke>, KeyAction>) {
+
+    /** 読めなかった行 (行番号と内容)。設定画面で知らせるため */
+    var errors: List<String> = emptyList()
+        private set
+
+    val size: Int get() = bindings.size
+
+    fun lookup(state: ImeState, stroke: KeyStroke): KeyAction? = bindings[state to stroke]
+
+    fun overriddenBy(other: KeyMap): KeyMap = KeyMap(bindings + other.bindings).also { it.errors = errors + other.errors }
+
+    companion object {
+        fun parse(tsv: String): KeyMap {
+            val map = LinkedHashMap<Pair<ImeState, KeyStroke>, KeyAction>()
+            val errors = ArrayList<String>()
+            tsv.lineSequence().forEachIndexed { index, raw ->
+                val line = raw.trimEnd('\r')
+                if (line.isBlank() || line.startsWith("#")) return@forEachIndexed
+                val cols = line.split('\t').map { it.trim() }
+                val state = cols.getOrNull(0)?.let { parseEnum<ImeState>(it) }
+                val stroke = cols.getOrNull(1)?.let { KeyStroke.parse(it) }
+                val action = cols.getOrNull(2)?.let { parseEnum<KeyAction>(it) }
+                if (state == null || stroke == null || action == null) {
+                    errors.add("${index + 1}: $line")
+                } else {
+                    map[state to stroke] = action
+                }
+            }
+            return KeyMap(map).also { it.errors = errors }
+        }
+
+        /** 「ToggleMode」「toggle_mode」「TOGGLE_MODE」のどれでも読む */
+        private inline fun <reified T : Enum<T>> parseEnum(text: String): T? {
+            val key = text.replace("_", "").lowercase()
+            return enumValues<T>().firstOrNull { it.name.replace("_", "").lowercase() == key }
+        }
+    }
+}

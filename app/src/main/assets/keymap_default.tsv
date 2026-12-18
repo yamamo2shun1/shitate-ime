@@ -1,0 +1,46 @@
+# Shitate IME の既定のキー設定。
+# 1 行 1 項目: 状態 <TAB> キー <TAB> 動作。# で始まる行と空行は読み飛ばす。
+#   状態: Direct (直接入力) / Precomposition (かな入力・入力前) / Composition (かな入力・入力中)
+#   キー: Ctrl+Space のように修飾キー (Ctrl / Alt / Shift / Meta) と + でつなぐ
+#   動作: Commit / Convert / Backspace / Cancel / ToggleMode / KanaMode / DirectMode / None
+# 表に無いキーは、かな入力中なら文字として打ち、それ以外はアプリにそのまま渡す。
+
+# かな入力と直接入力の切り替え (どの状態でも)
+Direct	Ctrl+Space	ToggleMode
+Precomposition	Ctrl+Space	ToggleMode
+Composition	Ctrl+Space	ToggleMode
+Direct	ZenkakuHankaku	ToggleMode
+Precomposition	ZenkakuHankaku	ToggleMode
+Composition	ZenkakuHankaku	ToggleMode
+Direct	Alt+Grave	ToggleMode
+Precomposition	Alt+Grave	ToggleMode
+Composition	Alt+Grave	ToggleMode
+
+# 日本語キーボードの「変換」「かな」でかな入力、「無変換」「英数」で直接入力 (Mac の英数/かなと同じ考え方)
+Direct	Henkan	KanaMode
+Direct	Kana	KanaMode
+Direct	KatakanaHiragana	KanaMode
+Precomposition	Muhenkan	DirectMode
+Precomposition	Eisu	DirectMode
+Composition	Muhenkan	DirectMode
+Composition	Eisu	DirectMode
+Precomposition	Henkan	None
+Precomposition	Kana	None
+Precomposition	KatakanaHiragana	None
+
+# 入力中
+Composition	Enter	Commit
+Composition	NumpadEnter	Commit
+Composition	Ctrl+M	Commit
+Composition	Space	Convert
+Composition	Henkan	Convert
+Composition	Backspace	Backspace
+Composition	Ctrl+H	Backspace
+Composition	Escape	Cancel
+Composition	Ctrl+G	Cancel
+# カーソル移動は文節の操作をつけるまで何もしない (変換前の文字列が崩れないように)
+Composition	Left	None
+Composition	Right	None
+Composition	Up	None
+Composition	Down	None
+Composition	Tab	None
