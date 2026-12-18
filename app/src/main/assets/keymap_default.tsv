@@ -4,7 +4,7 @@
 #   キー: Ctrl+Space のように修飾キー (Ctrl / Alt / Shift / Meta) と + でつなぐ
 #   動作: Commit / CommitSegment / Convert / NextCandidate / PrevCandidate / NextCandidatePage / PrevCandidatePage / FocusLeft / FocusRight / ShrinkSegment / ExtendSegment /
 #         ToHiragana / ToKatakana / ToHalfKatakana / ToFullAlnum / ToHalfAlnum / ToHalf /
-#         Backspace / Cancel / ToggleMode / KanaMode / DirectMode / Reconvert / UndoCommit / None
+#         Backspace / Cancel / ToggleMode / KanaMode / DirectMode / Reconvert / UndoCommit / ShowClipboard / None
 # 表に無いキーは、かな入力中・変換中なら文字として打ち (変換中は選んでいる候補を確定してから)、それ以外はアプリにそのまま渡す。
 
 # かな入力と直接入力の切り替え (どの状態でも。入力中・変換中なら確定してから切り替える)
@@ -40,6 +40,10 @@ Precomposition	Henkan	Reconvert
 Precomposition	Shift+Space	Reconvert
 # 確定の取り消し (確定の直後に、確定した文字列を消して変換中に戻す) は既定のキーが無い。使うときは UndoCommit を割り当てる
 # 例: Precomposition<TAB>Ctrl+Backspace<TAB>UndoCommit
+
+# 入力前・直接入力: クリップボードの履歴と定型文を候補の帯に並べる (矢印・Tab で選び、Enter か数字で入れ、Esc でやめる)
+Direct	Ctrl+Shift+V	ShowClipboard
+Precomposition	Ctrl+Shift+V	ShowClipboard
 
 # 入力中
 Composition	Enter	Commit

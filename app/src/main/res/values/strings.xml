@@ -29,7 +29,7 @@
     <string name="settings_romaji">ローマ字表</string>
     <string name="settings_keymap">キー設定</string>
     <string name="settings_help_romaji">1 行に 1 つ: 入力 [Tab] 出力 [Tab] 次の入力に残す文字 (省略可)\n既定の表に上書きで足します (同じ入力はここが勝ちます)。# で始まる行はコメントです。タブは → で表示します。\n例: ci[Tab]き　/　kk[Tab]っ[Tab]k</string>
-    <string name="settings_help_keymap">1 行に 1 つ: 状態 [Tab] キー [Tab] 動作\n状態: Direct / Precomposition / Composition / Conversion\n動作: Commit / CommitSegment / Convert / NextCandidate / PrevCandidate / NextCandidatePage / PrevCandidatePage / FocusLeft / FocusRight / ShrinkSegment / ExtendSegment / ToHiragana / ToKatakana / ToHalfKatakana / ToFullAlnum / ToHalfAlnum / ToHalf / Backspace / Cancel / ToggleMode / KanaMode / DirectMode / Reconvert / UndoCommit / None\nキーは Ctrl+Space のように修飾キーと + でつなぎます。既定の設定に上書きで足します。タブは → で表示します。\n例: Composition[Tab]Ctrl+Backspace[Tab]ToggleMode</string>
+    <string name="settings_help_keymap">1 行に 1 つ: 状態 [Tab] キー [Tab] 動作\n状態: Direct / Precomposition / Composition / Conversion\n動作: Commit / CommitSegment / Convert / NextCandidate / PrevCandidate / NextCandidatePage / PrevCandidatePage / FocusLeft / FocusRight / ShrinkSegment / ExtendSegment / ToHiragana / ToKatakana / ToHalfKatakana / ToFullAlnum / ToHalfAlnum / ToHalf / Backspace / Cancel / ToggleMode / KanaMode / DirectMode / Reconvert / UndoCommit / ShowClipboard / None\nキーは Ctrl+Space のように修飾キーと + でつなぎます。既定の設定に上書きで足します。タブは → で表示します。\n例: Composition[Tab]Ctrl+Backspace[Tab]ToggleMode</string>
     <string name="settings_editor_hint">(空のときは既定の表だけを使います)</string>
     <string name="settings_insert_tab">Tab</string>
     <string name="settings_show_default">既定の表</string>
@@ -101,6 +101,55 @@
     <string name="theme_dark">ダーク</string>
     <string name="menu_version">Shitate IME v%1$s</string>
     <string name="menu_version_title">バージョン</string>
+    <string name="section_clip">定型文とクリップボード</string>
+    <string name="menu_phrases">定型文</string>
+    <string name="menu_phrases_desc">よく使う文を登録しておき、候補の帯の 📋 から入れます。</string>
+    <string name="menu_clip_history">クリップボードの履歴</string>
+    <string name="menu_clip_history_desc">コピーした文を 1 時間残し、候補の帯の 📋 から入れます。機密の印が付いたものと、パスワードなどの欄でのコピーは残しません。切ると履歴も消します。</string>
+    <string name="menu_clip_clear">クリップボードの履歴を消す</string>
+    <string name="menu_clip_clear_desc">固定したものも含めて消します。</string>
+    <string name="menu_clip_clear_confirm">クリップボードの履歴をすべて消しますか？ (固定したものも消えます。元には戻せません)</string>
+    <string name="menu_clip_clear_ok">消す</string>
+    <string name="menu_clip_clear_done">クリップボードの履歴を消しました</string>
+
+    <!-- 定型文の画面 -->
+    <string name="phrases_title">定型文</string>
+    <string name="phrases_help">よく使う文を登録しておくと、候補の帯の 📋 から入れられます (外付けキーボードでは Ctrl+Shift+V)。押すと直し・削除、長押しで並べ替えます。</string>
+    <string name="phrases_add">定型文を追加</string>
+    <string name="phrases_edit">定型文を直す</string>
+    <string name="phrases_hint">文 (改行も入れられます)</string>
+    <string name="phrases_empty">定型文はまだありません。</string>
+    <string name="phrases_count">%1$d 個</string>
+    <string name="phrases_delete_confirm">この定型文を消しますか？\n\n%1$s</string>
+    <string name="phrases_move_top">先頭へ</string>
+    <string name="phrases_move_up">上へ</string>
+    <string name="phrases_move_down">下へ</string>
+    <string name="phrases_import_summary">新しい定型文 %1$d 個を足します (すでにある・読めないもの %2$d 個は飛ばします)。</string>
+    <string name="phrases_imported">定型文を %1$d 個足しました</string>
+    <string name="phrases_exported">定型文を %1$d 個書き出しました</string>
+    <string name="phrases_export_empty">書き出す定型文がありません</string>
+    <string name="phrase_problem_empty">文を入れてください</string>
+    <string name="phrase_problem_too_long">定型文は %1$d 字までです</string>
+    <string name="phrase_problem_duplicate">同じ定型文がもうあります</string>
+    <string name="phrase_problem_full">定型文は %1$d 個までです</string>
+
+    <!-- クリップボードの履歴と定型文 (キーボード) -->
+    <string name="clip_button">クリップボードの履歴と定型文</string>
+    <string name="clip_title_history">コピーした文 (1 時間で消えます。長押しで固定・登録・削除)</string>
+    <string name="clip_title_phrases">定型文</string>
+    <string name="clip_edit_phrases">編集</string>
+    <string name="clip_tab_history">履歴</string>
+    <string name="clip_tab_phrases">定型文</string>
+    <string name="clip_empty_history">コピーした文がここに並びます。</string>
+    <string name="clip_history_off">クリップボードの履歴は設定で切っています。</string>
+    <string name="clip_empty_phrases">定型文はまだありません。「編集」から登録できます。</string>
+    <string name="clip_pin">固定する</string>
+    <string name="clip_unpin">固定をやめる</string>
+    <string name="clip_add_phrase">定型文に登録</string>
+    <string name="clip_remove">削除</string>
+    <string name="clip_phrase_added">定型文に登録しました</string>
+    <string name="clip_bar_empty">クリップボードの履歴も定型文もありません</string>
+
     <string name="menu_keyboard_appearance">配色と高さ</string>
     <string name="menu_keyboard_appearance_desc">画面のキーボードと候補の帯の色、キーボードの高さを選びます。</string>
 

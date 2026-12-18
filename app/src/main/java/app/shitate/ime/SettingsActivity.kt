@@ -75,6 +75,27 @@ class SettingsActivity : ThemedActivity() {
             startActivity(Intent(this, UserDictionaryActivity::class.java))
         }
 
+        // 定型文とクリップボード: 定型文の編集、クリップボードの履歴を残すかと、履歴を消す
+        ui.header(root, getString(R.string.section_clip))
+        val clip = ui.group(root)
+        ui.navRow(clip, getString(R.string.menu_phrases), getString(R.string.menu_phrases_desc)) {
+            startActivity(Intent(this, PhrasesActivity::class.java))
+        }
+        ui.switchRow(clip, getString(R.string.menu_clip_history), getString(R.string.menu_clip_history_desc), ClipHistoryStore.enabled(this)) {
+            ClipHistoryStore.setEnabled(this, it)
+        }
+        ui.row(clip, getString(R.string.menu_clip_clear), getString(R.string.menu_clip_clear_desc),
+            titleColor = getColor(if (isNight) R.color.ui_danger_night else R.color.ui_danger)) {
+            AlertDialog.Builder(this)
+                .setMessage(R.string.menu_clip_clear_confirm)
+                .setPositiveButton(R.string.menu_clip_clear_ok) { _, _ ->
+                    ClipHistoryStore.clear(this)
+                    Toast.makeText(this, R.string.menu_clip_clear_done, Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+        }
+
         // 画面のキーボード: 押していないキーの上下左右の字、押したキーの上下左右の字の表示と、キーの振動
         ui.header(root, getString(R.string.menu_keyboard))
         val keyboard = ui.group(root)

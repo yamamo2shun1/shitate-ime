@@ -1,5 +1,6 @@
 package app.shitate.ime
 
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Canvas
@@ -34,6 +35,8 @@ import android.widget.ScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import app.shitate.ime.clip.ClipText
+import app.shitate.ime.clip.PhraseList
 import app.shitate.ime.config.ConfigKind
 import app.shitate.ime.config.UserConfig
 import app.shitate.ime.conversion.CharForm
@@ -48,6 +51,7 @@ import app.shitate.ime.conversion.Reconversion
 import app.shitate.ime.engine.EngineWorker
 import app.shitate.ime.keybind.ImeState
 import app.shitate.ime.keybind.KeyAction
+import app.shitate.ime.keyboard.ClipPanelView
 import app.shitate.ime.keyboard.FlickDirection
 import app.shitate.ime.keyboard.FlickKeyboardView
 import app.shitate.ime.keyboard.FlowLayout
@@ -145,6 +149,19 @@ class ShitateInputMethodService : InputMethodService() {
      */
     private var settingsButton: TextView? = null
 
+    /** 候補の帯の 📋 (入力前に、クリップボードの履歴と定型文を出す) */
+    private var clipButton: TextView? = null
+
+    /**
+     * 候補の帯に並べているクリップボードの履歴と定型文 (外付けキーボードの帯の 📋・キー設定の ShowClipboard)。
+     * 出していなければ null。矢印・Tab で選び、Enter・数字で入れ、Esc・⌫ でやめる
+     */
+    private var clipChoices: List<String>? = null
+    private var clipIndex = 0
+
+    /** クリップボードのコピーの聞き手 (履歴に残す) */
+    private var clipListener: ClipboardManager.OnPrimaryClipChangedListener? = null
+
     /** 候補の帯の下に空ける高さ (ナビゲーションバーの分。画面のキーボードを出しているときは 0) */
     private var barBottomInset = 0
     private var inputView: View? = null
@@ -161,6 +178,9 @@ class ShitateInputMethodService : InputMethodService() {
     private var candidateFlow: FlowLayout? = null
     private var candidatesExpanded = false
     private var paletteView: PaletteView? = null
+
+    /** クリップボードの履歴と定型文の画面 (帯の 📋 で、キーボードの場所に出す) */
+    private var clipPanel: ClipPanelView? = null
     private var softPage = SoftPage.KANA
 
     /** 英字の大文字: 0 = 小文字、1 = 次の 1 字だけ大文字、2 = ずっと大文字 */
@@ -182,6 +202,8 @@ class ShitateInputMethodService : InputMethodService() {
         // エンジンを開くのには 1 秒ほどかかるので、IME ができたときに裏で開いておく
         engine = EngineWorker(assets).also { it.open() }
         syncUserDictionary()
+        // パスワードなどの欄に入力しているときのコピーは残さない
+        clipListener = ClipHistoryStore.watch(this) { passthrough }
     }
 
     /** 絵文字・顔文字の表 (初めて変換するときに assets から読む。読めなければ空) */
@@ -221,6 +243,7 @@ class ShitateInputMethodService : InputMethodService() {
     }
 
     override fun onDestroy() {
+        clipListener?.let { getSystemService(ClipboardManager::class.java)?.removePrimaryClipChangedListener(it) }
         mainHandler.removeCallbacks(saveLearning)
         LearningStore.save(this)
         engine.close()
@@ -280,6 +303,8 @@ class ShitateInputMethodService : InputMethodService() {
         }
         // 画面のキーボードの面: パスワード・数字の欄はかなを使わない (数字の欄は数字の面)。それ以外はモードに合わせる
         val cls = info.inputType and InputType.TYPE_MASK_CLASS
+        // ほかの IME を使っていた間にコピーした最後の 1 件を履歴に拾う (パスワードなどの欄では読まない)
+        if (!passthrough) ClipHistoryStore.captureCurrent(this)
         softPage = when {
             passthrough && (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || cls == InputType.TYPE_CLASS_DATETIME) -> SoftPage.NUMBER
             passthrough -> if (softPage == SoftPage.KANA) SoftPage.ALPHA else softPage
@@ -302,6 +327,7 @@ class ShitateInputMethodService : InputMethodService() {
 
     override fun onFinishInput() {
         candidatesExpanded = false
+        clipChoices = null
         // 欄を離れたら修飾キーの印を消す (次のキーの知らせで読み直す)
         modifiers = Modifiers.NONE
         // 欄を離れたら、変換前の文字列・選んでいる候補は見えているまま確定扱いにする
@@ -378,6 +404,11 @@ class ShitateInputMethodService : InputMethodService() {
         trackModifiers(event, up = false)
         if (passthrough || currentInputConnection == null || KeyEvent.isModifierKey(keyCode)) {
             return super.onKeyDown(keyCode, event)
+        }
+        // 帯にクリップボードの履歴と定型文を並べているとき: 選ぶキーはここで受ける (ほかのキーなら閉じて続ける)
+        if (clipChoices != null && clipKey(keyCode, event)) {
+            consumedKeys.add(keyCode)
+            return true
         }
         // 画面のキーボードの英字の面で打ちかけの英単語は、外付けキーボードのキーが来たら確定する
         if (alphaWord.isNotEmpty()) commitAlphaWord(null)
@@ -522,6 +553,10 @@ class ShitateInputMethodService : InputMethodService() {
             KeyAction.UNDO_COMMIT -> when (state) {
                 ImeState.PRECOMPOSITION -> return undoCommit()
                 ImeState.DIRECT -> return false
+                else -> Unit
+            }
+            KeyAction.SHOW_CLIPBOARD -> when (state) {
+                ImeState.PRECOMPOSITION, ImeState.DIRECT -> showClipChoices()
                 else -> Unit
             }
             KeyAction.NONE -> Unit
@@ -851,13 +886,18 @@ class ShitateInputMethodService : InputMethodService() {
         bar.addView(modifierLabel, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = pad })
         bar.addView(candidateScroll, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         settingsButton = TextView(this).apply {
-            text = "⚙"
             contentDescription = getString(R.string.key_settings)
             setTextColor(colors.text)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
             gravity = Gravity.CENTER
             setOnClickListener { if (hasCandidates()) toggleCandidateList() else openSettings() }
         }
+        clipButton = TextView(this).apply {
+            contentDescription = getString(R.string.clip_button)
+            background = LineIconDrawable(LineIconDrawable.Kind.CLIPBOARD, colors.text, dp(ICON_SIZE), dp(ICON_STROKE) / 1f)
+            setOnClickListener { toggleClip() }
+        }
+        bar.addView(clipButton, LinearLayout.LayoutParams(dp(48), MATCH_PARENT))
         bar.addView(settingsButton, LinearLayout.LayoutParams(dp(56), MATCH_PARENT))
         // 設定のボタンを、真下の画面のキーボードの ⌫ の列と同じ幅にして、⌫ の真上に置く
         // (帯とキーボードは同じ幅。画面の端から離し、⌫ と横にずれて押し間違えないように)
@@ -889,12 +929,18 @@ class ShitateInputMethodService : InputMethodService() {
 
     /** 設定のボタンは画面のキーボードを出しているときだけ (外付けキーボードのときは帯を今までどおり使う) */
     private fun updateSettingsButton() {
+        // 📋 は何も打っていないときだけ (パスワードなどの欄では出さない)
+        clipButton?.visibility = if (canShowClip()) View.VISIBLE else View.GONE
         val button = settingsButton ?: return
         button.visibility = if (onEvaluateInputViewShown()) View.VISIBLE else View.GONE
         val candidates = hasCandidates()
         // ▾ / ▴ は文字だと下に寄るので、三角を描いてボタンの真ん中 (隣の候補の文字と同じ高さ) に置く
-        button.text = if (candidates) "" else "⚙"
-        button.background = if (candidates) TriangleDrawable(colors.text, up = candidatesExpanded, dp(14), dp(9)) else null
+        button.text = ""
+        button.background = if (candidates) {
+            TriangleDrawable(colors.text, up = candidatesExpanded, dp(14), dp(9))
+        } else {
+            LineIconDrawable(LineIconDrawable.Kind.GEAR, colors.text, dp(ICON_SIZE), dp(ICON_STROKE) / 1f)
+        }
         button.contentDescription = getString(
             when {
                 !candidates -> R.string.key_settings
@@ -906,6 +952,80 @@ class ShitateInputMethodService : InputMethodService() {
     }
 
     /** 真ん中に塗りつぶしの三角 (幅 [w]、高さ [h]) を描く。[up] なら上向き (▴)、でなければ下向き (▾) */
+    /** 帯のボタンの線の印 (真ん中に [size] 四方で描く)。クリップボード (📋 のかわり) と歯車 (設定) */
+    private class LineIconDrawable(private val kind: Kind, color: Int, private val size: Int, stroke: Float) : Drawable() {
+        enum class Kind { CLIPBOARD, GEAR }
+
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            style = Paint.Style.STROKE
+            strokeWidth = stroke
+            strokeJoin = Paint.Join.ROUND
+            strokeCap = Paint.Cap.ROUND
+        }
+        private val path = Path()
+
+        override fun draw(canvas: Canvas) {
+            val cx = bounds.exactCenterX()
+            val cy = bounds.exactCenterY()
+            val s = size.toFloat()
+            path.reset()
+            when (kind) {
+                Kind.CLIPBOARD -> {
+                    // 板 (角丸) と、上のはさみ、中の 2 本の線
+                    val w = s * 0.72f
+                    val h = s * 0.86f
+                    val l = cx - w / 2
+                    val t = cy - h / 2 + s * 0.06f
+                    val r = s * 0.1f
+                    path.addRoundRect(l, t, l + w, t + h, r, r, Path.Direction.CW)
+                    val cw = w * 0.5f
+                    val ch = s * 0.16f
+                    path.addRoundRect(cx - cw / 2, t - ch / 2, cx + cw / 2, t + ch / 2, ch / 3, ch / 3, Path.Direction.CW)
+                    canvas.drawPath(path, paint)
+                    val x0 = l + w * 0.25f
+                    val x1 = l + w * 0.75f
+                    canvas.drawLine(x0, t + h * 0.42f, x1, t + h * 0.42f, paint)
+                    canvas.drawLine(x0, t + h * 0.66f, x1, t + h * 0.66f, paint)
+                }
+                Kind.GEAR -> {
+                    // 歯が 8 つの歯車の輪郭と、真ん中の穴
+                    val outer = s * 0.48f
+                    val inner = s * 0.36f
+                    val teeth = 8
+                    val step = (2 * Math.PI / teeth)
+                    for (i in 0 until teeth) {
+                        val a = i * step
+                        // 歯の先 (outer) を step の 40%、根元 (inner) を残りにする
+                        val pts = listOf(
+                            a - step * 0.30 to inner, a - step * 0.16 to outer,
+                            a + step * 0.16 to outer, a + step * 0.30 to inner,
+                        )
+                        for ((j, pt) in pts.withIndex()) {
+                            val x = cx + (pt.second * Math.cos(pt.first)).toFloat()
+                            val y = cy + (pt.second * Math.sin(pt.first)).toFloat()
+                            if (i == 0 && j == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        }
+                    }
+                    path.close()
+                    canvas.drawPath(path, paint)
+                    canvas.drawCircle(cx, cy, s * 0.15f, paint)
+                }
+            }
+        }
+
+        override fun setAlpha(alpha: Int) {
+            paint.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            paint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
     private class TriangleDrawable(color: Int, private val up: Boolean, private val w: Int, private val h: Int) : Drawable() {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
         private val path = Path()
@@ -1008,7 +1128,7 @@ class ShitateInputMethodService : InputMethodService() {
             if (list.visibility != View.GONE) {
                 list.visibility = View.GONE
                 flow.removeAllViews()
-                if (paletteView?.visibility != View.VISIBLE) flickView?.visibility = View.VISIBLE
+                if (paletteView?.visibility != View.VISIBLE && clipPanel?.visibility != View.VISIBLE) flickView?.visibility = View.VISIBLE
             }
             return
         }
@@ -1045,6 +1165,7 @@ class ShitateInputMethodService : InputMethodService() {
             }
         }
         paletteView?.visibility = View.GONE
+        clipPanel?.visibility = View.GONE
         // 一覧の高さはキーボードと同じにする (キーボードは見えないだけで場所を取ったまま)
         val h = flickView?.height?.takeIf { it > 0 } ?: dp(KEYBOARD_FALLBACK_HEIGHT)
         if (list.layoutParams.height != h) list.layoutParams = list.layoutParams.apply { height = h }
@@ -1090,11 +1211,17 @@ class ShitateInputMethodService : InputMethodService() {
             colors = c
             visibility = View.GONE
         }
+        val clip = ClipPanelView(this, clipPanelListener).apply {
+            colors = c
+            visibility = View.GONE
+        }
         flick.bottomInset = dp(KEYBOARD_BOTTOM_GAP)
         palette.bottomInset = dp(KEYBOARD_BOTTOM_GAP)
+        clip.bottomInset = dp(KEYBOARD_BOTTOM_GAP)
         val root = FrameLayout(this).apply { setBackgroundColor(c.background) }
         root.addView(flick, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(palette, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(clip, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         // 候補の一覧: キーボードの場所に重ねる。高さは開くときにキーボードの高さに決める
         // (MATCH_PARENT や WRAP_CONTENT だと、候補が多いときに一覧が伸びて画面全体を覆ってしまう)
         val flow = FlowLayout(this)
@@ -1112,12 +1239,14 @@ class ShitateInputMethodService : InputMethodService() {
                 val bottom = navigationBottom(insets) + dp(KEYBOARD_BOTTOM_GAP)
                 flick.bottomInset = bottom
                 palette.bottomInset = bottom
+                clip.bottomInset = bottom
                 flow.setPadding(0, 0, 0, bottom)
                 insets
             }
         }
         flickView = flick
         paletteView = palette
+        clipPanel = clip
         candidateList = list
         candidateFlow = flow
         flow.setPadding(0, 0, 0, dp(KEYBOARD_BOTTOM_GAP))
@@ -1216,11 +1345,13 @@ class ShitateInputMethodService : InputMethodService() {
 
     private val flickListener = object : FlickKeyboardView.Listener {
         override fun onFlick(key: KeyboardLayout.FlickKey, dir: FlickDirection) {
+            clipChoices = null
             softFlick(key, dir)
             refreshKeyboard()
         }
 
         override fun onAction(key: FlickKeyboardView.ActionKey, dir: FlickDirection) {
+            clipChoices = null
             softAction(key, dir)
             refreshKeyboard()
         }
@@ -1435,6 +1566,7 @@ class ShitateInputMethodService : InputMethodService() {
         updateCandidateList()
         p.vibrate = KeyboardPrefs.vibrate(this)
         p.recent = KeyboardPrefs.recent(this, keyboardLayout.recentSymbols)
+        clipPanel?.visibility = View.GONE
         p.gridHeight = flickView?.let { it.height - it.bottomInset - dp(PALETTE_BOTTOM_ROW) } ?: dp(162)
         p.show(showEmoji = false)
         p.visibility = View.VISIBLE
@@ -1443,7 +1575,158 @@ class ShitateInputMethodService : InputMethodService() {
 
     private fun hidePalette() {
         paletteView?.visibility = View.GONE
+        clipPanel?.visibility = View.GONE
         flickView?.visibility = View.VISIBLE
+    }
+
+    // ---- クリップボードの履歴と定型文 ----
+
+    /** 📋 を出せるか: 何も打っていない入力前・直接入力 (パスワードなどの欄では出さない) */
+    private fun canShowClip(): Boolean =
+        !passthrough && conversion == null && composer.isEmpty && alphaWord.isEmpty()
+
+    /** 帯の 📋: 画面のキーボードを出していればキーボードの場所に、外付けキーボードなら帯に並べる (もう一度押すと閉じる) */
+    private fun toggleClip() {
+        if (onEvaluateInputViewShown()) {
+            if (clipPanel?.visibility == View.VISIBLE) hidePalette() else showClipPanel()
+            refreshKeyboard()
+        } else if (clipChoices != null) {
+            closeClipChoices()
+        } else {
+            showClipChoices()
+        }
+    }
+
+    private fun showClipPanel() {
+        val p = clipPanel ?: return
+        candidatesExpanded = false
+        updateCandidateList()
+        paletteView?.visibility = View.GONE
+        p.vibrate = KeyboardPrefs.vibrate(this)
+        p.gridHeight = flickView?.let { it.height - it.bottomInset - dp(PALETTE_BOTTOM_ROW) } ?: dp(162)
+        loadClipPanel(p)
+        p.show(showPhrases = false)
+        p.visibility = View.VISIBLE
+        flickView?.visibility = View.INVISIBLE
+    }
+
+    private fun loadClipPanel(p: ClipPanelView) {
+        p.historyEnabled = ClipHistoryStore.enabled(this)
+        p.history = ClipHistoryStore.get(this).items.toList()
+        p.phrases = PhraseStore.get(this).items.toList()
+    }
+
+    /** 帯に並べる: 履歴 (新しい順) の後ろに定型文 */
+    private fun showClipChoices() {
+        clipChoices = (ClipHistoryStore.get(this).items.map { it.text } + PhraseStore.get(this).items).distinct()
+        clipIndex = 0
+        updateViews()
+    }
+
+    private fun closeClipChoices() {
+        if (clipChoices == null) return
+        clipChoices = null
+        updateViews()
+    }
+
+    private fun pickClip(text: String) {
+        clipChoices = null
+        hidePalette()
+        commitDirect(text)
+        updateViews()
+    }
+
+    /** 帯に並べているときの外付けキーボードのキー。受けたら true (ほかのキーなら閉じて false) */
+    private fun clipKey(keyCode: Int, event: KeyEvent): Boolean {
+        val items = clipChoices ?: return false
+        val plain = !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed
+        when {
+            keyCode == KeyEvent.KEYCODE_ESCAPE || keyCode == KeyEvent.KEYCODE_DEL -> closeClipChoices()
+            items.isEmpty() -> {
+                closeClipChoices()
+                return false
+            }
+            keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
+                (keyCode == KeyEvent.KEYCODE_TAB && !event.isShiftPressed) -> {
+                clipIndex = (clipIndex + 1) % items.size
+                updateViews()
+            }
+            keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_UP ||
+                (keyCode == KeyEvent.KEYCODE_TAB && event.isShiftPressed) -> {
+                clipIndex = (clipIndex - 1 + items.size) % items.size
+                updateViews()
+            }
+            keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER -> pickClip(items[clipIndex])
+            plain && keyCode in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 && keyCode - KeyEvent.KEYCODE_1 < items.size ->
+                pickClip(items[keyCode - KeyEvent.KEYCODE_1])
+            else -> {
+                closeClipChoices()
+                return false
+            }
+        }
+        return true
+    }
+
+    private val clipPanelListener = object : ClipPanelView.Listener {
+        override fun onPick(text: String) {
+            lastCommit = null
+            pickClip(text)
+        }
+
+        override fun onBack() {
+            hidePalette()
+            refreshKeyboard()
+        }
+
+        override fun onBackspace() {
+            softAction(FlickKeyboardView.ActionKey.BACKSPACE, FlickDirection.CENTER)
+        }
+
+        override fun onPin(text: String, pinned: Boolean) {
+            val h = ClipHistoryStore.get(this@ShitateInputMethodService)
+            h.setPinned(text, pinned)
+            ClipHistoryStore.save(this@ShitateInputMethodService)
+            reloadClipPanel()
+        }
+
+        override fun onRemove(text: String) {
+            ClipHistoryStore.get(this@ShitateInputMethodService).remove(text)
+            ClipHistoryStore.save(this@ShitateInputMethodService)
+            reloadClipPanel()
+        }
+
+        override fun onAddPhrase(text: String) {
+            val ctx = this@ShitateInputMethodService
+            val message = when (PhraseStore.get(ctx).add(text)) {
+                null -> try {
+                    PhraseStore.save(ctx)
+                    getString(R.string.clip_phrase_added)
+                } catch (e: Exception) {
+                    getString(R.string.settings_save_failed, e.message)
+                }
+                PhraseList.Problem.DUPLICATE -> getString(R.string.phrase_problem_duplicate)
+                PhraseList.Problem.TOO_LONG -> getString(R.string.phrase_problem_too_long, PhraseList.MAX_LENGTH)
+                PhraseList.Problem.FULL -> getString(R.string.phrase_problem_full, PhraseList.MAX_ENTRIES)
+                PhraseList.Problem.EMPTY -> getString(R.string.phrase_problem_empty)
+            }
+            Toast.makeText(ctx, message, Toast.LENGTH_SHORT).show()
+            reloadClipPanel()
+        }
+
+        override fun onEditPhrases() {
+            hidePalette()
+            requestHideSelf(0)
+            startActivity(
+                Intent(this@ShitateInputMethodService, PhrasesActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            )
+        }
+    }
+
+    private fun reloadClipPanel() {
+        val p = clipPanel ?: return
+        loadClipPanel(p)
+        p.refresh()
     }
 
     /** 端末がいま暗い表示か */
@@ -1466,6 +1749,29 @@ class ShitateInputMethodService : InputMethodService() {
         updateCandidateList()
         val row = candidateRow ?: return
         row.removeAllViews()
+        // クリップボードの履歴と定型文を並べている (番号つき。選んでいるものに色を付け、タップで入れる)
+        clipChoices?.let { items ->
+            if (items.isEmpty()) {
+                row.addView(TextView(this).apply {
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                    isSingleLine = true
+                    setTextColor(colors.hint)
+                    text = getString(R.string.clip_bar_empty)
+                })
+                candidateScroll?.scrollTo(0, 0)
+                return
+            }
+            var selectedView: View? = null
+            items.forEachIndexed { i, text ->
+                val chip = candidateChip(i, ClipText.preview(text, CLIP_PREVIEW_CHARS), i == clipIndex) { pickClip(text) }
+                row.addView(chip, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+                if (i == clipIndex) selectedView = chip
+            }
+            val sel = selectedView
+            if (sel == null) candidateScroll?.scrollTo(0, 0)
+            else candidateScroll?.post { candidateScroll?.smoothScrollTo(maxOf(0, sel.left - dp(20)), 0) }
+            return
+        }
         val c = conversion
         if (c == null) {
             // 打ちかけ (かなの読み、または英字の面の英単語)。無ければ案内
@@ -1562,6 +1868,13 @@ class ShitateInputMethodService : InputMethodService() {
 
         /** 記号・絵文字の一覧の下の段 (戻る・記号・絵文字・⌫) の高さ (dp) */
         const val PALETTE_BOTTOM_ROW = 54
+
+        /** 帯のクリップボードと設定の線の印の大きさと線の太さ (dp) */
+        const val ICON_SIZE = 20
+        const val ICON_STROKE = 2
+
+        /** 帯にクリップボードの履歴と定型文を並べるときに出す字の数 */
+        const val CLIP_PREVIEW_CHARS = 20
 
         /** 予測の候補の数 */
         const val MAX_PREDICTIONS = 9

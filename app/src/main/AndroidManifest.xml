@@ -44,6 +44,12 @@
             android:exported="false"
             android:label="@string/kb_appearance_title" />
 
+        <!-- 定型文 -->
+        <activity
+            android:name=".PhrasesActivity"
+            android:exported="false"
+            android:label="@string/phrases_title" />
+
         <!-- ユーザー辞書 -->
         <activity
             android:name=".UserDictionaryActivity"
