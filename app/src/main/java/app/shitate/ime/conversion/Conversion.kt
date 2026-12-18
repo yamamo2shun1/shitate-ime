@@ -15,6 +15,9 @@ class Conversion private constructor(
     private val leftContext: String,
     private val rightContext: String,
     segments: List<Segment>,
+    /** 打ったキーの並びと、読みの i 文字目がキーの何文字目までで決まったか (英数に変えるときに使う。分からなければ空) */
+    private val keys: String = "",
+    private val spanEnd: IntArray = IntArray(0),
 ) {
     /** 変換エンジンの窓口 */
     interface Converter {
@@ -83,6 +86,33 @@ class Conversion private constructor(
     fun select(i: Int) {
         loadFocused()
         if (i in focused.candidates.indices) focused.index = i
+    }
+
+    /** 選んでいる文節に [text] を出す (候補に無ければ先頭に足して選ぶ)。F6〜F10 の変換キーで使う */
+    fun setFocusedText(text: String) {
+        if (text.isEmpty()) return
+        val s = focused
+        val i = s.candidates.indexOf(text)
+        if (i >= 0) {
+            s.index = i
+        } else {
+            s.candidates = listOf(text) + s.candidates
+            s.index = 0
+        }
+    }
+
+    /**
+     * 選んでいる文節の読みに当たる、打ったキーの並び。読みとキーの対応が分からなければ null
+     * (変換を始めたときの読みと区切りの合計が合わない、など)
+     */
+    fun focusedKeys(): String? {
+        val total = segs.sumOf { it.reading.length }
+        if (keys.isEmpty() || spanEnd.size != total) return null
+        val start = segs.subList(0, focus).sumOf { it.reading.length }
+        val end = start + focused.reading.length
+        val k0 = if (start == 0) 0 else spanEnd[start - 1]
+        val k1 = spanEnd[end - 1]
+        return if (k0 in 0..k1 && k1 <= keys.length) keys.substring(k0, k1) else null
     }
 
     // ---- 文節の移動 ----
@@ -155,8 +185,16 @@ class Conversion private constructor(
                   keys: String = "", spanEnd: IntArray = IntArray(0)): Conversion {
             val phrases = validPhrases(reading, converter.convertPhrases(left, reading, right, keys, spanEnd))
                 ?: listOf(Phrase(reading, reading))
-            return Conversion(converter, left, right, phrases.map { Segment(it.reading, it.surface) })
+            return Conversion(converter, left, right, phrases.map { Segment(it.reading, it.surface) }, keys, spanEnd)
         }
+
+        /**
+         * 読み全体を 1 つの文節にして [text] を出した変換の状態を作る (入力中に F6〜F10 の変換キーを押したとき)。
+         * 候補は、その文節にフォーカスが来たときにエンジンで引く ([loadFocused])
+         */
+        fun single(converter: Converter, left: String, reading: String, right: String, text: String,
+                   keys: String = "", spanEnd: IntArray = IntArray(0)): Conversion =
+            Conversion(converter, left, right, listOf(Segment(reading, text.ifEmpty { reading })), keys, spanEnd)
 
         /** 文節の読みをつなぐと [reading] になり、どの文節も空でなければそのまま。そうでなければ null */
         private fun validPhrases(reading: String, phrases: List<Phrase>): List<Phrase>? =

@@ -3,6 +3,7 @@
 #   状態: Direct (直接入力) / Precomposition (かな入力・入力前) / Composition (かな入力・入力中) / Conversion (変換中)
 #   キー: Ctrl+Space のように修飾キー (Ctrl / Alt / Shift / Meta) と + でつなぐ
 #   動作: Commit / Convert / NextCandidate / PrevCandidate / FocusLeft / FocusRight / ShrinkSegment / ExtendSegment /
+#         ToHiragana / ToKatakana / ToHalfKatakana / ToFullAlnum / ToHalfAlnum / ToHalf /
 #         Backspace / Cancel / ToggleMode / KanaMode / DirectMode / None
 # 表に無いキーは、かな入力中・変換中なら文字として打ち (変換中は選んでいる候補を確定してから)、それ以外はアプリにそのまま渡す。
 
@@ -52,6 +53,12 @@ Composition	Tab	NextCandidate
 Composition	Down	NextCandidate
 Composition	Shift+Tab	PrevCandidate
 Composition	Up	PrevCandidate
+# 入力中: 読み全体の字の種類を変える (F6 ひらがな・F7 カタカナ・F8 半角カタカナ・F9 全角英数・F10 半角英数)
+Composition	F6	ToHiragana
+Composition	F7	ToKatakana
+Composition	F8	ToHalfKatakana
+Composition	F9	ToFullAlnum
+Composition	F10	ToHalfAlnum
 
 # 変換中: 選んでいる文節の候補を選ぶ
 Conversion	Space	NextCandidate
@@ -78,3 +85,9 @@ Conversion	Ctrl+B	FocusLeft
 Conversion	Ctrl+F	FocusRight
 Conversion	Ctrl+I	ShrinkSegment
 Conversion	Ctrl+O	ExtendSegment
+# 変換中: 選んでいる文節の字の種類を変える (英数は続けて押すと大文字・頭だけ大文字)
+Conversion	F6	ToHiragana
+Conversion	F7	ToKatakana
+Conversion	F8	ToHalfKatakana
+Conversion	F9	ToFullAlnum
+Conversion	F10	ToHalfAlnum

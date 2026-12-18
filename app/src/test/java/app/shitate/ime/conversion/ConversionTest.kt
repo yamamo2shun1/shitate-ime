@@ -139,6 +139,42 @@ class ConversionTest {
         c.select(1); assertEquals("あ", c.focused.current)
     }
 
+    @Test fun setFocusedTextAddsAndSelects() {
+        val c = Conversion.start(kisha, "", "きしゃのきしゃが", "")
+        c.focusRight()
+        c.setFocusedText("キシャガ")
+        assertEquals("貴社のキシャガ", c.text)
+        c.setFocusedText("記者が")   // すでにある候補はそれを選ぶ
+        assertEquals("貴社の記者が", c.text)
+    }
+
+    @Test fun focusedKeysFollowSegments() {
+        // きしゃのきしゃが = kisyanokisyaga (き=ki, しゃ=sya, の=no, き=ki, しゃ=sya, が=ga)
+        val keys = "kisyanokisyaga"
+        val spanEnd = intArrayOf(2, 5, 5, 7, 9, 12, 12, 14)
+        val c = Conversion.start(kisha, "", "きしゃのきしゃが", "", keys, spanEnd)
+        assertEquals("kisyano", c.focusedKeys())
+        c.focusRight()
+        assertEquals("kisyaga", c.focusedKeys())
+        c.focusLeft()
+        c.shrink()   // きしゃ | のきしゃが
+        assertEquals("kisya", c.focusedKeys())
+    }
+
+    @Test fun focusedKeysUnknownWithoutKeys() {
+        val c = Conversion.start(kisha, "", "きしゃのきしゃが", "")
+        assertEquals(null, c.focusedKeys())
+    }
+
+    @Test fun singleShowsGivenText() {
+        val c = Conversion.single(kisha, "", "きしゃ", "", "キシャ", "kisya", intArrayOf(2, 5, 5))
+        assertEquals(listOf("きしゃ"), c.segments.map { it.reading })
+        c.loadFocused()
+        assertEquals("キシャ", c.text)
+        assertEquals(listOf("キシャ", "記者", "汽車", "きしゃ"), c.focused.candidates)
+        assertEquals("kisya", c.focusedKeys())
+    }
+
     @Test fun candidatesHaveNoDuplicates() {
         assertEquals(listOf("橋", "はし", "箸", "ハシ"), Conversion.buildCandidates("はし", "橋", listOf("はし", "箸", "橋")))
     }

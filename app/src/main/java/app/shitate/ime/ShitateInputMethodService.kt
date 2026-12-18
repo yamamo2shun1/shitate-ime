@@ -25,6 +25,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import app.shitate.ime.config.ConfigKind
 import app.shitate.ime.config.UserConfig
+import app.shitate.ime.conversion.CharForm
+import app.shitate.ime.conversion.CharForms
 import app.shitate.ime.conversion.Conversion
 import app.shitate.ime.conversion.Predictions
 import app.shitate.ime.engine.EngineWorker
@@ -42,6 +44,7 @@ import app.shitate.ime.romaji.RomajiTable
  * - 物理キーボードのキーを [onKeyDown] で受け、キー設定 ([KeyMap]) とローマ字表 ([RomajiTable]) で処理する
  * - 変換前の文字列は入力欄に下線つきで出し (setComposingText)、Enter などで確定する
  * - 入力中は読みで始まる語 (予測) を候補の帯に並べ、Tab / ↓ で選んで Enter かタップで確定する
+ * - F6〜F10 で読み (変換中は選んでいる文節) をひらがな・カタカナ・半角カタカナ・全角英数・半角英数にする
  * - 押している修飾キー (Ctrl・Shift・Alt・Meta) と、入っている Caps Lock を候補の帯のモードの横に出す
  * - Space で変換エンジン ([EngineWorker]) が文全体を変換し、文節に分ける ([Conversion])。
  *   ← → で文節を移り、Shift+← → で選んでいる文節を縮める・伸ばす。選んでいる文節の候補を候補の帯に並べ、
@@ -292,6 +295,12 @@ class ShitateInputMethodService : InputMethodService() {
                 composer.clear()
                 updateComposing()
             }
+            KeyAction.TO_HIRAGANA -> changeForm(state, CharForm.HIRAGANA)
+            KeyAction.TO_KATAKANA -> changeForm(state, CharForm.KATAKANA)
+            KeyAction.TO_HALF_KATAKANA -> changeForm(state, CharForm.HALF_KATAKANA)
+            KeyAction.TO_FULL_ALNUM -> changeForm(state, CharForm.FULL_ALNUM)
+            KeyAction.TO_HALF_ALNUM -> changeForm(state, CharForm.HALF_ALNUM)
+            KeyAction.TO_HALF -> changeForm(state, CharForm.HALF)
             KeyAction.TOGGLE_MODE -> setMode(if (mode == Mode.KANA) Mode.DIRECT else Mode.KANA)
             KeyAction.KANA_MODE -> setMode(Mode.KANA)
             KeyAction.DIRECT_MODE -> setMode(Mode.DIRECT)
@@ -309,7 +318,7 @@ class ShitateInputMethodService : InputMethodService() {
     // ---- 変換 ----
 
     /** 変換前の文字列を変換エンジンで変換して文節に分け、1 位の候補を入力欄に出す */
-    private fun startConversion() {
+    private fun startConversion(form: CharForm? = null) {
         val ic = currentInputConnection ?: return
         // 入力欄に出ている変換前の文字列の長さ (左の文脈から除くため)。pending をかなにしきる前に測る
         val shownLength = composer.display.length
@@ -322,8 +331,38 @@ class ShitateInputMethodService : InputMethodService() {
         val before = ic.getTextBeforeCursor(LEFT_CONTEXT + shownLength, 0)?.toString().orEmpty()
         val left = before.dropLast(shownLength).takeLast(LEFT_CONTEXT)
         val right = ic.getTextAfterCursor(RIGHT_CONTEXT, 0)?.toString().orEmpty()
-        conversion = Conversion.start(engine, left, reading, right, composer.keys, composer.spanEnd)
+        conversion = if (form == null) {
+            Conversion.start(engine, left, reading, right, composer.keys, composer.spanEnd)
+        } else {
+            // F6〜F10: 読み全体を 1 つの文節にして、その字の種類で出す (Space で漢字の候補も選べる)
+            Conversion.single(engine, left, reading, right, CharForms.apply(form, reading, composer.keys, reading),
+                composer.keys, composer.spanEnd)
+        }
         showConversion()
+    }
+
+    /**
+     * F6〜F10: 入力中なら読み全体を、変換中なら選んでいる文節を [form] の字にする。
+     * 英数は打ったキーから作り、続けて押すと大文字・頭だけ大文字に変わる
+     */
+    private fun changeForm(state: ImeState, form: CharForm) {
+        when (state) {
+            ImeState.COMPOSITION -> {
+                // 予測を選んでいたら読みに戻してから (左の文脈から除く長さを合わせるため)
+                if (predictions.selected != null) {
+                    predictions.clearSelection()
+                    showComposing()
+                }
+                startConversion(form)
+            }
+            ImeState.CONVERSION -> {
+                val c = conversion ?: return
+                val seg = c.focused
+                c.setFocusedText(CharForms.apply(form, seg.reading, c.focusedKeys(), seg.current))
+                showConversion()
+            }
+            else -> Unit
+        }
     }
 
     private fun moveCandidate(delta: Int) {
