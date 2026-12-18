@@ -74,6 +74,34 @@ class RomajiComposer(var table: RomajiTable, var style: InputStyle = InputStyle(
         }
     }
 
+    /**
+     * かなをそのまま足す (画面のキーボードのフリック)。表は引かず、打ったキーもそのかなにする。
+     * まだかなになっていないキーがあれば、先にかなにしきる
+     */
+    fun inputKana(text: String) {
+        if (text.isEmpty()) return
+        flushPending()
+        for (ch in text) {
+            keyBuf.append(ch)
+            kanaBuf.append(ch)
+            spans.add(keyBuf.length)
+        }
+    }
+
+    /**
+     * 最後のかな 1 字を [change] で変える (画面のキーボードの「゛゜小」)。変えられたら true。
+     * まだかなになっていないキーがあるとき・かなが無いとき・[change] が null を返したときは変えない
+     */
+    fun changeLast(change: (Char) -> Char?): Boolean {
+        if (pendingBuf.isNotEmpty() || kanaBuf.isEmpty()) return false
+        val old = kanaBuf[kanaBuf.length - 1]
+        val new = change(old) ?: return false
+        kanaBuf.setCharAt(kanaBuf.length - 1, new)
+        // フリックで打った字はキーも同じ字なので、キーの方も合わせる
+        if (keyBuf.isNotEmpty() && keyBuf[keyBuf.length - 1] == old) keyBuf.setCharAt(keyBuf.length - 1, new)
+        return true
+    }
+
     /** pending をかなにしきる (「n」→「ん」。表に無ければキーのまま) */
     fun flushPending() {
         var guard = 0

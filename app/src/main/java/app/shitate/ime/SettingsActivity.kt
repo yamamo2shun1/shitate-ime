@@ -22,6 +22,7 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.Toast
 import android.widget.TextView
+import app.shitate.ime.keyboard.KeyboardPrefs
 
 /**
  * Shitate IME の設定のトップ。
@@ -31,6 +32,7 @@ import android.widget.TextView
  * - ローマ字表とキー設定の編集 ([ConfigEditorActivity]) を開く
  * - 句読点・記号・スペース ([InputStyleActivity]) を開く
  * - ユーザー辞書 ([UserDictionaryActivity]) を開く
+ * - 画面のキーボードの、押していないキーの上下左右の字・押したキーの上下左右の字の表示とキーの振動 ([KeyboardPrefs]) を切り替える
  * - 画面の明るさ ([AppTheme]) を選ぶ
  * - 変換の学習 ([LearningStore]) を使うかを切り替え、覚えた中身を消す
  * - ライセンス ([LicenseActivity]) とバージョンを表示する
@@ -98,6 +100,7 @@ class SettingsActivity : ThemedActivity() {
                 addView(RadioButton(this@SettingsActivity).apply {
                     id = View.generateViewId()
                     text = getString(theme.label)
+                    minimumHeight = dp(TOUCH_HEIGHT)
                     isChecked = theme == current
                     setOnClickListener {
                         if (AppTheme.load(this@SettingsActivity) != theme) {
@@ -114,11 +117,48 @@ class SettingsActivity : ThemedActivity() {
             setPadding(dp(4), 0, dp(4), pad)
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
+        // 画面のキーボード: 押していないキーの上下左右の字、押したキーの上下左右の字の表示と、キーの振動
+        root.addView(TextView(this).apply {
+            text = getString(R.string.menu_keyboard)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setPadding(dp(4), pad / 2, dp(4), 0)
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(Switch(this).apply {
+            text = getString(R.string.menu_keyboard_all_labels)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setPadding(dp(4), 0, dp(4), 0)
+            minimumHeight = dp(TOUCH_HEIGHT)
+            isChecked = KeyboardPrefs.allLabels(this@SettingsActivity)
+            setOnCheckedChangeListener { _, on -> KeyboardPrefs.setAllLabels(this@SettingsActivity, on) }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(Switch(this).apply {
+            text = getString(R.string.menu_keyboard_preview)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setPadding(dp(4), 0, dp(4), 0)
+            minimumHeight = dp(TOUCH_HEIGHT)
+            isChecked = KeyboardPrefs.preview(this@SettingsActivity)
+            setOnCheckedChangeListener { _, on -> KeyboardPrefs.setPreview(this@SettingsActivity, on) }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(Switch(this).apply {
+            text = getString(R.string.menu_keyboard_vibrate)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setPadding(dp(4), 0, dp(4), 0)
+            minimumHeight = dp(TOUCH_HEIGHT)
+            isChecked = KeyboardPrefs.vibrate(this@SettingsActivity)
+            setOnCheckedChangeListener { _, on -> KeyboardPrefs.setVibrate(this@SettingsActivity, on) }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(TextView(this).apply {
+            text = getString(R.string.menu_keyboard_desc)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(dp(4), 0, dp(4), pad / 2)
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
         // 変換の学習: 使うかの切り替えと、覚えた中身を消すボタン
         root.addView(Switch(this).apply {
             text = getString(R.string.menu_learning)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            setPadding(dp(4), pad / 2, dp(4), 0)
+            setPadding(dp(4), pad / 4, dp(4), 0)
+            minimumHeight = dp(TOUCH_HEIGHT)
             isChecked = LearningStore.isEnabled(this@SettingsActivity)
             setOnCheckedChangeListener { _, on -> LearningStore.setEnabled(this@SettingsActivity, on) }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
@@ -195,4 +235,9 @@ class SettingsActivity : ThemedActivity() {
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private companion object {
+        /** スイッチとラジオボタンの 1 行の高さ (dp)。押し間違えないよう、指で押しやすい高さにする */
+        const val TOUCH_HEIGHT = 48
+    }
 }

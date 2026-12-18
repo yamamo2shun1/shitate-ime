@@ -27,6 +27,9 @@ shunti IME のかな漢字変換エンジン (shuntelligence の推論エンジ�
 `app/src/main/assets/emoji_table.tsv` (絵文字・顔文字の表) は、取得元の Android 版の
 `android/app/src/main/assets/hmos_tables.json` の `EMOJI_MAP`・`KAOMOJI_MAP` から
 `tools/gen_emoji_table.ps1` で作っています (読みごとに 1 行にまとめる形に変えただけで、中身は変えていない)。
+`app/src/main/assets/keyboard_layout.tsv` (画面のキーボードの配置と記号・絵文字の一覧) も同じ `hmos_tables.json` の
+`FLICK_GRID`・`ALPHA_GRID`・`NUM_FLICK_GRID`・`SYM_TABS`・`SYMBOL_CATEGORIES`・`EMOJI_TABS`・`EMOJI_CATEGORIES`・
+`DEFAULT_RECENT_SYMBOLS` から `tools/gen_keyboard_layout.ps1` で作っています (中身は変えていない)。
 
 取得元の Android 用 JNI (`android/app/src/main/cpp/jni.cpp`) は写さず、
 このアプリ用の JNI (`app/src/main/cpp/kkc_jni.cpp`) を別に書いています。
@@ -50,7 +53,8 @@ GitHub Releases (`shuntelligence-v9`) から `engine-assets/` に取得します
 
 1. 取得元の新しいコミットから同じファイル (`desktop/core/pos_classes.h` を含む) を写し、上の表のコミットを書き換える
 2. `ai_assets.json` も写し、`tools/fetch_engine_assets.ps1` で取得し直す。
-   絵文字・顔文字の表も、取得元の `hmos_tables.json` を渡して `tools/gen_emoji_table.ps1 <hmos_tables.json> <コミット>` で作り直す
+   絵文字・顔文字の表と画面のキーボードの配置も、取得元の `hmos_tables.json` を渡して
+   `tools/gen_emoji_table.ps1 <hmos_tables.json> <コミット>`・`tools/gen_keyboard_layout.ps1 <hmos_tables.json> <コミット>` で作り直す
 3. `engine.h` の API に変更がないか確認し、必要なら `app/src/main/cpp/kkc_jni.cpp` を直す
 4. 取得元の `THIRD_PARTY_NOTICES.md`・`DATA_SOURCES.md` の差分を見て、アプリのライセンス表示を
    `docs/license-notices.md` に従って直す

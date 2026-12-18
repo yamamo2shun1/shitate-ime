@@ -4,8 +4,18 @@
     <string name="subtype_ja">日本語</string>
     <string name="ime_hint_kana">かな入力 (Ctrl+Space / 半角全角で切り替え)</string>
     <string name="ime_hint_direct">直接入力 (Ctrl+Space / 半角全角で切り替え)</string>
-    <string name="ime_no_soft_keyboard">画面のキーボードはまだありません。外付けキーボードで入力してください。</string>
-    <string name="ime_mode_button">モード: %1$s (タップで切り替え)</string>
+    <!-- 画面のキーボードの動作のキー -->
+    <string name="key_space">空白</string>
+    <string name="key_convert">変換</string>
+    <string name="key_next_candidate">次候補</string>
+    <string name="key_commit">確定</string>
+    <string name="key_shrink">縮</string>
+    <string name="key_extend">伸</string>
+    <string name="key_search">検索</string>
+    <string name="key_send">送信</string>
+    <string name="key_go">移動</string>
+    <string name="key_next">次へ</string>
+    <string name="key_done">完了</string>
     <string name="ime_candidate">%1$d %2$s</string>
 
     <!-- 設定の編集画面 -->
@@ -62,6 +72,11 @@
     <string name="menu_switch_keyboard_desc">使うキーボード (入力方法) を選びます。</string>
     <string name="menu_edit_config">ローマ字表とキー設定を編集</string>
     <string name="menu_edit_config_desc">ローマ字の割り当てと、キーに割り当てる動作を書き換えます。</string>
+    <string name="menu_keyboard">画面のキーボード</string>
+    <string name="menu_keyboard_all_labels">キーに上下左右の字も出す (オフなら真ん中の字だけ)</string>
+    <string name="menu_keyboard_preview">押したキーの上下左右の字を出す</string>
+    <string name="menu_keyboard_vibrate">キーを押したときに振動する</string>
+    <string name="menu_keyboard_desc">外付けキーボードが無いときに出る 12 キーのキーボードの設定です。振動は端末の設定 (キーボードの振動) にも従います。</string>
     <string name="menu_input_style">句読点・記号・スペース</string>
     <string name="menu_input_style_desc">かな入力で打つ句読点の組と、数字・記号・スペースの全角・半角を選びます。</string>
     <string name="menu_user_dict">ユーザー辞書</string>

@@ -44,6 +44,8 @@ class InputStyleActivity : ThemedActivity() {
                     addView(RadioButton(this@InputStyleActivity).apply {
                         id = View.generateViewId()
                         text = label
+                        // 押し間違えないよう、1 行を指で押しやすい高さにする
+                        minimumHeight = (48 * resources.displayMetrics.density).toInt()
                         isChecked = i == selected
                         setOnClickListener {
                             style = change(style)

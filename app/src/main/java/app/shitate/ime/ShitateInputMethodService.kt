@@ -21,7 +21,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
-import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -38,10 +38,16 @@ import app.shitate.ime.conversion.Reconversion
 import app.shitate.ime.engine.EngineWorker
 import app.shitate.ime.keybind.ImeState
 import app.shitate.ime.keybind.KeyAction
+import app.shitate.ime.keyboard.FlickDirection
+import app.shitate.ime.keyboard.FlickKeyboardView
+import app.shitate.ime.keyboard.KeyboardLayout
+import app.shitate.ime.keyboard.KeyboardPrefs
+import app.shitate.ime.keyboard.PaletteView
 import app.shitate.ime.keybind.KeyMap
 import app.shitate.ime.keybind.KeyStroke
 import app.shitate.ime.keybind.Modifiers
 import app.shitate.ime.romaji.InputStyle
+import app.shitate.ime.romaji.KanaVariants
 import app.shitate.ime.romaji.RomajiComposer
 import app.shitate.ime.romaji.RomajiTable
 import java.io.IOException
@@ -57,6 +63,7 @@ import java.io.IOException
  * - ユーザー辞書 ([UserDictionaryStore]) の語を変換エンジンに入れ、読みが一致すれば候補・予測の前に出す
  * - 絵文字・顔文字の表 ([EmojiTable]、assets/emoji_table.tsv) の、読みが一致する分を変換の候補の後ろに足す
  * - 句読点・数字・記号・入力前のスペースの形は設定 ([InputStyleStore]) に従う (Shift+Space はスペースの幅が反対)
+ * - 外付けキーボードが無いときは画面のキーボード (12 キーのフリック、英字・数字の面、記号・絵文字の一覧) を出す
  * - 押している修飾キー (Ctrl・Shift・Alt・Meta) と、入っている Caps Lock を候補の帯のモードの横に出す
  * - 確定の直後なら確定を取り消して変換中に戻せる ([KeyAction.UNDO_COMMIT])。
  *   選んだ文字列 (選んでいなければ直前に確定した文字列) を再変換できる ([KeyAction.RECONVERT]、読みは [Reconversion])
@@ -118,7 +125,28 @@ class ShitateInputMethodService : InputMethodService() {
     private var candidateRow: LinearLayout? = null
     private var candidateBar: View? = null
     private var inputView: View? = null
-    private var inputViewModeButton: Button? = null
+
+    // ---- 画面のキーボード ----
+
+    /** 画面のキーボードの面 (かなのフリック・英字・数字) */
+    private enum class SoftPage { KANA, ALPHA, NUMBER }
+
+    private var flickView: FlickKeyboardView? = null
+    private var paletteView: PaletteView? = null
+    private var softPage = SoftPage.KANA
+
+    /** 英字の大文字: 0 = 小文字、1 = 次の 1 字だけ大文字、2 = ずっと大文字 */
+    private var shift = 0
+
+    /** 画面のキーボードの配置と、記号・絵文字の一覧 (初めて画面のキーボードを出すときに assets から読む) */
+    private val keyboardLayout: KeyboardLayout by lazy {
+        try {
+            assets.open(KEYBOARD_LAYOUT).bufferedReader(Charsets.UTF_8).use { KeyboardLayout.parse(it.readText()) }
+        } catch (e: IOException) {
+            Log.w(TAG, "画面のキーボードの配置を読めませんでした: $e")
+            KeyboardLayout.EMPTY
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -197,6 +225,29 @@ class ShitateInputMethodService : InputMethodService() {
         // 物理キーボードのときは入力の画面 (ソフトキーボード) が出ないので、候補の帯でモード・変換前の文字列・候補を見せる
         setCandidatesViewShown(!passthrough)
         updateViews()
+    }
+
+    override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        // 画面のキーボードの面: パスワード・数字の欄はかなを使わない (数字の欄は数字の面)。それ以外はモードに合わせる
+        val cls = info.inputType and InputType.TYPE_MASK_CLASS
+        softPage = when {
+            passthrough && (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || cls == InputType.TYPE_CLASS_DATETIME) -> SoftPage.NUMBER
+            passthrough -> if (softPage == SoftPage.KANA) SoftPage.ALPHA else softPage
+            mode == Mode.KANA -> SoftPage.KANA
+            softPage == SoftPage.KANA -> SoftPage.ALPHA
+            else -> softPage
+        }
+        shift = 0
+        flickView?.apply {
+            showAllLabels = KeyboardPrefs.allLabels(this@ShitateInputMethodService)
+            showPreview = KeyboardPrefs.preview(this@ShitateInputMethodService)
+            vibrate = KeyboardPrefs.vibrate(this@ShitateInputMethodService)
+        }
+        hidePalette()
+        // 外付けキーボードをつないだ・外したときに、候補の帯の下の余白を付け直す
+        candidateBar?.requestApplyInsets()
+        refreshKeyboard()
     }
 
     override fun onFinishInput() {
@@ -736,10 +787,8 @@ class ShitateInputMethodService : InputMethodService() {
         // IME が描くボタンの帯 (候補をタップしようとして押してしまう) は tappableElement の方に入る
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             bar.setOnApplyWindowInsetsListener { v, insets ->
-                val bottom = maxOf(
-                    insets.getInsets(WindowInsets.Type.navigationBars()).bottom,
-                    insets.getInsets(WindowInsets.Type.tappableElement()).bottom,
-                )
+                // 画面のキーボードを出しているときは、キーボードの方が下端の分を空ける
+                val bottom = if (onEvaluateInputViewShown()) 0 else navigationBottom(insets)
                 v.setPadding(pad, pad / 2, pad, pad / 2 + bottom)
                 insets
             }
@@ -749,34 +798,306 @@ class ShitateInputMethodService : InputMethodService() {
         return bar
     }
 
-    /** ソフトキーボードの場所 (物理キーボードが無いとき)。画面のキーボードは次の段階で作る */
+    /** 画面のキーボード (外付けキーボードが無いとき): 12 キーのフリックの画面と、記号・絵文字の一覧を重ねて、片方を出す */
     override fun onCreateInputView(): View {
-        val pad = dp(16)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(pad, pad, pad, pad)
-            setBackgroundColor(colors.background)
+        val c = keyboardColors
+        val flick = FlickKeyboardView(this, flickListener).apply {
+            colors = c
+            showAllLabels = KeyboardPrefs.allLabels(this@ShitateInputMethodService)
+            showPreview = KeyboardPrefs.preview(this@ShitateInputMethodService)
+            vibrate = KeyboardPrefs.vibrate(this@ShitateInputMethodService)
         }
-        root.addView(TextView(this).apply {
-            setTextColor(colors.hint)
-            text = getString(R.string.ime_no_soft_keyboard)
-            gravity = Gravity.CENTER
-        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        inputViewModeButton = Button(this).apply {
-            setOnClickListener { setMode(if (mode == Mode.KANA) Mode.DIRECT else Mode.KANA) }
+        val palette = PaletteView(this, keyboardLayout, paletteListener).apply {
+            colors = c
+            visibility = View.GONE
         }
-        root.addView(inputViewModeButton, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        flick.bottomInset = dp(KEYBOARD_BOTTOM_GAP)
+        palette.bottomInset = dp(KEYBOARD_BOTTOM_GAP)
+        val root = FrameLayout(this).apply { setBackgroundColor(c.background) }
+        root.addView(flick, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(palette, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        // IME の窓の下端に重なるナビゲーションバーの分だけ、キーボードの下を空ける (候補の帯と同じ理由)。
+        // さらに余白を足し、一番下の段のキー (↵ など) とナビゲーションバーの入力方法の切り替えボタンを離す
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            root.setOnApplyWindowInsetsListener { _, insets ->
+                val bottom = navigationBottom(insets) + dp(KEYBOARD_BOTTOM_GAP)
+                flick.bottomInset = bottom
+                palette.bottomInset = bottom
+                insets
+            }
+        }
+        flickView = flick
+        paletteView = palette
         inputView = root
-        updateViews()
+        refreshKeyboard()
         return root
     }
+
+    /** IME の窓の下端に重なるナビゲーションバー (ジェスチャーの帯・ボタンの帯) の高さ */
+    private fun navigationBottom(insets: WindowInsets): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            maxOf(
+                insets.getInsets(WindowInsets.Type.navigationBars()).bottom,
+                insets.getInsets(WindowInsets.Type.tappableElement()).bottom,
+            )
+        } else {
+            0
+        }
+
+    /** 画面のキーボードの面と、動作のキーの字を、いまの状態に合わせる */
+    private fun refreshKeyboard() {
+        val v = flickView ?: return
+        // 外付けキーボードでモードを変えた後など、モードと面が食い違っていたら合わせる
+        if (!passthrough) {
+            if (mode == Mode.KANA) softPage = SoftPage.KANA
+            else if (softPage == SoftPage.KANA) softPage = SoftPage.ALPHA
+        }
+        v.keys = keyboardLayout.flick[
+            when (softPage) {
+                SoftPage.KANA -> KeyboardLayout.KANA
+                SoftPage.ALPHA -> KeyboardLayout.ALPHA
+                SoftPage.NUMBER -> KeyboardLayout.NUMBER
+            }
+        ].orEmpty()
+        v.groupLabels = softPage == SoftPage.ALPHA
+        v.upperCase = softPage == SoftPage.ALPHA && shift > 0
+        v.caseLabel = when (shift) {
+            1 -> "A"
+            2 -> "A̲"
+            else -> "a/A"
+        }
+        val state = softState()
+        v.labels = FlickKeyboardView.ActionLabels(
+            space = when (state) {
+                ImeState.COMPOSITION -> getString(R.string.key_convert)
+                ImeState.CONVERSION -> getString(R.string.key_next_candidate)
+                else -> getString(R.string.key_space)
+            },
+            enter = when (state) {
+                ImeState.COMPOSITION, ImeState.CONVERSION -> getString(R.string.key_commit)
+                else -> enterLabel()
+            },
+            undoEnabled = state == ImeState.PRECOMPOSITION && lastCommit != null,
+            hints = if (state == ImeState.CONVERSION) {
+                mapOf(
+                    FlickKeyboardView.ActionKey.LEFT to (FlickDirection.DOWN to getString(R.string.key_shrink)),
+                    FlickKeyboardView.ActionKey.RIGHT to (FlickDirection.UP to getString(R.string.key_extend)),
+                )
+            } else {
+                emptyMap()
+            },
+        )
+    }
+
+    /** 画面のキーボードから見た状態 (パスワード・数字の欄は直接入力と同じ) */
+    private fun softState(): ImeState = if (passthrough) ImeState.DIRECT else currentState()
+
+    /** 入力前の ↵ に出す字 (入力欄が求める動作: 検索・送信など) */
+    private fun enterLabel(): String {
+        val info = currentInputEditorInfo ?: return "↵"
+        if (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) return "↵"
+        return when (info.imeOptions and EditorInfo.IME_MASK_ACTION) {
+            EditorInfo.IME_ACTION_SEARCH -> getString(R.string.key_search)
+            EditorInfo.IME_ACTION_SEND -> getString(R.string.key_send)
+            EditorInfo.IME_ACTION_GO -> getString(R.string.key_go)
+            EditorInfo.IME_ACTION_NEXT -> getString(R.string.key_next)
+            EditorInfo.IME_ACTION_DONE -> getString(R.string.key_done)
+            else -> "↵"
+        }
+    }
+
+    /** 入力前の ↵: 入力欄が求める動作 (検索・送信など) があればそれを、無ければ改行のキーを送る */
+    private fun editorEnter() {
+        val ic = currentInputConnection ?: return
+        val info = currentInputEditorInfo
+        val action = (info?.imeOptions ?: 0) and EditorInfo.IME_MASK_ACTION
+        val noAction = info == null || (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0 ||
+            action == EditorInfo.IME_ACTION_NONE || action == EditorInfo.IME_ACTION_UNSPECIFIED
+        if (noAction) sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER) else ic.performEditorAction(action)
+    }
+
+    private val flickListener = object : FlickKeyboardView.Listener {
+        override fun onFlick(key: KeyboardLayout.FlickKey, dir: FlickDirection) {
+            softFlick(key, dir)
+            refreshKeyboard()
+        }
+
+        override fun onAction(key: FlickKeyboardView.ActionKey, dir: FlickDirection) {
+            softAction(key, dir)
+            refreshKeyboard()
+        }
+    }
+
+    private val paletteListener = object : PaletteView.Listener {
+        override fun onPick(text: String) {
+            lastCommit = null
+            commitDirect(text)
+            KeyboardPrefs.addRecent(this@ShitateInputMethodService, text, keyboardLayout.recentSymbols)
+            paletteView?.recent = KeyboardPrefs.recent(this@ShitateInputMethodService, keyboardLayout.recentSymbols)
+        }
+
+        override fun onBack() {
+            hidePalette()
+            refreshKeyboard()
+        }
+
+        override fun onBackspace() {
+            softAction(FlickKeyboardView.ActionKey.BACKSPACE, FlickDirection.CENTER)
+        }
+    }
+
+    /** 文字のキーを離した: かなの面は変換前の文字列に足し、英字・数字の面はそのまま入力欄に入れる */
+    private fun softFlick(key: KeyboardLayout.FlickKey, dir: FlickDirection) {
+        if (currentInputConnection == null) return
+        lastCommit = null
+        when (softPage) {
+            SoftPage.KANA -> when (key.special) {
+                // 「゛゜小」: 押すと 濁点 → 半濁点 → 小書き → 元の字。上は半濁点、下は小書き。入力中の最後の字を変える
+                "dakuten" -> {
+                    val change: ((Char) -> Char?)? = when (dir) {
+                        FlickDirection.CENTER -> KanaVariants::cycle
+                        FlickDirection.UP -> KanaVariants::handakuten
+                        FlickDirection.DOWN -> KanaVariants::small
+                        else -> null
+                    }
+                    if (change != null && conversion == null && predictions.selected == null && composer.changeLast(change)) {
+                        updateComposing()
+                    }
+                }
+                else -> {
+                    var text = key.at(dir) ?: return
+                    // 句読点は設定の組 (、。／，． など) にする
+                    if (key.special == "punct") text = composer.style.punctuate(text)
+                    if (passthrough) {
+                        commitDirect(text)
+                        return
+                    }
+                    // 変換中・予測を選んでいるときは、選んでいる候補を確定してから次の入力を始める
+                    if (conversion != null) commitConversion() else if (predictions.selected != null) commitComposing()
+                    lastCommit = null
+                    composer.inputKana(text)
+                    updateComposing()
+                }
+            }
+            SoftPage.ALPHA -> {
+                if (key.special == "case") {
+                    shift = (shift + 1) % 3
+                    return
+                }
+                var text = key.at(dir) ?: return
+                if (shift > 0 && text.length == 1 && text[0] in 'a'..'z') text = text.uppercase()
+                commitDirect(text)
+                if (shift == 1) shift = 0
+            }
+            SoftPage.NUMBER -> commitDirect(key.at(dir) ?: return)
+        }
+    }
+
+    /** 動作のキーを離した (⌫・◀・▶ は押し続けると繰り返し呼ばれる) */
+    private fun softAction(key: FlickKeyboardView.ActionKey, dir: FlickDirection) {
+        val ic = currentInputConnection ?: return
+        val state = softState()
+        // 確定の取り消しは確定の直後だけ (物理キーと同じ)
+        val undo = lastCommit
+        lastCommit = null
+        when (key) {
+            FlickKeyboardView.ActionKey.UNDO -> if (state == ImeState.PRECOMPOSITION) {
+                lastCommit = undo
+                perform(state, KeyAction.UNDO_COMMIT)
+            }
+            FlickKeyboardView.ActionKey.LEFT, FlickKeyboardView.ActionKey.RIGHT -> {
+                val left = key == FlickKeyboardView.ActionKey.LEFT
+                when (state) {
+                    // 変換中: 文節を移る。◀ の下フリックで選んでいる文節を縮め、▶ の上フリックで伸ばす
+                    ImeState.CONVERSION -> perform(
+                        state,
+                        when {
+                            left && dir == FlickDirection.DOWN -> KeyAction.SHRINK_SEGMENT
+                            !left && dir == FlickDirection.UP -> KeyAction.EXTEND_SEGMENT
+                            // それ以外の向きにフリックしたときは何もしない (押し間違いで文節が動かないように)
+                            dir != FlickDirection.CENTER -> KeyAction.NONE
+                            left -> KeyAction.FOCUS_LEFT
+                            else -> KeyAction.FOCUS_RIGHT
+                        },
+                    )
+                    ImeState.COMPOSITION -> Unit
+                    else -> sendDownUpKeyEvents(if (left) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
+                }
+            }
+            FlickKeyboardView.ActionKey.SYMBOLS -> showPalette()
+            FlickKeyboardView.ActionKey.MODE -> cyclePage()
+            FlickKeyboardView.ActionKey.BACKSPACE -> when (state) {
+                ImeState.COMPOSITION, ImeState.CONVERSION -> perform(state, KeyAction.BACKSPACE)
+                else -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+            }
+            FlickKeyboardView.ActionKey.SPACE -> when (state) {
+                ImeState.COMPOSITION -> perform(state, KeyAction.CONVERT)
+                ImeState.CONVERSION -> perform(state, KeyAction.NEXT_CANDIDATE)
+                ImeState.PRECOMPOSITION -> ic.commitText(composer.style.space(shift = false), 1)
+                ImeState.DIRECT -> ic.commitText(" ", 1)
+            }
+            FlickKeyboardView.ActionKey.ENTER -> when (state) {
+                ImeState.COMPOSITION, ImeState.CONVERSION -> perform(state, KeyAction.COMMIT)
+                else -> editorEnter()
+            }
+        }
+    }
+
+    /** 文字列をそのまま入力欄に入れる (入力中・変換中なら先に確定する) */
+    private fun commitDirect(text: String) {
+        val ic = currentInputConnection ?: return
+        if (conversion != null) commitConversion() else if (!composer.isEmpty) commitComposing()
+        lastCommit = null
+        ic.commitText(text, 1)
+    }
+
+    /** 面を かな → 英字 → 数字 の順に替える (パスワード・数字の欄は英字と数字だけ)。かなの面ならかな入力、ほかは直接入力 */
+    private fun cyclePage() {
+        val order = if (passthrough) listOf(SoftPage.ALPHA, SoftPage.NUMBER) else SoftPage.entries
+        softPage = order[(order.indexOf(softPage) + 1) % order.size]
+        shift = 0
+        if (!passthrough) setMode(if (softPage == SoftPage.KANA) Mode.KANA else Mode.DIRECT)
+    }
+
+    private fun showPalette() {
+        val p = paletteView ?: return
+        p.vibrate = KeyboardPrefs.vibrate(this)
+        p.recent = KeyboardPrefs.recent(this, keyboardLayout.recentSymbols)
+        p.gridHeight = flickView?.let { it.height - it.bottomInset - dp(PALETTE_BOTTOM_ROW) } ?: dp(162)
+        p.show(showEmoji = false)
+        p.visibility = View.VISIBLE
+        flickView?.visibility = View.INVISIBLE
+    }
+
+    private fun hidePalette() {
+        paletteView?.visibility = View.GONE
+        flickView?.visibility = View.VISIBLE
+    }
+
+    /** 画面のキーボードの色 (端末の明るい・暗い表示に合わせる) */
+    private val keyboardColors: FlickKeyboardView.Colors
+        get() {
+            val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+            return if (night) {
+                FlickKeyboardView.Colors(
+                    background = 0xFF202124.toInt(), key = 0xFF3C4043.toInt(), actionKey = 0xFF2D2F31.toInt(),
+                    pressed = 0xFF5F6368.toInt(), text = 0xFFE8EAED.toInt(), hint = 0xFF9AA0A6.toInt(),
+                    accent = 0xFF8AB4F8.toInt(), accentText = 0xFF202124.toInt(),
+                )
+            } else {
+                FlickKeyboardView.Colors(
+                    background = 0xFFE8EAED.toInt(), key = 0xFFFFFFFF.toInt(), actionKey = 0xFFD3D6DB.toInt(),
+                    pressed = 0xFFBDC1C6.toInt(), text = 0xFF202124.toInt(), hint = 0xFF5F6368.toInt(),
+                    accent = 0xFF1A73E8.toInt(), accentText = 0xFFFFFFFF.toInt(),
+                )
+            }
+        }
 
     private fun updateViews() {
         val label = if (mode == Mode.KANA) "あ" else "A"
         modeLabel?.text = label
-        inputViewModeButton?.text = getString(R.string.ime_mode_button, label)
         updateModifierLabel()
+        refreshKeyboard()
         val row = candidateRow ?: return
         row.removeAllViews()
         val c = conversion
@@ -859,6 +1180,9 @@ class ShitateInputMethodService : InputMethodService() {
         /** 絵文字・顔文字の表 (assets の中のファイル名) */
         const val EMOJI_TABLE = "emoji_table.tsv"
 
+        /** 画面のキーボードの配置と、記号・絵文字の一覧 (assets の中のファイル名) */
+        const val KEYBOARD_LAYOUT = "keyboard_layout.tsv"
+
         /** 変換に使う左の文脈 (カーソルの前の文) の字数 */
         const val LEFT_CONTEXT = 40
 
@@ -867,6 +1191,12 @@ class ShitateInputMethodService : InputMethodService() {
 
         /** 選ばずに再変換するときに見る、カーソルの前の字数 (直前に確定した文字列が入る長さ) */
         const val RECONVERT_LOOKBACK = 200
+
+        /** 画面のキーボードの一番下の段とナビゲーションバーの間に空ける余白 (dp) */
+        const val KEYBOARD_BOTTOM_GAP = 12
+
+        /** 記号・絵文字の一覧の下の段 (戻る・記号・絵文字・⌫) の高さ (dp) */
+        const val PALETTE_BOTTOM_ROW = 54
 
         /** 予測の候補の数 */
         const val MAX_PREDICTIONS = 9

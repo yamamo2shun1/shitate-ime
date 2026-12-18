@@ -2,6 +2,7 @@ package app.shitate.ime.romaji
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -141,5 +142,20 @@ class RomajiComposerTest {
         assertEquals(3, c.spanEnd.size)
         c.backspace()
         assertEquals("きし", c.kana)
+    }
+
+    @Test fun inputKanaAndChangeLast() {
+        val c = RomajiComposer(RomajiTable.parse(File("src/main/assets/romaji_default.tsv").readText()))
+        c.input('k')
+        c.inputKana("は")   // 打ちかけの k は先にかなにしきる
+        assertEquals("kは", c.kana)
+        assertTrue(c.changeLast { KanaVariants.cycle(it) })
+        assertEquals("kば", c.kana)
+        assertEquals("kば", c.keys)
+        c.backspace()
+        assertEquals("k", c.kana)
+        assertFalse(c.changeLast { KanaVariants.cycle(it) })   // 変えられない字
+        c.clear()
+        assertFalse(c.changeLast { KanaVariants.cycle(it) })   // かなが無い
     }
 }

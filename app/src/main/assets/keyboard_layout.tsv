@@ -1,0 +1,165 @@
+# 画面のキーボードの配置と、記号・絵文字の一覧
+# 取得元: https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next の android/app/src/main/assets/hmos_tables.json コミット 913605be286af133c5612141ff3ec26d226aba0e
+# MIT License, Copyright (c) 2026 shuntilettuce。tools/gen_keyboard_layout.ps1 で作る (手で直さない。行の形はスクリプトの先頭)
+flick	kana
+key	あ	い	う	え	お	
+key	か	き	く	け	こ	
+key	さ	し	す	せ	そ	
+key	た	ち	つ	て	と	
+key	な	に	ぬ	ね	の	
+key	は	ひ	ふ	へ	ほ	
+key	ま	み	む	め	も	
+key	や	（	ゆ	）	よ	
+key	ら	り	る	れ	ろ	
+key	゛		゜		小	dakuten
+key	わ	を	ん	ー	～	
+key	、	。	？	！	…	punct
+flick	alpha
+key	@	-	_	/	1	symbol
+key	a	b	c		2	
+key	d	e	f		3	
+key	g	h	i		4	
+key	j	k	l		5	
+key	m	n	o		6	
+key	p	q	r	s	7	
+key	t	u	v		8	
+key	w	x	y	z	9	
+key	a					case
+key	'	"	:	;	0	
+key	.	,	?		!	
+flick	number
+key	1	☆	♪	→		
+key	2	¥	$	€		
+key	3	%	°	#		
+key	4	○	*	・		
+key	5	+	×	÷		
+key	6	<	=	>		
+key	7	「	」	:		
+key	8	〒	々	〆		
+key	9	^	|	\		
+key	-	(	)	_		
+key	0	~	…	@		
+key	.	,	;	/		
+symbols	🕐
+symbols	1?#
+row	1	2	3	4	5	6	7	8
+row	9	0	!	@	#	$	%	^
+row	&	*	(	)	'	"	=	_
+row	`	:	;	?	~	|	+	-
+row	\	/	[	]	{	}	<	>
+row	,	.	“	”	‘	’	¿	¥
+row	€	£	¢	©	®	™	℃	°F
+symbols	( )
+row	(	)	[	]	{	}	〈	〉
+row	《	》	「	」	『	』	【	】
+row	〔	〕	（	）	［	］	｛	｝
+row	〖	〗	〘	〙	〚	〛	｟	｠
+row	｢	｣	«	»	‹	›	“	”
+row	＜	＞	〝	〟	〃	‥	…	―
+row	、	。	・	：	；	！	？	〜
+symbols	→
+row	←	→	↑	↓	↖	↗	↘	↙
+row	⇐	⇒	⇑	⇓	⇖	⇗	⇘	⇙
+row	↔	↕	⇔	⇕	⤴	⤵	↩	↪
+row	➡	⬆	⬇	⬅	↳	↰	↱	↲
+row	▷	▶	◁	◀	▽	▼	△	▲
+symbols	⊞
+row	×	÷	±	∓	√	∞	π	μ
+row	∑	∏	∫	∂	∇	°	′	″
+row	≠	≈	≡	≤	≥	≪	≫	∝
+row	∈	∉	∅	∩	∪	⊂	⊃	⊕
+row	α	β	γ	δ	θ	λ	σ	φ
+symbols	①
+row	①	②	③	④	⑤	⑥	⑦	⑧
+row	⑨	⑩	⑪	⑫	⑬	⑭	⑮	⑯
+row	⑰	⑱	⑲	⑳	㉑	㉒	㉓	㉔
+row	Ⅰ	Ⅱ	Ⅲ	Ⅳ	Ⅴ	Ⅵ	Ⅶ	Ⅷ
+row	Ⅸ	Ⅹ	ⅰ	ⅱ	ⅲ	ⅳ	ⅴ	ⅵ
+symbols	◇
+row	★	☆	♠	♥	♦	♣	♪	♫
+row	☀	☁	☂	☃	⚡	❄	✿	❀
+row	♀	♂	☯	☮	✓	✗	✔	✘
+row	◆	◇	■	□	▲	△	▼	▽
+row	●	○	◎	◉	◈	◊	⬛	⬜
+symbols	[全]
+row	！	＂	＃	＄	％	＆	＇	（
+row	）	＊	＋	，	－	．	／	：
+row	；	＜	＝	＞	？	＠	｛	｝
+row	｜	￥	＾	＿	｀	～	【	】
+row	Ａ	Ｂ	Ｃ	Ｄ	Ｅ	Ｆ	Ｇ	Ｈ
+row	Ｉ	Ｊ	Ｋ	Ｌ	Ｍ	Ｎ	Ｏ	Ｐ
+row	Ｑ	Ｒ	Ｓ	Ｔ	Ｕ	Ｖ	Ｗ	Ｘ
+row	Ｙ	Ｚ
+emoji	😀
+row	😀	😃	😄	😁	😆	😅	🤣	😂
+row	🙂	😉	😊	😇	🥰	😍	😘	😗
+row	😋	😛	😜	🤪	😝	🤑	🤗	🤭
+row	🤔	🤐	😐	😑	😶	😏	😒	🙄
+row	😔	😪	🤤	😴	😷	🤒	🤕	🥳
+row	😎	🤓	🧐	😕	🙁	😮	😳	🥺
+row	😢	😭	😱	😣	😞	😓	😩	😫
+row	😤	😡	😠	🤬	😈	👿	💀	👻
+emoji	👋
+row	👋	🤚	✋	🖐	👌	✌	🤞	🤙
+row	👍	👎	✊	👊	🤛	🤜	👏	🙌
+row	🤲	🙏	💪	🦾	☝	👆	👇	👉
+row	👦	👧	🧒	👩	👨	🧑	👶	👼
+row	👮	💂	🥷	🦸	🦹	🧙	🧚	🧛
+row	💆	💇	🚶	🧍	🧎	🏃	💃	🕺
+row	😺	😸	😹	😻	😼	😽	🙀	😿
+row	👫	👬	👭	💑	👨‍👩‍👦	👨‍👩‍👧	👪	🧑‍🤝‍🧑
+emoji	🐶
+row	🐶	🐱	🐭	🐹	🐰	🦊	🐻	🐼
+row	🐨	🐯	🦁	🐮	🐷	🐸	🐵	🐔
+row	🐧	🐦	🦆	🦅	🦉	🦋	🐛	🐌
+row	🐞	🐜	🐢	🐍	🦎	🐳	🐬	🦈
+row	🐠	🐡	🐙	🦑	🦐	🦞	🦀	🐊
+row	🌸	🌺	🌻	🌹	🌷	🌼	🌿	🍀
+row	🍁	🍂	🌲	🌳	🌴	🌵	🎋	🎍
+row	🌞	🌝	🌛	🌚	🌕	🌈	⛅	🌊
+emoji	🍎
+row	🍎	🍐	🍊	🍋	🍌	🍉	🍇	🍓
+row	🍒	🍑	🥭	🍍	🥥	🥝	🍅	🍆
+row	🥑	🥦	🥬	🌽	🥕	🍄	🧅	🧄
+row	🍞	🥐	🥖	🧀	🥚	🍳	🥞	🧇
+row	🍔	🍟	🍕	🌭	🌮	🌯	🥙	🧆
+row	🍣	🍱	🍛	🍲	🍜	🍝	🍤	🍙
+row	🍦	🍧	🍨	🍩	🍪	🎂	🍰	🧁
+row	☕	🍵	🧃	🥤	🧋	🍺	🍷	🥂
+emoji	🚗
+row	🚗	🚕	🚙	🚌	🚎	🏎	🚓	🚑
+row	🚒	🚐	🚚	🚛	🚜	🏍	🛵	🚲
+row	✈	🚀	🛸	🚁	⛵	🚢	🚂	🚃
+row	🌍	🗺	🗻	🏔	🏕	🏖	🏝	🏜
+row	🏡	🏢	🏣	🏥	🏦	🏨	🗼	🗽
+row	🎡	🎢	🎠	⛩	🕌	🕍	⛪	🛕
+row	🌃	🌆	🌇	🌉	🌁	🌄	🌅	🌠
+row	⛰	🌋	🏗	🏙	🌐	🧭	🚏	⛽
+emoji	⚽
+row	⚽	🏀	🏈	⚾	🎾	🏐	🏉	🎱
+row	🏓	🏸	🥊	🏹	🎣	🤿	🎿	⛷
+row	🏂	🏋	🤸	⛹	🏌	🏇	🏊	🚵
+row	🎯	🎳	🏆	🥇	🥈	🥉	🎖	🏅
+row	🎮	🕹	🎲	♟	🎭	🎪	🎨	🖼
+row	🎬	🎥	📹	📷	🎤	🎧	🎵	🎶
+row	🎸	🎹	🎺	🎻	🥁	🎷	🪕	🎙
+row	🎠	🎡	🎢	🎪	🎫	🎟	🎗	🏮
+emoji	💡
+row	💡	🔦	🕯	🔋	🔌	💻	🖥	📱
+row	⌨	🖱	🖨	📠	📺	📻	📷	📹
+row	📚	📖	📝	✏	🖊	📌	📎	🔑
+row	🔓	🔒	🔨	⛏	🔧	🔩	⚙	🪛
+row	💊	🩺	💉	🌡	🔭	🔬	🧪	🧫
+row	⌚	👓	🕶	🥽	👜	👝	🎒	💼
+row	💰	💳	📮	🗑	🚪	🛋	🚽	🛁
+row	🎁	🎀	🎊	🎉	🎈	🧨	✉	📦
+emoji	❤️
+row	❤	🧡	💛	💚	💙	💜	🖤	🤍
+row	🤎	💖	💗	💓	💞	💕	💟	💔
+row	💯	💢	💥	💫	💦	💨	🔥	✨
+row	⭐	🌟	⚡	🌈	☀	🌙	❄	🌊
+row	🔴	🟠	🟡	🟢	🔵	🟣	⚫	⚪
+row	🔺	🔻	🔷	🔶	🔹	🔸	🔲	🔳
+row	✅	❎	🆗	🆕	🆙	🆒	🆓	🔃
+row	🚫	⛔	❌	⭕	❓	❗	‼	⁉
+recent	、	。	！	？	・	…	〜	―	「	」	『	』	【	】	（	）	♪	♥	★	☆	◎	○	●	◆

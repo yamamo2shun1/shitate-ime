@@ -1,0 +1,424 @@
+package app.shitate.ime.keyboard
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.os.Handler
+import android.os.Looper
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import android.widget.PopupWindow
+
+/**
+ * 12 キーのフリックの画面 (5 列 × 4 段)。真ん中の 3 列が文字のキー ([KeyboardLayout.FlickKey])、
+ * 左右の列が動作のキー ([ActionKey])。
+ *
+ * ```
+ * ↶   | あ か さ | ⌫
+ * ◀   | た な は | ▶
+ * 記号 | ま や ら | 空白・変換
+ * あa1 | ゛ わ 、 | ↵
+ * ```
+ *
+ * キーを押したら [Listener] に知らせる (文字のキーはフリックの向きも)。⌫・◀・▶ は押し続けると繰り返す。
+ * ふだんはキーの真ん中の字だけを出す (英字の面はキーの英字をまとめて出す)。[showAllLabels] なら上下左右の字も小さく添える。
+ * 押している間はキーの色を変え、
+ * [showPreview] なら押したキーの上下左右にフリックで入る字を十字に出して、いまの向きのマスの色を変える
+ * (一番上の段の上のマスはキーボードの外に出るので、IME の窓の上に重ねる小窓 [PopupWindow] に描く)。
+ * [vibrate] なら押したときに端末のキーの振動を使う。
+ */
+@SuppressLint("ViewConstructor")
+class FlickKeyboardView(context: Context, private val listener: Listener) : View(context) {
+
+    /** 動作のキー */
+    enum class ActionKey { UNDO, LEFT, RIGHT, SYMBOLS, MODE, BACKSPACE, SPACE, ENTER }
+
+    interface Listener {
+        /** 文字のキーを離した ([dir] はフリックの向き) */
+        fun onFlick(key: KeyboardLayout.FlickKey, dir: FlickDirection)
+
+        /** 動作のキーを離した ([dir] はフリックの向き)。押し続けて繰り返すときは CENTER で何度も呼ぶ */
+        fun onAction(key: ActionKey, dir: FlickDirection)
+    }
+
+    /** キーボードの色 */
+    class Colors(val background: Int, val key: Int, val actionKey: Int, val pressed: Int, val text: Int, val hint: Int, val accent: Int, val accentText: Int)
+
+    /** 動作のキーに出す字 (状態で変わる)。[hints] はフリックの向きとその字 (変換中の ◀ の下「縮」、▶ の上「伸」など) */
+    class ActionLabels(
+        val undo: String = "↶",
+        val mode: String = "あa1",
+        val space: String = "空白",
+        val enter: String = "↵",
+        val undoEnabled: Boolean = false,
+        val hints: Map<ActionKey, Pair<FlickDirection, String>> = emptyMap(),
+    )
+
+    var colors: Colors = Colors(0, 0, 0, 0, 0, 0, 0, 0)
+        set(value) { field = value; invalidate() }
+    var keys: List<KeyboardLayout.FlickKey> = emptyList()
+        set(value) { field = value; invalidate() }
+    var labels: ActionLabels = ActionLabels()
+        set(value) { field = value; invalidate() }
+
+    /** 英字の大文字を出す (英字の面の「a/A」) */
+    var upperCase: Boolean = false
+        set(value) { field = value; invalidate() }
+
+    /** キーに英字をまとめて出す (英字の面: a のキーに「abc」)。false ならキーの真ん中の字だけ */
+    var groupLabels: Boolean = false
+        set(value) { field = value; invalidate() }
+
+    /** 押していないキーにも上下左右の字を小さく添える (false ならキーの真ん中の字だけ) */
+    var showAllLabels: Boolean = false
+        set(value) { field = value; invalidate() }
+
+    /** 「a/A」のキーに出す字 */
+    var caseLabel: String = "a/A"
+        set(value) { field = value; invalidate() }
+
+    var showPreview: Boolean = true
+    var vibrate: Boolean = true
+
+    /** 画面の下に空ける高さ (ナビゲーションバーの分と、その上の余白)。ここを押してもキーにはならない */
+    var bottomInset: Int = 0
+        set(value) { if (field != value) { field = value; requestLayout() } }
+
+    private val density = resources.displayMetrics.density
+    /** 1 段の高さ (Gboard のキーと同じくらい。低いと上下のキーを押し間違えやすい) */
+    private val rowHeight = (66 * density).toInt()
+    private val gap = 3 * density
+    private val radius = 6 * density
+    private val flickThreshold = 22 * density
+
+    private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    private val rect = RectF()
+
+    /** 押しているキー (列・段) と、押したところ */
+    private var pressedCol = -1
+    private var pressedRow = -1
+    private var pointerId = -1
+    private var downX = 0f
+    private var downY = 0f
+    private var direction = FlickDirection.CENTER
+    private var repeating = false
+
+    /** 押したキーの上下左右の字の十字 */
+    private val crossView = CrossView()
+    private val crossPopup = PopupWindow(crossView).apply {
+        isTouchable = false
+        isFocusable = false
+        isClippingEnabled = false
+        animationStyle = 0
+        setBackgroundDrawable(null)
+    }
+    private val windowOffset = IntArray(2)
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val repeat = object : Runnable {
+        override fun run() {
+            val key = actionAt(pressedCol, pressedRow) ?: return
+            repeating = true
+            listener.onAction(key, FlickDirection.CENTER)
+            handler.postDelayed(this, REPEAT_INTERVAL)
+        }
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), rowHeight * ROWS + bottomInset)
+    }
+
+    // ---- 配置 ----
+
+    /** 列の左端と右端 (左右の列は細め) */
+    private fun colBounds(col: Int): Pair<Float, Float> {
+        val unit = width / (SIDE * 2 + CENTER * 3)
+        val left = when (col) {
+            0 -> 0f
+            4 -> width - unit * SIDE
+            else -> unit * SIDE + unit * CENTER * (col - 1)
+        }
+        val w = if (col == 0 || col == 4) unit * SIDE else unit * CENTER
+        return left to left + w
+    }
+
+    private fun keyRect(col: Int, row: Int, out: RectF) {
+        val (l, r) = colBounds(col)
+        out.set(l + gap, row * rowHeight + gap, r - gap, (row + 1) * rowHeight - gap)
+    }
+
+    private fun hit(x: Float, y: Float): Pair<Int, Int>? {
+        if (y < 0 || y >= rowHeight * ROWS || x < 0 || x >= width) return null
+        val row = (y / rowHeight).toInt()
+        val col = (0..4).firstOrNull { x < colBounds(it).second } ?: 4
+        return col to row
+    }
+
+    private fun flickAt(col: Int, row: Int): KeyboardLayout.FlickKey? =
+        if (col in 1..3) keys.getOrNull(row * 3 + col - 1) else null
+
+    private fun actionAt(col: Int, row: Int): ActionKey? = when (col) {
+        0 -> listOf(ActionKey.UNDO, ActionKey.LEFT, ActionKey.SYMBOLS, ActionKey.MODE)[row]
+        4 -> listOf(ActionKey.BACKSPACE, ActionKey.RIGHT, ActionKey.SPACE, ActionKey.ENTER)[row]
+        else -> null
+    }
+
+    // ---- 描画 ----
+
+    override fun onDraw(canvas: Canvas) {
+        canvas.drawColor(colors.background)
+        for (row in 0 until ROWS) for (col in 0..4) drawKey(canvas, col, row)
+    }
+
+    private fun drawKey(canvas: Canvas, col: Int, row: Int) {
+        keyRect(col, row, rect)
+        val pressed = col == pressedCol && row == pressedRow
+        val flick = flickAt(col, row)
+        val action = actionAt(col, row)
+        keyPaint.color = when {
+            pressed -> colors.pressed
+            action == ActionKey.ENTER -> colors.accent
+            flick != null -> colors.key
+            else -> colors.actionKey
+        }
+        canvas.drawRoundRect(rect, radius, radius, keyPaint)
+        val label = keyLabel(col, row)
+        val color = when {
+            action == ActionKey.ENTER -> colors.accentText
+            action == ActionKey.UNDO && !labels.undoEnabled -> colors.hint
+            else -> colors.text
+        }
+        val size = when {
+            flick != null -> if (label.length > 2) 17f else 22f
+            else -> if (label.length > 2) 13f else 17f
+        }
+        drawText(canvas, label, rect.centerX(), rect.centerY(), size, color)
+        if (showAllLabels) drawSideLabels(canvas, col, row)
+    }
+
+    /** 上下左右の字を小さく添える (設定でオンのとき。字の無い向きと、特別なキーの向きは出さない) */
+    private fun drawSideLabels(canvas: Canvas, col: Int, row: Int) {
+        val cells = crossCells(col, row) ?: return
+        val flick = flickAt(col, row)
+        if (flick?.special == "dakuten") return
+        val cx = rect.centerX()
+        val cy = rect.centerY()
+        val dx = rect.width() * 0.34f
+        val dy = rect.height() * 0.32f
+        cells[1]?.let { drawText(canvas, it, cx - dx, cy, 10f, colors.hint) }
+        cells[2]?.let { drawText(canvas, it, cx, cy - dy, 10f, colors.hint) }
+        cells[3]?.let { drawText(canvas, it, cx + dx, cy, 10f, colors.hint) }
+        cells[4]?.let { drawText(canvas, it, cx, cy + dy, 10f, colors.hint) }
+    }
+
+    /** キーにふだん出す字 */
+    private fun keyLabel(col: Int, row: Int): String {
+        flickAt(col, row)?.let { flick ->
+            return when {
+                flick.special == "dakuten" -> "゛゜小"
+                flick.special == "case" -> caseLabel
+                groupLabels && !showAllLabels -> shown(listOfNotNull(flick.center, flick.left, flick.up, flick.right).joinToString(""))
+                else -> shown(flick.center)
+            }
+        }
+        return when (actionAt(col, row)) {
+            ActionKey.UNDO -> labels.undo
+            ActionKey.LEFT -> "◀"
+            ActionKey.RIGHT -> "▶"
+            ActionKey.SYMBOLS -> "記号"
+            ActionKey.MODE -> labels.mode
+            ActionKey.BACKSPACE -> "⌫"
+            ActionKey.SPACE -> labels.space
+            ActionKey.ENTER -> labels.enter
+            null -> ""
+        }
+    }
+
+    /**
+     * 押したキーの十字に出す字 (真ん中・左・上・右・下の順。その向きに何も無ければ null)。
+     * 真ん中のほかに 1 つも無ければ十字は出さない (null を返す)
+     */
+    private fun crossCells(col: Int, row: Int): Array<String?>? {
+        val flick = flickAt(col, row)
+        val cells: Array<String?> = when {
+            flick == null -> {
+                val action = actionAt(col, row) ?: return null
+                val cells = arrayOf<String?>(keyLabel(col, row), null, null, null, null)
+                labels.hints[action]?.let { (dir, text) -> cells[dir.ordinal] = text }
+                cells
+            }
+            flick.special == "case" -> return null
+            flick.special == "dakuten" -> arrayOf(keyLabel(col, row), null, flick.up, null, flick.down)
+            else -> arrayOf(flick.center, flick.left, flick.up, flick.right, flick.down).map { it?.let(::shown) }.toTypedArray()
+        }
+        return if (cells.drop(1).all { it == null }) null else cells
+    }
+
+    /** 押したキーの十字を出す (いまの向きのマスの色を変える)。キーを離したら [hideCross] */
+    private fun showCross() {
+        if (!showPreview || pressedCol < 0 || windowToken == null) return
+        val cells = crossCells(pressedCol, pressedRow) ?: return
+        keyRect(pressedCol, pressedRow, rect)
+        crossView.set(cells, rect.width(), rect.height(), direction)
+        val w = (rect.width() * 3 + gap * 4).toInt()
+        val h = (rect.height() * 3 + gap * 4).toInt()
+        // 十字の真ん中のマスを、押したキーにぴったり重ねる (座標は IME の窓の中)
+        getLocationInWindow(windowOffset)
+        val x = (windowOffset[0] + rect.left - rect.width() - gap * 2).toInt()
+        val y = (windowOffset[1] + rect.top - rect.height() - gap * 2).toInt()
+        if (crossPopup.isShowing) {
+            crossPopup.update(x, y, w, h)
+        } else {
+            crossPopup.width = w
+            crossPopup.height = h
+            crossPopup.showAtLocation(this, Gravity.NO_GRAVITY, x, y)
+        }
+    }
+
+    private fun hideCross() {
+        if (crossPopup.isShowing) crossPopup.dismiss()
+    }
+
+    /** 十字: 3 × 3 のマスのうち、真ん中と上下左右の 5 つに字を出す */
+    private inner class CrossView : View(context) {
+        private var cells: Array<String?> = arrayOfNulls(5)
+        private var cellW = 0f
+        private var cellH = 0f
+        private var selected = FlickDirection.CENTER
+        private val r = RectF()
+
+        fun set(cells: Array<String?>, w: Float, h: Float, dir: FlickDirection) {
+            this.cells = cells
+            cellW = w
+            cellH = h
+            selected = dir
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            FlickDirection.entries.forEachIndexed { i, dir ->
+                val text = cells.getOrNull(i) ?: return@forEachIndexed
+                val (c, rw) = when (dir) {
+                    FlickDirection.CENTER -> 1 to 1
+                    FlickDirection.LEFT -> 0 to 1
+                    FlickDirection.UP -> 1 to 0
+                    FlickDirection.RIGHT -> 2 to 1
+                    FlickDirection.DOWN -> 1 to 2
+                }
+                val left = gap + c * (cellW + gap)
+                val top = gap + rw * (cellH + gap)
+                r.set(left, top, left + cellW, top + cellH)
+                val on = dir == selected
+                keyPaint.color = if (on) colors.accent else colors.pressed
+                canvas.drawRoundRect(r, radius, radius, keyPaint)
+                drawText(canvas, text, r.centerX(), r.centerY(), if (text.length > 2) 17f else 24f, if (on) colors.accentText else colors.text)
+            }
+        }
+    }
+
+    private fun shown(s: String): String = if (upperCase && s.length == 1 && s[0] in 'a'..'z') s.uppercase() else s
+
+    private fun drawText(canvas: Canvas, s: String, x: Float, y: Float, sp: Float, color: Int) {
+        textPaint.color = color
+        textPaint.textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, resources.displayMetrics)
+        val fm = textPaint.fontMetrics
+        canvas.drawText(s, x, y - (fm.ascent + fm.descent) / 2, textPaint)
+    }
+
+    // ---- タッチ ----
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                // 前のキーを押したまま次のキーを押した (両手で速く打つ): 前のキーを、いまの位置で離したことにする
+                if (pointerId >= 0) release()
+                val i = event.actionIndex
+                val (col, row) = hit(event.getX(i), event.getY(i)) ?: return true
+                pointerId = event.getPointerId(i)
+                pressedCol = col
+                pressedRow = row
+                downX = event.getX(i)
+                downY = event.getY(i)
+                direction = FlickDirection.CENTER
+                repeating = false
+                if (vibrate) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                // 押し続けると繰り返す。ただしフリックの動作があるとき (変換中の ◀▶ の「縮」「伸」) は、
+                // フリックするつもりで押している間に動いてしまうので繰り返さない
+                val action = actionAt(col, row)
+                if (action in REPEATABLE && labels.hints[action] == null) handler.postDelayed(repeat, REPEAT_DELAY)
+                invalidate()
+                showCross()
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val i = event.findPointerIndex(pointerId)
+                if (i < 0) return true
+                val d = FlickDirection.of(event.getX(i) - downX, event.getY(i) - downY, flickThreshold)
+                if (d != direction) {
+                    direction = d
+                    // フリックしたら繰り返しはやめる (変換中の ◀▶ のフリックなど)
+                    if (d != FlickDirection.CENTER) handler.removeCallbacks(repeat)
+                    invalidate()
+                    showCross()
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                if (event.getPointerId(event.actionIndex) == pointerId) release()
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                handler.removeCallbacks(repeat)
+                clearPress()
+            }
+        }
+        return true
+    }
+
+    /** 押しているキーを離す: 文字か動作を知らせる (押し続けて繰り返したキーは、離したときには知らせない) */
+    private fun release() {
+        handler.removeCallbacks(repeat)
+        val col = pressedCol
+        val row = pressedRow
+        val dir = direction
+        val repeated = repeating
+        clearPress()
+        if (col < 0) return
+        flickAt(col, row)?.let { listener.onFlick(it, dir) }
+        actionAt(col, row)?.let { if (!repeated) listener.onAction(it, dir) }
+    }
+
+    private fun clearPress() {
+        hideCross()
+        pressedCol = -1
+        pressedRow = -1
+        pointerId = -1
+        direction = FlickDirection.CENTER
+        repeating = false
+        invalidate()
+    }
+
+    override fun onDetachedFromWindow() {
+        handler.removeCallbacks(repeat)
+        hideCross()
+        super.onDetachedFromWindow()
+    }
+
+    private companion object {
+        const val ROWS = 4
+
+        /** 列の幅の比 (左右の列 : 真ん中の列) */
+        const val SIDE = 1.0f
+        const val CENTER = 1.3f
+
+        /** 押し続けて繰り返すまでの時間と、繰り返す間隔 (ms) */
+        const val REPEAT_DELAY = 400L
+        const val REPEAT_INTERVAL = 60L
+
+        val REPEATABLE = setOf(ActionKey.BACKSPACE, ActionKey.LEFT, ActionKey.RIGHT)
+    }
+}
