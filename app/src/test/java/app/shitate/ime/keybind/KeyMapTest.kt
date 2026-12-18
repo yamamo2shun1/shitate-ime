@@ -57,4 +57,17 @@ class KeyMapTest {
         // 上書きしていない項目はそのまま
         assertEquals(KeyAction.BACKSPACE, merged.lookup(ImeState.COMPOSITION, KeyStroke(KeyEvent.KEYCODE_DEL)))
     }
+
+    @Test fun reconvertKeysOnlyBeforeInput() {
+        val henkan = KeyStroke.parse("Henkan")!!
+        val shiftSpace = KeyStroke.parse("Shift+Space")!!
+        assertEquals(KeyAction.RECONVERT, keyMap.lookup(ImeState.PRECOMPOSITION, henkan))
+        assertEquals(KeyAction.RECONVERT, keyMap.lookup(ImeState.PRECOMPOSITION, shiftSpace))
+        assertEquals(KeyAction.PREV_CANDIDATE, keyMap.lookup(ImeState.CONVERSION, shiftSpace))
+        assertNull(keyMap.lookup(ImeState.DIRECT, shiftSpace))
+        // 確定の取り消しは既定のキーが無いが、名前で割り当てられる
+        val user = KeyMap.parse("Precomposition\tCtrl+Backspace\tUndoCommit")
+        assertTrue(user.errors.isEmpty())
+        assertEquals(KeyAction.UNDO_COMMIT, user.lookup(ImeState.PRECOMPOSITION, KeyStroke.parse("Ctrl+Backspace")!!))
+    }
 }

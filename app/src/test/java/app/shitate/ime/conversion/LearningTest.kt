@@ -88,4 +88,17 @@ class LearningTest {
         assertFalse(Learning.learnable("ｷｼｬ"))
         assertFalse(Learning.learnable(""))
     }
+
+    @Test fun snapshotRestoresBeforeRecord() {
+        val l = Learning()
+        l.record("きしゃ", "記者", 1)
+        val snap = l.snapshot(listOf("きしゃ", "きた"))
+        l.record("きしゃ", "汽車", 2)
+        l.record("きた", "来た", 2)
+        l.restore(snap)
+        assertEquals(listOf("記者"), l.surfaces("きしゃ"))
+        assertEquals(false, l.contains("きた"))
+        // 回数も戻っている (保存の形で見る)
+        assertEquals(true, l.serialize().contains("きしゃ\t1\t1\t記者"))
+    }
 }

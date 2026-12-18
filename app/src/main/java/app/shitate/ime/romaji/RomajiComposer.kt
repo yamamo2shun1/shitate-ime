@@ -109,6 +109,28 @@ class RomajiComposer(var table: RomajiTable) {
         spans.addAll(rest)
     }
 
+    /** 中身の控え ([save] / [restore]。確定を取り消したときに読みを戻すため) */
+    class State internal constructor(val kana: String, internal val keys: String, internal val spans: List<Int>, internal val pending: String)
+
+    fun save(): State = State(kana, keys, spans.toList(), pendingBuf)
+
+    fun restore(s: State) {
+        kanaBuf.setLength(0)
+        kanaBuf.append(s.kana)
+        keyBuf.setLength(0)
+        keyBuf.append(s.keys)
+        spans.clear()
+        spans.addAll(s.spans)
+        pendingBuf = s.pending
+    }
+
+    /** 読みを [kana] にする (打ったキーは分からないので空。再変換のとき) */
+    fun setKana(kana: String) {
+        clear()
+        kanaBuf.append(kana)
+        repeat(kana.length) { spans.add(0) }
+    }
+
     /** 確定する文字列を返して空にする (pending はかなにしきる) */
     fun commit(): String {
         flushPending()

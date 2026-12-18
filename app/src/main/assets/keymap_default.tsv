@@ -4,7 +4,7 @@
 #   キー: Ctrl+Space のように修飾キー (Ctrl / Alt / Shift / Meta) と + でつなぐ
 #   動作: Commit / CommitSegment / Convert / NextCandidate / PrevCandidate / FocusLeft / FocusRight / ShrinkSegment / ExtendSegment /
 #         ToHiragana / ToKatakana / ToHalfKatakana / ToFullAlnum / ToHalfAlnum / ToHalf /
-#         Backspace / Cancel / ToggleMode / KanaMode / DirectMode / None
+#         Backspace / Cancel / ToggleMode / KanaMode / DirectMode / Reconvert / UndoCommit / None
 # 表に無いキーは、かな入力中・変換中なら文字として打ち (変換中は選んでいる候補を確定してから)、それ以外はアプリにそのまま渡す。
 
 # かな入力と直接入力の切り替え (どの状態でも。入力中・変換中なら確定してから切り替える)
@@ -31,9 +31,15 @@ Composition	Muhenkan	DirectMode
 Composition	Eisu	DirectMode
 Conversion	Muhenkan	DirectMode
 Conversion	Eisu	DirectMode
-Precomposition	Henkan	None
 Precomposition	Kana	None
 Precomposition	KatakanaHiragana	None
+
+# 入力前: 再変換 (選んでいる文字列、選んでいなければカーソルの前の直前に確定した文字列。対象が無ければキーはアプリに渡す)。
+# 読みが分かるのは、この IME で最近確定した文字列と、かなだけの文字列
+Precomposition	Henkan	Reconvert
+Precomposition	Shift+Space	Reconvert
+# 確定の取り消し (確定の直後に、確定した文字列を消して変換中に戻す) は既定のキーが無い。使うときは UndoCommit を割り当てる
+# 例: Precomposition<TAB>Ctrl+Backspace<TAB>UndoCommit
 
 # 入力中
 Composition	Enter	Commit

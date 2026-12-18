@@ -25,6 +25,7 @@ import android.widget.Button
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import app.shitate.ime.config.ConfigKind
 import app.shitate.ime.config.UserConfig
 import app.shitate.ime.conversion.CharForm
@@ -32,6 +33,7 @@ import app.shitate.ime.conversion.CharForms
 import app.shitate.ime.conversion.Conversion
 import app.shitate.ime.conversion.Learning
 import app.shitate.ime.conversion.Predictions
+import app.shitate.ime.conversion.Reconversion
 import app.shitate.ime.engine.EngineWorker
 import app.shitate.ime.keybind.ImeState
 import app.shitate.ime.keybind.KeyAction
@@ -51,6 +53,8 @@ import app.shitate.ime.romaji.RomajiTable
  * - 確定した文節の表記を覚え ([LearningStore])、次から変換の 1 位・予測の前に出す
  * - ユーザー辞書 ([UserDictionaryStore]) の語を変換エンジンに入れ、読みが一致すれば候補・予測の前に出す
  * - 押している修飾キー (Ctrl・Shift・Alt・Meta) と、入っている Caps Lock を候補の帯のモードの横に出す
+ * - 確定の直後なら確定を取り消して変換中に戻せる ([KeyAction.UNDO_COMMIT])。
+ *   選んだ文字列 (選んでいなければ直前に確定した文字列) を再変換できる ([KeyAction.RECONVERT]、読みは [Reconversion])
  * - Space で変換エンジン ([EngineWorker]) が文全体を変換し、文節に分ける ([Conversion])。
  *   ← → で文節を移り、Shift+← → で選んでいる文節を縮める・伸ばす。選んでいる文節の候補を候補の帯に並べ、
  *   Space / Shift+Space で選び、Enter か候補のタップで確定する
@@ -70,6 +74,20 @@ class ShitateInputMethodService : InputMethodService() {
 
     /** 変換中の状態 (変換していなければ null) */
     private var conversion: Conversion? = null
+
+    /** 確定を取り消すための控え: 確定した文字列と、確定する前の変換の状態 (かなの確定なら null)・読み・学習 */
+    private class CommitUndo(
+        val text: String,
+        val conversion: Conversion?,
+        val composer: RomajiComposer.State,
+        val learning: Learning.Snapshot?,
+    )
+
+    /** 直前の確定の控え (確定の直後だけ。次のキーで消す) */
+    private var lastCommit: CommitUndo? = null
+
+    /** この入力欄で最近確定した文字列 (再変換の読みに使う。メモリの中だけ) */
+    private val history = Reconversion()
 
     /** 入力中の予測の候補 (読みが短い・直接入力のときは空) */
     private var predictions = Predictions.EMPTY
@@ -149,6 +167,9 @@ class ShitateInputMethodService : InputMethodService() {
         // 設定の画面でユーザーの表が保存されていたら読み直す (入力中の文字列は下で捨てるので、ここで差し替えてよい)
         if (UserConfig.stamp(this) != settingsStamp) loadSettings()
         syncUserDictionary()
+        // 再変換の履歴と確定の控えは、その入力欄の中だけで使う
+        if (!restarting) history.clear()
+        lastCommit = null
         composer.clear()
         conversion = null
         predictions = Predictions.EMPTY
@@ -170,6 +191,7 @@ class ShitateInputMethodService : InputMethodService() {
         composer.clear()
         conversion = null
         predictions = Predictions.EMPTY
+        lastCommit = null
         mainHandler.removeCallbacks(saveLearning)
         LearningStore.save(this)
         super.onFinishInput()
@@ -232,10 +254,16 @@ class ShitateInputMethodService : InputMethodService() {
         }
         val state = currentState()
         val action = keyMap.lookup(state, KeyStroke.from(event))
+        // 確定の取り消しは確定の直後だけ: ほかのキーを押したら控えを消す (確定するキーなら、下で新しい控えを作る)
+        val undo = lastCommit
+        lastCommit = null
         if (action != null) {
-            perform(state, action)
-            consumedKeys.add(keyCode)
-            return true
+            if (action == KeyAction.UNDO_COMMIT) lastCommit = undo
+            if (perform(state, action)) {
+                consumedKeys.add(keyCode)
+                return true
+            }
+            return super.onKeyDown(keyCode, event)
         }
         if (mode == Mode.KANA && !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed) {
             // キーボードの配列 (US / JIS) に合わせた文字。Shift も含めて KeyCharacterMap に任せる
@@ -243,6 +271,7 @@ class ShitateInputMethodService : InputMethodService() {
             if (ch in 0x21..0x7e) {
                 // 変換中・予測を選んでいるときに文字を打ったら、選んでいる候補を確定してから次の入力を始める
                 if (conversion != null) commitConversion() else if (predictions.selected != null) commitComposing()
+                lastCommit = null
                 composer.input(ch.toChar())
                 updateComposing()
                 consumedKeys.add(keyCode)
@@ -284,7 +313,8 @@ class ShitateInputMethodService : InputMethodService() {
         else -> ImeState.COMPOSITION
     }
 
-    private fun perform(state: ImeState, action: KeyAction) {
+    /** キーの動作をする。動作に当たるものが無くてキーをアプリに渡すときは false (再変換・確定の取り消し) */
+    private fun perform(state: ImeState, action: KeyAction): Boolean {
         val converting = state == ImeState.CONVERSION
         when (action) {
             KeyAction.COMMIT -> if (converting) commitConversion() else commitComposing()
@@ -335,13 +365,27 @@ class ShitateInputMethodService : InputMethodService() {
             KeyAction.TOGGLE_MODE -> setMode(if (mode == Mode.KANA) Mode.DIRECT else Mode.KANA)
             KeyAction.KANA_MODE -> setMode(Mode.KANA)
             KeyAction.DIRECT_MODE -> setMode(Mode.DIRECT)
+            // 入力前だけの動作。直接入力ではキーをアプリに渡し、入力中・変換中は何もしない
+            KeyAction.RECONVERT -> when (state) {
+                ImeState.PRECOMPOSITION -> return reconvert()
+                ImeState.DIRECT -> return false
+                else -> Unit
+            }
+            KeyAction.UNDO_COMMIT -> when (state) {
+                ImeState.PRECOMPOSITION -> return undoCommit()
+                ImeState.DIRECT -> return false
+                else -> Unit
+            }
             KeyAction.NONE -> Unit
         }
+        return true
     }
 
     private fun setMode(m: Mode) {
         if (m == mode) return
         if (conversion != null) commitConversion() else if (!composer.isEmpty) commitComposing()
+        // モードを変えるときの確定は取り消せない (取り消すとモードと状態が食い違う)
+        lastCommit = null
         mode = m
         updateViews()
     }
@@ -443,13 +487,20 @@ class ShitateInputMethodService : InputMethodService() {
     /** 文節ごとに選んでいる候補をつないで確定する */
     private fun commitConversion() {
         val c = conversion ?: return
+        val undo = CommitUndo(c.text, c, composer.save(), learningSnapshot(c.segments))
         learn(c.segments)
         currentInputConnection?.commitText(c.text, 1)
+        history.record(c.segments.map { Reconversion.Piece(it.reading, it.current) })
+        lastCommit = undo
         conversion = null
         composer.clear()
         predictions = Predictions.EMPTY
         updateViews()
     }
+
+    /** 確定で覚える前の学習の中身 (確定を取り消したときに戻す。覚えないときは null) */
+    private fun learningSnapshot(segments: List<Conversion.Segment>): Learning.Snapshot? =
+        if (learnAllowed) LearningStore.get(this).snapshot(segments.map { it.reading }) else null
 
     /** 先頭から選んでいる文節までを確定し、残りは変換中のまま続ける (残りが無ければ全体を確定する) */
     private fun commitSegment() {
@@ -464,6 +515,7 @@ class ShitateInputMethodService : InputMethodService() {
         learn(split.segments)
         ic.beginBatchEdit()
         ic.commitText(split.committed, 1)
+        history.record(split.segments.map { Reconversion.Piece(it.reading, it.current) })
         conversion = rest
         // 変換をやめたときに残りの読みへ戻れるように、確定した分を読みからも除く
         composer.dropKana(split.readingLength)
@@ -534,6 +586,7 @@ class ShitateInputMethodService : InputMethodService() {
     /** 変換前の文字列を確定する (予測を選んでいればその候補を確定する) */
     private fun commitComposing() {
         val ic = currentInputConnection ?: return
+        val before = composer.save()
         val selected = predictions.selected
         val text = if (selected != null) selected.also { composer.clear() } else composer.commit()
         predictions = Predictions.EMPTY
@@ -542,8 +595,66 @@ class ShitateInputMethodService : InputMethodService() {
             ic.finishComposingText()
         } else {
             ic.commitText(text, 1)
+            lastCommit = CommitUndo(text, null, before, null)
         }
         updateViews()
+    }
+
+    // ---- 確定の取り消しと再変換 ----
+
+    /**
+     * 確定の直後なら、確定した文字列を消して、確定する前の変換中 (かなの確定なら入力中) に戻す。覚えた分も戻す。
+     * カーソルの前が確定した文字列でない (直後でない) ときは false (キーをアプリに渡す)
+     */
+    private fun undoCommit(): Boolean {
+        val u = lastCommit ?: return false
+        lastCommit = null
+        val ic = currentInputConnection ?: return false
+        val before = ic.getTextBeforeCursor(u.text.length, 0)?.toString()
+        if (before != u.text || !ic.getSelectedText(0).isNullOrEmpty()) return false
+        ic.deleteSurroundingText(u.text.length, 0)
+        composer.restore(u.composer)
+        u.learning?.let {
+            LearningStore.get(this).restore(it)
+            LearningStore.markDirty()
+            mainHandler.removeCallbacks(saveLearning)
+            mainHandler.postDelayed(saveLearning, SAVE_DELAY_MS)
+        }
+        if (u.conversion != null) {
+            history.removeLast()
+            conversion = u.conversion
+            showConversion()
+        } else {
+            updateComposing()
+        }
+        return true
+    }
+
+    /**
+     * 再変換: 選んでいる文字列 (選んでいなければ、カーソルの前の直前に確定した文字列) を読みにして変換し直す。
+     * 選んでいるのに読みが分からなければ知らせてキーは渡さない。選んでいなくて対象が無ければ false (キーをアプリに渡す)
+     */
+    private fun reconvert(): Boolean {
+        val ic = currentInputConnection ?: return false
+        val selected = ic.getSelectedText(0)?.toString().orEmpty()
+        val reading: String
+        if (selected.isNotEmpty()) {
+            reading = history.readingOf(selected) ?: run {
+                Toast.makeText(this, R.string.reconvert_unknown, Toast.LENGTH_LONG).show()
+                return true
+            }
+            // 選んでいる文字列は、変換前の文字列を出すと置き換わる
+        } else {
+            val before = ic.getTextBeforeCursor(RECONVERT_LOOKBACK, 0)?.toString().orEmpty()
+            val last = history.lastBefore(before) ?: return false
+            reading = last.reading
+            ic.deleteSurroundingText(last.surface.length, 0)
+        }
+        composer.setKana(reading)
+        predictions = Predictions.EMPTY
+        showComposing()
+        startConversion()
+        return true
     }
 
     // ---- 画面 ----
@@ -715,6 +826,9 @@ class ShitateInputMethodService : InputMethodService() {
 
         /** 変換に使う右の文脈 (カーソルの後ろの文) の字数 */
         const val RIGHT_CONTEXT = 80
+
+        /** 選ばずに再変換するときに見る、カーソルの前の字数 (直前に確定した文字列が入る長さ) */
+        const val RECONVERT_LOOKBACK = 200
 
         /** 予測の候補の数 */
         const val MAX_PREDICTIONS = 9

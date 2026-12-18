@@ -118,4 +118,28 @@ class RomajiComposerTest {
         assertEquals(1, t.size)
         assertEquals("か", t.exact("ka")?.output)
     }
+
+    @Test fun saveAndRestore() {
+        val c = type("kisyak")
+        val s = c.save()
+        c.clear()
+        c.restore(s)
+        assertEquals("きしゃ", c.kana)
+        assertEquals("k", c.pending)
+        assertEquals("kisyak", c.keys)
+        assertArrayEquals(intArrayOf(2, 5, 5), c.spanEnd)
+        // 控えは後から打っても変わらない
+        c.input('a')
+        assertEquals("きしゃ", s.kana)
+    }
+
+    @Test fun setKanaHasNoKeys() {
+        val c = type("abc")
+        c.setKana("きしゃ")
+        assertEquals("きしゃ", c.kana)
+        assertEquals("", c.keys)
+        assertEquals(3, c.spanEnd.size)
+        c.backspace()
+        assertEquals("きし", c.kana)
+    }
 }

@@ -15,7 +15,7 @@
     <string name="settings_romaji">ローマ字表</string>
     <string name="settings_keymap">キー設定</string>
     <string name="settings_help_romaji">1 行に 1 つ: 入力 [Tab] 出力 [Tab] 次の入力に残す文字 (省略可)\n既定の表に上書きで足します (同じ入力はここが勝ちます)。# で始まる行はコメントです。タブは → で表示します。\n例: ci[Tab]き　/　kk[Tab]っ[Tab]k</string>
-    <string name="settings_help_keymap">1 行に 1 つ: 状態 [Tab] キー [Tab] 動作\n状態: Direct / Precomposition / Composition / Conversion\n動作: Commit / CommitSegment / Convert / NextCandidate / PrevCandidate / FocusLeft / FocusRight / ShrinkSegment / ExtendSegment / ToHiragana / ToKatakana / ToHalfKatakana / ToFullAlnum / ToHalfAlnum / ToHalf / Backspace / Cancel / ToggleMode / KanaMode / DirectMode / None\nキーは Ctrl+Space のように修飾キーと + でつなぎます。既定の設定に上書きで足します。タブは → で表示します。\n例: Composition[Tab]Ctrl+Backspace[Tab]ToggleMode</string>
+    <string name="settings_help_keymap">1 行に 1 つ: 状態 [Tab] キー [Tab] 動作\n状態: Direct / Precomposition / Composition / Conversion\n動作: Commit / CommitSegment / Convert / NextCandidate / PrevCandidate / FocusLeft / FocusRight / ShrinkSegment / ExtendSegment / ToHiragana / ToKatakana / ToHalfKatakana / ToFullAlnum / ToHalfAlnum / ToHalf / Backspace / Cancel / ToggleMode / KanaMode / DirectMode / Reconvert / UndoCommit / None\nキーは Ctrl+Space のように修飾キーと + でつなぎます。既定の設定に上書きで足します。タブは → で表示します。\n例: Composition[Tab]Ctrl+Backspace[Tab]ToggleMode</string>
     <string name="settings_editor_hint">(空のときは既定の表だけを使います)</string>
     <string name="settings_insert_tab">Tab</string>
     <string name="settings_show_default">既定の表</string>
@@ -79,6 +79,9 @@
     <string name="theme_light">ライト</string>
     <string name="theme_dark">ダーク</string>
     <string name="menu_version">Shitate IME v%1$s</string>
+
+    <!-- 再変換 -->
+    <string name="reconvert_unknown">読みが分からないため再変換できません。この入力欄で Shitate IME で確定した文字列か、かなだけの文字列を選んでください。</string>
 
     <!-- ユーザー辞書 -->
     <string name="dict_title">ユーザー辞書</string>

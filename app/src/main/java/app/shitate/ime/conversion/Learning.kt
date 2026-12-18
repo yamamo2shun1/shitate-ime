@@ -62,6 +62,18 @@ class Learning(private val maxReadings: Int = MAX_READINGS) {
 
     fun clear() = map.clear()
 
+    /** [record] の前の、読みごとの覚えた中身 (確定を取り消したときに [restore] で戻す。覚えていなかった読みは null) */
+    class Snapshot internal constructor(internal val entries: Map<String, Triple<List<String>, Int, Int>?>)
+
+    fun snapshot(readings: Collection<String>): Snapshot =
+        Snapshot(readings.associateWith { r -> map[r]?.let { Triple(it.surfaces.toList(), it.count, it.day) } })
+
+    fun restore(s: Snapshot) {
+        for ((r, v) in s.entries) {
+            if (v == null) map.remove(r) else map[r] = Entry(ArrayList(v.first), v.second, v.third)
+        }
+    }
+
     /** 選んだ回数が少なく、長く使っていない読みを 1 つ捨てる */
     private fun evict() {
         val victim = map.entries.minWithOrNull(compareBy<Map.Entry<String, Entry>> { it.value.count }.thenBy { it.value.day })
