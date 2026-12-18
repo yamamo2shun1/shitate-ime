@@ -233,6 +233,15 @@ class ShitateInputMethodService : InputMethodService() {
      */
     private val alphaWord = StringBuilder()
 
+    /**
+     * 外付けキーボードの直接入力で、カーソルの前の打ちかけの英単語 (予測を出しているとき)。
+     * 打った字はそのまま入力欄に入れ、予測を選んだらこの英単語を置き換える
+     */
+    private var directWord = ""
+
+    /** 直前に外付けキーボードの直接入力で英字か ⌫ を打った (次のカーソルの知らせで打ちかけの英単語を読み直す) */
+    private var directTyping = false
+
     /** エンジンに入れたユーザー辞書の版 ([UserDictionaryStore.version]) */
     private var dictionaryVersion = -1
 
@@ -329,6 +338,8 @@ class ShitateInputMethodService : InputMethodService() {
     override fun onFinishInput() {
         candidatesExpanded = false
         clipChoices = null
+        directWord = ""
+        directTyping = false
         // 欄を離れたら修飾キーの印を消す (次のキーの知らせで読み直す)
         modifiers = Modifiers.NONE
         // 欄を離れたら、変換前の文字列・選んでいる候補は見えているまま確定扱いにする
@@ -357,6 +368,18 @@ class ShitateInputMethodService : InputMethodService() {
             predictions = Predictions.EMPTY
             currentInputConnection?.finishComposingText()
             updateViews()
+        }
+        // 外付けキーボードの直接入力: 英字・⌫ を打った後なら打ちかけの英単語を読み直して予測を出す。
+        // それ以外 (タップでカーソルを動かしたなど) で打ちかけの英単語がカーソルの前から無くなったら予測を消す
+        if (directTyping || directWord.isNotEmpty()) {
+            when {
+                newSelStart != newSelEnd -> clearDirectPredictions()
+                directTyping -> {
+                    directTyping = false
+                    refreshDirectPredictions()
+                }
+                directTrailingWord() != directWord -> clearDirectPredictions()
+            }
         }
     }
 
@@ -424,7 +447,7 @@ class ShitateInputMethodService : InputMethodService() {
                 consumedKeys.add(keyCode)
                 return true
             }
-            return super.onKeyDown(keyCode, event)
+            return passKey(state, keyCode, event)
         }
         if (insertSpace(state, event)) {
             consumedKeys.add(keyCode)
@@ -448,6 +471,12 @@ class ShitateInputMethodService : InputMethodService() {
             consumedKeys.add(keyCode)
             return true
         }
+        return passKey(state, keyCode, event)
+    }
+
+    /** キーをアプリに渡す。直接入力なら、英単語の予測のために打ったキーを見ておく */
+    private fun passKey(state: ImeState, keyCode: Int, event: KeyEvent): Boolean {
+        if (state == ImeState.DIRECT) noteDirectKey(keyCode, event)
         return super.onKeyDown(keyCode, event)
     }
 
@@ -493,6 +522,12 @@ class ShitateInputMethodService : InputMethodService() {
 
     /** キーの動作をする。動作に当たるものが無くてキーをアプリに渡すときは false (再変換・確定の取り消し) */
     private fun perform(state: ImeState, action: KeyAction): Boolean {
+        // 直接入力の英単語の予測: 出ているときだけ選ぶ・入れる (出ていない・選んでいなければキーをアプリに渡す)
+        if (state == ImeState.DIRECT &&
+            (action == KeyAction.COMMIT || action == KeyAction.NEXT_CANDIDATE || action == KeyAction.PREV_CANDIDATE)
+        ) {
+            return directPredictionKey(action)
+        }
         val converting = state == ImeState.CONVERSION
         when (action) {
             KeyAction.COMMIT -> if (converting) commitConversion() else commitComposing()
@@ -567,6 +602,7 @@ class ShitateInputMethodService : InputMethodService() {
 
     private fun setMode(m: Mode) {
         if (m == mode) return
+        clearDirectPredictions()
         if (alphaWord.isNotEmpty()) commitAlphaWord(null)
         if (conversion != null) commitConversion() else if (!composer.isEmpty) commitComposing()
         // モードを変えるときの確定は取り消せない (取り消すとモードと状態が食い違う)
@@ -1065,7 +1101,7 @@ class ShitateInputMethodService : InputMethodService() {
 
     /** 帯に候補が並んでいるか (変換中か、入力中・英単語を打っている途中で予測があるとき) */
     private fun hasCandidates(): Boolean =
-        conversion != null || ((!composer.isEmpty || alphaWord.isNotEmpty()) && !predictions.isEmpty)
+        conversion != null || ((!composer.isEmpty || alphaWord.isNotEmpty() || directWord.isNotEmpty()) && !predictions.isEmpty)
 
     /** 英単語の予測を、打ちかけの英単語で引き直す: 覚えた英単語、英単語の一覧 (よく使う順) の順 */
     private fun updateAlphaPredictions() {
@@ -1074,10 +1110,101 @@ class ShitateInputMethodService : InputMethodService() {
             predictions = Predictions.EMPTY
             return
         }
+        predictions = englishPredictions(typed)
+    }
+
+    /** 打ちかけの英単語 [typed] の予測: 覚えた英単語、英単語の一覧 (よく使う順) の順。大文字は打った字に合わせる */
+    private fun englishPredictions(typed: String): Predictions {
         val lower = typed.lowercase()
         val learned = learningOrNull()?.completions(EnglishWords.LEARNING_PREFIX + lower, MAX_LEARNED_PREDICTIONS).orEmpty()
         val words = englishWords.complete(lower, MAX_PREDICTIONS)
-        predictions = Predictions.build(typed, (learned + words).map { EnglishWords.applyCase(typed, it) }, MAX_PREDICTIONS)
+        return Predictions.build(typed, (learned + words).map { EnglishWords.applyCase(typed, it) }, MAX_PREDICTIONS)
+    }
+
+    // ---- 外付けキーボードの直接入力の英単語の予測 ----
+
+    /** 直接入力で英単語の予測を出す欄か (外付けキーボードのとき。パスワードなどの欄・文字の欄でないものは出さない) */
+    private fun directPredictionsAllowed(): Boolean =
+        mode == Mode.DIRECT && !passthrough && !onEvaluateInputViewShown() &&
+            (currentInputEditorInfo?.inputType ?: InputType.TYPE_NULL) != InputType.TYPE_NULL
+
+    /** アプリに渡す直接入力のキーを見る: 英字・⌫ なら次のカーソルの知らせで読み直し、それ以外なら英単語の終わり */
+    private fun noteDirectKey(keyCode: Int, event: KeyEvent) {
+        val plain = !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed
+        val ch = event.getUnicodeChar(event.metaState)
+        val typing = plain && (keyCode == KeyEvent.KEYCODE_DEL || (ch > 0 && EnglishWords.isWordChar(ch.toChar(), inWord = true)))
+        if (typing) {
+            directTyping = directPredictionsAllowed()
+            return
+        }
+        directTyping = false
+        // 空白・記号・Enter などで打ち終えた英単語は覚える (矢印などで離れただけなら覚えない)
+        if (directWord.isNotEmpty() && plain && (ch > 0 || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER)) {
+            learnEnglish(directWord)
+        }
+        clearDirectPredictions()
+    }
+
+    /** カーソルの前の打ちかけの英単語 (読めなければ null) */
+    private fun directTrailingWord(): String? {
+        val before = currentInputConnection?.getTextBeforeCursor(DIRECT_WORD_CONTEXT, 0)?.toString() ?: return null
+        val word = EnglishWords.trailingWord(before) ?: return null
+        // 読んだ分が全部英字なら、もっと前から続く長い語かもしれないので出さない
+        return word.takeIf { it.length < DIRECT_WORD_CONTEXT }
+    }
+
+    /** カーソルの前の打ちかけの英単語を読み直して、予測を出す */
+    private fun refreshDirectPredictions() {
+        val word = if (directPredictionsAllowed()) directTrailingWord() else null
+        if (word == null) {
+            clearDirectPredictions()
+            return
+        }
+        directWord = word
+        predictions = englishPredictions(word)
+        updateViews()
+    }
+
+    private fun clearDirectPredictions() {
+        directTyping = false
+        if (directWord.isEmpty()) return
+        directWord = ""
+        predictions = Predictions.EMPTY
+        updateViews()
+    }
+
+    /** 直接入力の Tab / Shift+Tab / Enter: 予測が出ていれば選ぶ・入れる。受けなければ false (キーをアプリに渡す) */
+    private fun directPredictionKey(action: KeyAction): Boolean {
+        if (directWord.isEmpty() || predictions.isEmpty) return false
+        when (action) {
+            KeyAction.NEXT_CANDIDATE -> predictions.next()
+            KeyAction.PREV_CANDIDATE -> predictions.prev()
+            else -> {
+                if (predictions.selected == null) return false
+                pickDirect(predictions.index)
+                return true
+            }
+        }
+        updateViews()
+        return true
+    }
+
+    /** 直接入力の予測の候補 [i] で、カーソルの前の打ちかけの英単語を置き換え、空白を足す。入れた英単語は覚える */
+    private fun pickDirect(i: Int) {
+        val word = predictions.items.getOrNull(i) ?: return
+        val ic = currentInputConnection ?: return
+        val typed = directWord
+        // 打ちかけの英単語がまだカーソルの前にあるときだけ置き換える (ずれていたら読み直す)
+        if (ic.getTextBeforeCursor(typed.length, 0)?.toString() != typed) {
+            refreshDirectPredictions()
+            return
+        }
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(typed.length, 0)
+        ic.commitText("$word ", 1)
+        ic.endBatchEdit()
+        learnEnglish(word)
+        clearDirectPredictions()
     }
 
     /** 打ちかけの英単語を確定する ([word] が null でなければ、その予測の候補で確定する)。確定した英単語は学習で覚える */
@@ -1103,6 +1230,10 @@ class ShitateInputMethodService : InputMethodService() {
 
     /** 予測の候補を押した: その候補で確定する (英単語なら、確定して空白を入れる) */
     private fun pickPrediction(i: Int) {
+        if (directWord.isNotEmpty()) {
+            pickDirect(i)
+            return
+        }
         if (alphaWord.isNotEmpty()) {
             val word = predictions.items.getOrNull(i) ?: return
             commitAlphaWord(word)
@@ -1585,7 +1716,7 @@ class ShitateInputMethodService : InputMethodService() {
 
     /** 📋 を出せるか: 何も打っていない入力前・直接入力 (パスワードなどの欄では出さない) */
     private fun canShowClip(): Boolean =
-        !passthrough && conversion == null && composer.isEmpty && alphaWord.isEmpty()
+        !passthrough && conversion == null && composer.isEmpty && alphaWord.isEmpty() && directWord.isEmpty()
 
     /** 帯の 📋: 画面のキーボードを出していればキーボードの場所に、外付けキーボードなら帯に並べる (もう一度押すと閉じる) */
     private fun toggleClip() {
@@ -1777,7 +1908,11 @@ class ShitateInputMethodService : InputMethodService() {
         val c = conversion
         if (c == null) {
             // 打ちかけ (かなの読み、または英字の面の英単語)。無ければ案内
-            val typing = if (alphaWord.isNotEmpty()) alphaWord.toString() else composer.display
+            val typing = when {
+                alphaWord.isNotEmpty() -> alphaWord.toString()
+                directWord.isNotEmpty() -> directWord
+                else -> composer.display
+            }
             row.addView(TextView(this).apply {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
                 isSingleLine = true
@@ -1874,6 +2009,9 @@ class ShitateInputMethodService : InputMethodService() {
         /** 帯のクリップボードと設定の線の印の大きさと線の太さ (dp) */
         const val ICON_SIZE = 20
         const val ICON_STROKE = 2
+
+        /** 直接入力の英単語の予測で、カーソルの前を読む字の数 (これより長い英単語には予測を出さない) */
+        const val DIRECT_WORD_CONTEXT = 48
 
         /** 帯にクリップボードの履歴と定型文を並べるときに出す字の数 */
         const val CLIP_PREVIEW_CHARS = 20

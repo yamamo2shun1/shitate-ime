@@ -80,6 +80,20 @@ class EnglishWords private constructor(
             return word.substring(0, word.length - 1) + swapped
         }
 
+        /**
+         * カーソルの前の文 [before] の終わりにある打ちかけの英単語 (英字と語の途中のアポストロフィ)。
+         * 無いとき・前が英字でない字にくっついているとき (3rd、日本語abc、snake_case) は null
+         */
+        fun trailingWord(before: CharSequence): String? {
+            var i = before.length
+            while (i > 0 && isWordChar(before[i - 1], inWord = true)) i--
+            // 頭のアポストロフィ ('quote の ') は語に入れない
+            while (i < before.length && before[i] == '\'') i++
+            if (i == before.length) return null
+            if (i > 0 && (before[i - 1].isLetterOrDigit() || before[i - 1] == '_')) return null
+            return before.substring(i)
+        }
+
         /** 英単語として打ち続けられる字か (英字と、語の途中のアポストロフィ) */
         fun isWordChar(c: Char, inWord: Boolean): Boolean = c in 'a'..'z' || c in 'A'..'Z' || (inWord && c == '\'')
 

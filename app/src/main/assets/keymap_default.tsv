@@ -41,6 +41,13 @@ Precomposition	Shift+Space	Reconvert
 # 確定の取り消し (確定の直後に、確定した文字列を消して変換中に戻す) は既定のキーが無い。使うときは UndoCommit を割り当てる
 # 例: Precomposition<TAB>Ctrl+Backspace<TAB>UndoCommit
 
+# 直接入力 (外付けキーボード): 英単語の予測を Tab / Shift+Tab で選び、Enter で入れる。
+# 予測が出ていないとき (Tab)・選んでいないとき (Enter) はキーをアプリに渡す
+Direct	Tab	NextCandidate
+Direct	Shift+Tab	PrevCandidate
+Direct	Enter	Commit
+Direct	NumpadEnter	Commit
+
 # 入力前・直接入力: クリップボードの履歴と定型文を候補の帯に並べる (矢印・Tab で選び、Enter か数字で入れ、Esc でやめる)
 Direct	Ctrl+Shift+V	ShowClipboard
 Precomposition	Ctrl+Shift+V	ShowClipboard

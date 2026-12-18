@@ -15,6 +15,12 @@ class KeyMapTest {
         assertTrue(keyMap.size > 0)
     }
 
+    @Test fun directInputPredictionKeys() {
+        assertEquals(KeyAction.NEXT_CANDIDATE, keyMap.lookup(ImeState.DIRECT, KeyStroke(KeyEvent.KEYCODE_TAB)))
+        assertEquals(KeyAction.PREV_CANDIDATE, keyMap.lookup(ImeState.DIRECT, KeyStroke(KeyEvent.KEYCODE_TAB, shift = true)))
+        assertEquals(KeyAction.COMMIT, keyMap.lookup(ImeState.DIRECT, KeyStroke(KeyEvent.KEYCODE_ENTER)))
+    }
+
     @Test fun parseKeyStroke() {
         assertEquals(KeyStroke(KeyEvent.KEYCODE_SPACE, ctrl = true), KeyStroke.parse("Ctrl+Space"))
         assertEquals(KeyStroke(KeyEvent.KEYCODE_SPACE, ctrl = true), KeyStroke.parse("control + space"))

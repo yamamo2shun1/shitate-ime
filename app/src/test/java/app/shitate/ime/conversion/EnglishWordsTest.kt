@@ -2,6 +2,7 @@ package app.shitate.ime.conversion
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -50,5 +51,19 @@ class EnglishWordsTest {
         assertFalse(EnglishWords.isWordChar('\'', false))
         assertTrue(EnglishWords.isWordChar('\'', true))
         assertFalse(EnglishWords.isWordChar('1', true))
+    }
+
+    @Test fun readsTrailingWord() {
+        assertEquals("progr", EnglishWords.trailingWord("I like progr"))
+        assertEquals("don't", EnglishWords.trailingWord("I don't"))
+        assertEquals("quote", EnglishWords.trailingWord("say 'quote"))
+        assertEquals("Hello", EnglishWords.trailingWord("Hello"))
+        assertEquals("abc", EnglishWords.trailingWord("(abc"))
+        assertNull(EnglishWords.trailingWord("hello "))
+        assertNull(EnglishWords.trailingWord(""))
+        assertNull(EnglishWords.trailingWord("3rd"))
+        assertNull(EnglishWords.trailingWord("snake_case"))
+        assertNull(EnglishWords.trailingWord("日本語abc"))
+        assertEquals("it'", EnglishWords.trailingWord("it'"))
     }
 }
