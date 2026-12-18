@@ -138,7 +138,7 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
 
     /** 列の左端と右端 (左右の列は細め) */
     private fun colBounds(col: Int): Pair<Float, Float> {
-        val unit = width / (SIDE * 2 + CENTER * 3)
+        val unit = width / UNITS
         val left = when (col) {
             0 -> 0f
             4 -> width - unit * SIDE
@@ -408,17 +408,21 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
         super.onDetachedFromWindow()
     }
 
-    private companion object {
-        const val ROWS = 4
+    companion object {
+        private const val ROWS = 4
 
         /** 列の幅の比 (左右の列 : 真ん中の列) */
-        const val SIDE = 1.0f
-        const val CENTER = 1.3f
+        private const val SIDE = 1.0f
+        private const val CENTER = 1.3f
+        private const val UNITS = SIDE * 2 + CENTER * 3
+
+        /** 幅 [totalWidth] のキーボードの、左右の列 (⌫ などの列) の幅 */
+        fun sideColumnWidth(totalWidth: Int): Int = (totalWidth * SIDE / UNITS).toInt()
 
         /** 押し続けて繰り返すまでの時間と、繰り返す間隔 (ms) */
-        const val REPEAT_DELAY = 400L
-        const val REPEAT_INTERVAL = 60L
+        private const val REPEAT_DELAY = 400L
+        private const val REPEAT_INTERVAL = 60L
 
-        val REPEATABLE = setOf(ActionKey.BACKSPACE, ActionKey.LEFT, ActionKey.RIGHT)
+        private val REPEATABLE = setOf(ActionKey.BACKSPACE, ActionKey.LEFT, ActionKey.RIGHT)
     }
 }

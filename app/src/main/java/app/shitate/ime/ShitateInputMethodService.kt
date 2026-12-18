@@ -1,5 +1,6 @@
 package app.shitate.ime
 
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Typeface
 import android.inputmethodservice.InputMethodService
@@ -124,6 +125,12 @@ class ShitateInputMethodService : InputMethodService() {
     private var candidateScroll: HorizontalScrollView? = null
     private var candidateRow: LinearLayout? = null
     private var candidateBar: View? = null
+
+    /** 候補の帯の右端の、アプリの設定を開くボタン (画面のキーボードを出しているときだけ。真下の ⌫ の列と同じ幅) */
+    private var settingsButton: TextView? = null
+
+    /** 候補の帯の下に空ける高さ (ナビゲーションバーの分。画面のキーボードを出しているときは 0) */
+    private var barBottomInset = 0
     private var inputView: View? = null
 
     // ---- 画面のキーボード ----
@@ -245,8 +252,9 @@ class ShitateInputMethodService : InputMethodService() {
             vibrate = KeyboardPrefs.vibrate(this@ShitateInputMethodService)
         }
         hidePalette()
-        // 外付けキーボードをつないだ・外したときに、候補の帯の下の余白を付け直す
+        // 外付けキーボードをつないだ・外したときに、候補の帯の下の余白と設定のボタンを付け直す
         candidateBar?.requestApplyInsets()
+        updateSettingsButton()
         refreshKeyboard()
     }
 
@@ -745,7 +753,7 @@ class ShitateInputMethodService : InputMethodService() {
 
     // ---- 画面 ----
 
-    /** 候補の帯 (物理キーボードのときも出る): モードと、変換前の文字列か候補の並び */
+    /** 候補の帯 (物理キーボードのときも出る): モードと、変換前の文字列か候補の並び。画面のキーボードのときは右端に設定のボタン */
     override fun onCreateCandidatesView(): View {
         val pad = dp(8)
         // 候補の帯の窓は既定で透明なので、背景を塗る (塗らないと後ろのアプリの画面に文字が重なって読みにくい)
@@ -764,6 +772,10 @@ class ShitateInputMethodService : InputMethodService() {
         candidateRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            // 帯の高さを、候補を並べたときの高さにそろえる (入力前の案内や読みだけのときに帯が低くならないように)
+            val probe = candidateChip(0, "あ", false) {}
+            probe.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+            minimumHeight = probe.measuredHeight
         }
         candidateScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -782,20 +794,66 @@ class ShitateInputMethodService : InputMethodService() {
         bar.addView(modeLabel, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         bar.addView(modifierLabel, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = pad })
         bar.addView(candidateScroll, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        settingsButton = TextView(this).apply {
+            text = "⚙"
+            contentDescription = getString(R.string.key_settings)
+            setTextColor(colors.text)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            gravity = Gravity.CENTER
+            setOnClickListener { openSettings() }
+        }
+        bar.addView(settingsButton, LinearLayout.LayoutParams(dp(56), MATCH_PARENT))
+        // 設定のボタンを、真下の画面のキーボードの ⌫ の列と同じ幅にして、⌫ の真上に置く
+        // (帯とキーボードは同じ幅。画面の端から離し、⌫ と横にずれて押し間違えないように)
+        bar.addOnLayoutChangeListener { v, l, _, r, _, ol, _, or, _ ->
+            if (r - l == or - ol) return@addOnLayoutChangeListener
+            val button = settingsButton ?: return@addOnLayoutChangeListener
+            val w = FlickKeyboardView.sideColumnWidth(r - l)
+            if (button.layoutParams.width != w) {
+                button.layoutParams = button.layoutParams.apply { width = w }
+                v.post { button.requestLayout() }
+            }
+        }
         // IME の窓の下端にはシステムのナビゲーションバー (戻る・入力方法の切り替えのボタン) が重なるので、その分だけ上げる。
         // ジェスチャーナビゲーションでは navigationBars がジェスチャーの帯の高さしか返さず、
         // IME が描くボタンの帯 (候補をタップしようとして押してしまう) は tappableElement の方に入る
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             bar.setOnApplyWindowInsetsListener { v, insets ->
                 // 画面のキーボードを出しているときは、キーボードの方が下端の分を空ける
-                val bottom = if (onEvaluateInputViewShown()) 0 else navigationBottom(insets)
-                v.setPadding(pad, pad / 2, pad, pad / 2 + bottom)
+                barBottomInset = if (onEvaluateInputViewShown()) 0 else navigationBottom(insets)
+                applyBarPadding()
                 insets
             }
         }
         candidateBar = bar
+        updateSettingsButton()
         updateViews()
         return bar
+    }
+
+    /** 設定のボタンは画面のキーボードを出しているときだけ (外付けキーボードのときは帯を今までどおり使う) */
+    private fun updateSettingsButton() {
+        settingsButton?.visibility = if (onEvaluateInputViewShown()) View.VISIBLE else View.GONE
+        applyBarPadding()
+    }
+
+    /** 候補の帯の余白。設定のボタンを出しているときは右端を空けない (ボタンを ⌫ の列にそろえる) */
+    private fun applyBarPadding() {
+        val bar = candidateBar ?: return
+        val pad = dp(8)
+        val end = if (settingsButton?.visibility == View.VISIBLE) 0 else pad
+        bar.setPaddingRelative(pad, pad / 2, end, pad / 2 + barBottomInset)
+    }
+
+    /** アプリの設定を開く (入力中・変換中なら確定してから、キーボードを閉じて開く) */
+    private fun openSettings() {
+        if (conversion != null) commitConversion() else if (!composer.isEmpty) commitComposing()
+        lastCommit = null
+        requestHideSelf(0)
+        startActivity(
+            Intent(this, SettingsActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+        )
     }
 
     /** 画面のキーボード (外付けキーボードが無いとき): 12 キーのフリックの画面と、記号・絵文字の一覧を重ねて、片方を出す */
