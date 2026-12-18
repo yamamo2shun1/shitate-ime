@@ -292,16 +292,23 @@ class ShitateInputMethodService : InputMethodService() {
 
     override fun onComputeInsets(outInsets: Insets) {
         super.onComputeInsets(outInsets)
+        // 候補の帯を出しているときは、アプリの画面を帯の上端までにする (画面のキーボードのときも、帯だけのときも)。
         // 候補の帯だけを出しているとき (物理キーボード) は、帯の全体をタッチできるようにし、アプリの画面を帯の上までにする。
         // 既定のままだと、IME が描くナビゲーションバーの帯しかタッチを受けず、候補をタップできない
         // (isInputViewShown は物理キーボードで入力の画面が出ていないときも true を返すので、画面そのものを見る)
         val bar = candidateBar ?: return
-        if (inputView?.isShown == true || !bar.isShown) return
+        if (!bar.isShown) return
         val loc = IntArray(2)
         bar.getLocationInWindow(loc)
-        // アプリの画面を帯の上端までにする (既定のままだと帯がアプリの下端のボタンなどに重なる)
+        // アプリの画面を帯の上端までにする (既定のままだと帯がアプリの下端のボタンなどに重なる)。
+        // 画面のキーボードを出しているときも同じ: 既定ではキーボードの上端までしか上げず、帯が入力欄や送信ボタンに重なる
         outInsets.contentTopInsets = loc[1]
         outInsets.visibleTopInsets = loc[1]
+        if (inputView?.isShown == true) {
+            // 帯とキーボードの全体 (帯の上端から下) をタッチできるようにする
+            outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_VISIBLE
+            return
+        }
         outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
         outInsets.touchableRegion.set(loc[0], loc[1], loc[0] + bar.width, loc[1] + bar.height)
     }
