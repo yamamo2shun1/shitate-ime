@@ -2,10 +2,13 @@ package app.shitate.ime
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -21,6 +24,7 @@ import android.text.style.ReplacementSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.Menu
 import android.view.MenuItem
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -31,14 +35,21 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import android.window.OnBackInvokedDispatcher
+import app.shitate.ime.config.ConfigFile
 import app.shitate.ime.config.ConfigKind
 import app.shitate.ime.config.UserConfig
+import java.io.IOException
+import java.io.InputStream
 
 /**
  * ローマ字表とキー設定を編集する画面 (設定のトップ [SettingsActivity] から開く)。
  *
  * ここで書くのは「ユーザーの表」で、既定の表に上書きで足される (同じ入力・同じキーはユーザーの表が勝つ)。
  * 保存すると、IME は次に入力欄が始まったときに読み直す。空にして保存すると既定の表だけに戻る。
+ *
+ * タイトルの右の「読み込み」「書き出し」で、編集中の表をファイル (TSV) と行き来できる。
+ * 読み込んだ中身は編集欄に入るだけで、「保存」を押すまで設定は変わらない。
+ * 保存していない変更があるときは、どちらも始める前に確かめる。
  */
 class ConfigEditorActivity : Activity() {
 
@@ -82,7 +93,7 @@ class ConfigEditorActivity : Activity() {
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for (k in ConfigKind.entries) {
             val b = Button(this).apply {
-                text = getString(if (k == ConfigKind.ROMAJI) R.string.settings_romaji else R.string.settings_keymap)
+                text = getString(kindLabel(k))
                 isAllCaps = false
                 setOnClickListener { switchTo(k) }
             }
@@ -166,12 +177,35 @@ class ConfigEditorActivity : Activity() {
         for (k in ConfigKind.entries) outState.putString(k.name, drafts[k])
     }
 
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menu.add(Menu.NONE, MENU_IMPORT, Menu.NONE, R.string.settings_import)
+            .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM or MenuItem.SHOW_AS_ACTION_WITH_TEXT)
+        menu.add(Menu.NONE, MENU_EXPORT, Menu.NONE, R.string.settings_export)
+            .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM or MenuItem.SHOW_AS_ACTION_WITH_TEXT)
+        return true
+    }
+
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        if (item.itemId == android.R.id.home) {
-            leave()
-            return true
+        when (item.itemId) {
+            android.R.id.home -> leave()
+            MENU_IMPORT -> confirmUnsaved(R.string.settings_import_unsaved, R.string.settings_import_anyway) { startImport() }
+            MENU_EXPORT -> exportClicked()
+            else -> return super.onOptionsItemSelected(item)
         }
-        return super.onOptionsItemSelected(item)
+        return true
+    }
+
+    @Deprecated("Activity の結果の受け取り (AndroidX を使わないため)")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) return
+        // 選ぶ画面に出ている間に作り直されても分かるよう、種類は要求の番号に入れておく
+        val k = ConfigKind.entries.getOrNull(requestCode % 10) ?: return
+        when (requestCode / 10) {
+            REQ_IMPORT -> finishImport(k, uri)
+            REQ_EXPORT -> finishExport(k, uri)
+        }
     }
 
     @Deprecated("Android 12 以前の「戻る」")
@@ -279,6 +313,92 @@ class ConfigEditorActivity : Activity() {
         Toast.makeText(this, if (text.isBlank()) R.string.settings_saved_default else R.string.settings_saved, Toast.LENGTH_LONG).show()
     }
 
+    // ---- ファイルの読み込みと書き出し ----
+
+    private fun startImport() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            // .tsv / .txt は端末によって種類 (MIME) の付き方がばらばらなので、すべてのファイルから選べるようにする
+            type = "*/*"
+        }
+        launch(intent, REQ_IMPORT)
+    }
+
+    private fun finishImport(k: ConfigKind, uri: Uri) {
+        val text = try {
+            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytesUpTo(ConfigFile.MAX_BYTES + 1) }
+                ?: throw IOException(getString(R.string.settings_file_unreadable))
+            if (bytes.size > ConfigFile.MAX_BYTES) throw IOException(getString(R.string.settings_file_too_large))
+            ConfigFile.decode(bytes)
+        } catch (e: Exception) {
+            Toast.makeText(this, getString(R.string.settings_import_failed, e.message), Toast.LENGTH_LONG).show()
+            return
+        }
+        // 保存していない変更は読み込みを始める前に確かめてあるので、ここではそのまま置き換える
+        // (保存してある中身は「取り消し」で戻せる)
+        drafts[k] = text
+        kind = k
+        showKind()
+        Toast.makeText(this, R.string.settings_imported, Toast.LENGTH_LONG).show()
+    }
+
+    private fun exportClicked() {
+        if (drafts[kind].isNullOrBlank()) {
+            Toast.makeText(this, R.string.settings_export_empty, Toast.LENGTH_LONG).show()
+            return
+        }
+        confirmUnsaved(R.string.settings_export_unsaved, R.string.settings_export_anyway) { startExport() }
+    }
+
+    /** 今の種類に保存していない変更があれば、[message] で確かめてから [action] をする。無ければすぐする */
+    private fun confirmUnsaved(message: Int, proceed: Int, action: () -> Unit) {
+        if (drafts[kind] == saved[kind]) {
+            action()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setMessage(getString(message, getString(kindLabel(kind))))
+            .setPositiveButton(proceed) { _, _ -> action() }
+            .setNegativeButton(R.string.settings_keep_editing, null)
+            .show()
+    }
+
+    private fun startExport() {
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "text/tab-separated-values"
+            putExtra(Intent.EXTRA_TITLE, if (kind == ConfigKind.ROMAJI) "shitate_romaji.tsv" else "shitate_keymap.tsv")
+        }
+        launch(intent, REQ_EXPORT)
+    }
+
+    private fun finishExport(k: ConfigKind, uri: Uri) {
+        try {
+            // "wt" は上書きのときに前の中身を切り詰める。対応していない保存先では "w" で開く
+            val out = try {
+                contentResolver.openOutputStream(uri, "wt")
+            } catch (e: Exception) {
+                contentResolver.openOutputStream(uri, "w")
+            } ?: throw IOException(getString(R.string.settings_file_unwritable))
+            out.use { it.write(ConfigFile.encode(drafts[k] ?: "")) }
+        } catch (e: Exception) {
+            Toast.makeText(this, getString(R.string.settings_export_failed, e.message), Toast.LENGTH_LONG).show()
+            return
+        }
+        Toast.makeText(this, R.string.settings_exported, Toast.LENGTH_LONG).show()
+    }
+
+    private fun launch(intent: Intent, request: Int) {
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, request * 10 + kind.ordinal)
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.settings_no_file_picker, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun kindLabel(k: ConfigKind): Int = if (k == ConfigKind.ROMAJI) R.string.settings_romaji else R.string.settings_keymap
+
     /** 戻る: 保存していない変更があれば確かめる */
     private fun leave() {
         if (!isDirty()) {
@@ -318,7 +438,23 @@ class ConfigEditorActivity : Activity() {
 
     private companion object {
         const val STATE_KIND = "kind"
+        const val MENU_IMPORT = 1
+        const val MENU_EXPORT = 2
+        const val REQ_IMPORT = 1
+        const val REQ_EXPORT = 2
         const val CHECK_DELAY_MS = 300L
         const val ERROR_COLOR = 0xFFC62828.toInt()
     }
+}
+
+/** 多くても [limit] バイトまで読む (大きすぎるファイルを丸ごと読まないため) */
+private fun InputStream.readBytesUpTo(limit: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(8192)
+    while (out.size() < limit) {
+        val n = read(buf, 0, minOf(buf.size, limit - out.size()))
+        if (n < 0) break
+        out.write(buf, 0, n)
+    }
+    return out.toByteArray()
 }

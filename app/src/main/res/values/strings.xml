@@ -36,6 +36,21 @@
     <string name="settings_saved_default">ユーザーの表を消しました。次に入力欄を選んだときから既定の表だけを使います。</string>
     <string name="settings_leave_confirm">保存していない変更があります。保存しないで戻りますか？</string>
     <string name="settings_leave">保存しないで戻る</string>
+    <string name="settings_import">読み込み</string>
+    <string name="settings_export">書き出し</string>
+    <string name="settings_import_unsaved">%1$sに保存していない変更があります。読み込むと編集欄の中身がファイルの中身に置き換わり、保存していない変更は失われます。読み込みますか？</string>
+    <string name="settings_import_anyway">読み込む</string>
+    <string name="settings_export_unsaved">%1$sに保存していない変更があります。書き出すのは編集欄の中身 (保存していない変更を含む) で、設定は保存されません。書き出しますか？</string>
+    <string name="settings_export_anyway">書き出す</string>
+    <string name="settings_imported">読み込みました。中身を確かめてから「保存」を押してください。</string>
+    <string name="settings_import_failed">読み込めませんでした: %1$s</string>
+    <string name="settings_file_unreadable">ファイルを開けません</string>
+    <string name="settings_file_unwritable">ファイルに書き込めません</string>
+    <string name="settings_file_too_large">ファイルが大きすぎます (1MB まで)</string>
+    <string name="settings_export_empty">編集欄が空なので、書き出すものがありません。</string>
+    <string name="settings_exported">編集欄の中身を書き出しました。</string>
+    <string name="settings_export_failed">書き出せませんでした: %1$s</string>
+    <string name="settings_no_file_picker">ファイルを選ぶ画面を開けません。</string>
 
     <!-- 設定のトップ -->
     <string name="menu_status_selected">Shitate IME は有効で、いま選ばれています。</string>
