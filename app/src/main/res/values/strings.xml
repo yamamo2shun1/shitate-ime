@@ -2,8 +2,8 @@
 <resources>
     <string name="app_name">Shitate IME</string>
     <string name="subtype_ja">日本語</string>
-    <string name="ime_hint_kana">かな入力 (Ctrl+Space / 半角全角で切り替え)</string>
-    <string name="ime_hint_direct">直接入力 (Ctrl+Space / 半角全角で切り替え)</string>
+    <string name="ime_hint_kana">かな入力</string>
+    <string name="ime_hint_direct">直接入力</string>
     <!-- 画面のキーボードの動作のキー -->
     <string name="key_settings">Shitate IME の設定を開く</string>
     <string name="key_open_candidates">候補の一覧を開く</string>

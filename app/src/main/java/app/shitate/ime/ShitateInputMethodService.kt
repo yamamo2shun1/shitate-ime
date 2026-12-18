@@ -144,8 +144,9 @@ class ShitateInputMethodService : InputMethodService() {
     private var candidateBar: View? = null
 
     /**
-     * 候補の帯の右端のボタン (画面のキーボードを出しているときだけ。真下の ⌫ の列と同じ幅)。
-     * 候補が無いときは ⚙ (アプリの設定を開く)、候補があるときは ▾ / ▴ (候補の一覧を開く・閉じる)
+     * 候補の帯の右端のボタン (真下の画面のキーボードの ⌫ の列と同じ幅)。
+     * 候補が無いときは ⚙ (アプリの設定を開く)、候補があるときは ▾ / ▴ (候補の一覧を開く・閉じる)。
+     * 外付けキーボードのときは候補の一覧を出せないので、候補があるときは隠す
      */
     private var settingsButton: TextView? = null
 
@@ -927,13 +928,14 @@ class ShitateInputMethodService : InputMethodService() {
         return bar
     }
 
-    /** 設定のボタンは画面のキーボードを出しているときだけ (外付けキーボードのときは帯を今までどおり使う) */
+    /** 帯の右端の 📋 と ⚙ / ▾ を、いまの状態に合わせる (外付けキーボードのときは ▾ を出さない) */
     private fun updateSettingsButton() {
         // 📋 は何も打っていないときだけ (パスワードなどの欄では出さない)
         clipButton?.visibility = if (canShowClip()) View.VISIBLE else View.GONE
         val button = settingsButton ?: return
-        button.visibility = if (onEvaluateInputViewShown()) View.VISIBLE else View.GONE
-        val candidates = hasCandidates()
+        val soft = onEvaluateInputViewShown()
+        button.visibility = if (soft || !hasCandidates()) View.VISIBLE else View.GONE
+        val candidates = soft && hasCandidates()
         // ▾ / ▴ は文字だと下に寄るので、三角を描いてボタンの真ん中 (隣の候補の文字と同じ高さ) に置く
         button.text = ""
         button.background = if (candidates) {
