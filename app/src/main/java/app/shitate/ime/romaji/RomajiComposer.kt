@@ -8,9 +8,11 @@ package app.shitate.ime.romaji
  * - [keys] / [spanEnd]: 打ったキーの並びと、かなの i 文字目がキーの何文字目までで決まったか。
  *   変換エンジンの kkc_set_keys (英字のまま打った語・打ち間違いの直し) に渡すためのもの
  *
+ * 句読点と、表に無い数字・記号の形は [style] で決める ([InputStyle])。
+ *
  * Android に依存しない (単体テストで確かめる)。
  */
-class RomajiComposer(var table: RomajiTable) {
+class RomajiComposer(var table: RomajiTable, var style: InputStyle = InputStyle()) {
     private val kanaBuf = StringBuilder()
     private val spans = ArrayList<Int>()
     private val keyBuf = StringBuilder()
@@ -34,6 +36,13 @@ class RomajiComposer(var table: RomajiTable) {
     }
 
     private fun feed(c: Char) {
+        // 数字に続く , . は句読点にせず、数字と同じ幅の , . にする (3.14、1,000)
+        if (pendingBuf.isEmpty() && kanaBuf.lastOrNull()?.let { it in '0'..'9' || it in '０'..'９' } == true) {
+            style.numberSeparator(c)?.let {
+                emit(it.toString(), "")
+                return
+            }
+        }
         val s = pendingBuf + c
         // まだ続きがありうる (「k」→「ky」→「kya」)。ぴったり合う項目があっても待つ (「n」のあとの「na」など)
         if (table.isPrefix(s)) {
@@ -42,7 +51,7 @@ class RomajiComposer(var table: RomajiTable) {
         }
         val e = table.exact(s)
         if (e != null) {
-            emit(e.output, e.pending)
+            emit(style.punctuate(e.output), e.pending)
             return
         }
         // pending + c ではつながらない: いまの pending を片付けてから c を打ち直す
@@ -51,8 +60,8 @@ class RomajiComposer(var table: RomajiTable) {
             feed(c)
             return
         }
-        // 表に無い 1 文字はそのまま
-        emit(c.toString(), "")
+        // 表に無い 1 文字はそのまま (数字・記号は設定で全角にする)
+        emit(style.literal(c).toString(), "")
     }
 
     /** かなを出し、残す文字を pending にする */
@@ -71,7 +80,7 @@ class RomajiComposer(var table: RomajiTable) {
         while (pendingBuf.isNotEmpty() && guard++ < 8) {
             val e = table.exact(pendingBuf)
             if (e != null && e.pending != pendingBuf) {
-                emit(e.output, e.pending)
+                emit(style.punctuate(e.output), e.pending)
             } else {
                 emit(pendingBuf, "")
             }

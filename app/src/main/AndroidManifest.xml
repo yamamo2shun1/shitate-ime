@@ -32,6 +32,12 @@
             android:label="@string/settings_editor_title"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- 句読点・記号・スペース -->
+        <activity
+            android:name=".InputStyleActivity"
+            android:exported="false"
+            android:label="@string/style_title" />
+
         <!-- ユーザー辞書 -->
         <activity
             android:name=".UserDictionaryActivity"

@@ -40,6 +40,7 @@ import app.shitate.ime.keybind.KeyAction
 import app.shitate.ime.keybind.KeyMap
 import app.shitate.ime.keybind.KeyStroke
 import app.shitate.ime.keybind.Modifiers
+import app.shitate.ime.romaji.InputStyle
 import app.shitate.ime.romaji.RomajiComposer
 import app.shitate.ime.romaji.RomajiTable
 
@@ -52,6 +53,7 @@ import app.shitate.ime.romaji.RomajiTable
  * - F6〜F10 で読み (変換中は選んでいる文節) をひらがな・カタカナ・半角カタカナ・全角英数・半角英数にする
  * - 確定した文節の表記を覚え ([LearningStore])、次から変換の 1 位・予測の前に出す
  * - ユーザー辞書 ([UserDictionaryStore]) の語を変換エンジンに入れ、読みが一致すれば候補・予測の前に出す
+ * - 句読点・数字・記号・入力前のスペースの形は設定 ([InputStyleStore]) に従う (Shift+Space はスペースの幅が反対)
  * - 押している修飾キー (Ctrl・Shift・Alt・Meta) と、入っている Caps Lock を候補の帯のモードの横に出す
  * - 確定の直後なら確定を取り消して変換中に戻せる ([KeyAction.UNDO_COMMIT])。
  *   選んだ文字列 (選んでいなければ直前に確定した文字列) を再変換できる ([KeyAction.RECONVERT]、読みは [Reconversion])
@@ -175,6 +177,7 @@ class ShitateInputMethodService : InputMethodService() {
         predictions = Predictions.EMPTY
         consumedKeys.clear()
         passthrough = isPassthrough(attribute)
+        composer.style = InputStyleStore.load(this)
         learningOn = LearningStore.isEnabled(this)
         learnAllowed = learningOn && !passthrough &&
             (attribute.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) == 0
@@ -259,11 +262,15 @@ class ShitateInputMethodService : InputMethodService() {
         lastCommit = null
         if (action != null) {
             if (action == KeyAction.UNDO_COMMIT) lastCommit = undo
-            if (perform(state, action)) {
+            if (perform(state, action) || insertSpace(state, event)) {
                 consumedKeys.add(keyCode)
                 return true
             }
             return super.onKeyDown(keyCode, event)
+        }
+        if (insertSpace(state, event)) {
+            consumedKeys.add(keyCode)
+            return true
         }
         if (mode == Mode.KANA && !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed) {
             // キーボードの配列 (US / JIS) に合わせた文字。Shift も含めて KeyCharacterMap に任せる
@@ -290,6 +297,19 @@ class ShitateInputMethodService : InputMethodService() {
         trackModifiers(event, up = true)
         if (consumedKeys.remove(keyCode)) return true
         return super.onKeyUp(keyCode, event)
+    }
+
+    /**
+     * かな入力の入力前の Space (と、再変換するものが無かった Shift+Space): 設定が全角なら全角のスペースを入れる
+     * (Shift なら幅が反対)。半角のときは false (キーをアプリに渡し、アプリが半角のスペースを入れる)
+     */
+    private fun insertSpace(state: ImeState, event: KeyEvent): Boolean {
+        if (state != ImeState.PRECOMPOSITION || event.keyCode != KeyEvent.KEYCODE_SPACE) return false
+        if (event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return false
+        val space = composer.style.space(event.isShiftPressed)
+        if (space != InputStyle.FULL_SPACE) return false
+        currentInputConnection?.commitText(space, 1) ?: return false
+        return true
     }
 
     /** キーの知らせから修飾キーの状態を読み、変わっていれば帯の印を直す (キーはこれまでどおりに処理する) */

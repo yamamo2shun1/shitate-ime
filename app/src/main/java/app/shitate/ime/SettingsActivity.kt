@@ -29,6 +29,7 @@ import android.widget.TextView
  * - Android の設定の「画面キーボード」を開く (Shitate IME を有効にする)
  * - キーボード (入力方法) を切り替える
  * - ローマ字表とキー設定の編集 ([ConfigEditorActivity]) を開く
+ * - 句読点・記号・スペース ([InputStyleActivity]) を開く
  * - ユーザー辞書 ([UserDictionaryActivity]) を開く
  * - 画面の明るさ ([AppTheme]) を選ぶ
  * - 変換の学習 ([LearningStore]) を使うかを切り替え、覚えた中身を消す
@@ -74,6 +75,9 @@ class SettingsActivity : ThemedActivity() {
         }
         item(R.string.menu_edit_config, R.string.menu_edit_config_desc) {
             startActivity(Intent(this, ConfigEditorActivity::class.java))
+        }
+        item(R.string.menu_input_style, R.string.menu_input_style_desc) {
+            startActivity(Intent(this, InputStyleActivity::class.java))
         }
         item(R.string.menu_user_dict, R.string.menu_user_dict_desc) {
             startActivity(Intent(this, UserDictionaryActivity::class.java))

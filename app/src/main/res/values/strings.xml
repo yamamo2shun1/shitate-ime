@@ -62,6 +62,8 @@
     <string name="menu_switch_keyboard_desc">使うキーボード (入力方法) を選びます。</string>
     <string name="menu_edit_config">ローマ字表とキー設定を編集</string>
     <string name="menu_edit_config_desc">ローマ字の割り当てと、キーに割り当てる動作を書き換えます。</string>
+    <string name="menu_input_style">句読点・記号・スペース</string>
+    <string name="menu_input_style_desc">かな入力で打つ句読点の組と、数字・記号・スペースの全角・半角を選びます。</string>
     <string name="menu_user_dict">ユーザー辞書</string>
     <string name="menu_user_dict_desc">読みと単語を登録します。変換の候補と予測に出ます。</string>
     <string name="menu_licenses">ライセンス</string>
@@ -79,6 +81,20 @@
     <string name="theme_light">ライト</string>
     <string name="theme_dark">ダーク</string>
     <string name="menu_version">Shitate IME v%1$s</string>
+
+    <!-- 句読点・記号・スペース -->
+    <string name="style_title">句読点・記号・スペース</string>
+    <string name="style_half">半角</string>
+    <string name="style_full">全角</string>
+    <string name="style_punctuation">句読点</string>
+    <string name="style_punctuation_desc">ローマ字表で「、」「。」を出すキー (既定は , と .) で入る字です。</string>
+    <string name="style_digits">数字</string>
+    <string name="style_digits_desc">かな入力で打つ数字です。数字に続けて打つ , . は句読点にならず、数字と同じ幅の , . (全角なら ，．) になります (3.14、1,000 など)。</string>
+    <string name="style_symbols">記号</string>
+    <string name="style_symbols_desc">かな入力で打つ、ローマ字表に無い記号 (( ) @ # など) です。ローマ字表にある記号 (! ? [ ] など) は表のとおりに入ります。</string>
+    <string name="style_space">スペース</string>
+    <string name="style_space_desc">かな入力で、入力前に Space を押したときに入るスペースです。Shift+Space ではその反対が入ります (再変換するものが無いとき)。直接入力では常に半角です。</string>
+    <string name="style_note">選んだ形は、次に入力欄を選んだときから使われます。</string>
 
     <!-- 再変換 -->
     <string name="reconvert_unknown">読みが分からないため再変換できません。この入力欄で Shitate IME で確定した文字列か、かなだけの文字列を選んでください。</string>
