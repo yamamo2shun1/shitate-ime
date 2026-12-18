@@ -1,5 +1,6 @@
 package app.shitate.ime
 
+import android.content.res.Configuration
 import android.graphics.Typeface
 import android.inputmethodservice.InputMethodService
 import android.inputmethodservice.InputMethodService.Insets
@@ -344,12 +345,15 @@ class ShitateInputMethodService : InputMethodService() {
     /** 候補の帯 (物理キーボードのときも出る): モードと、変換前の文字列か候補の並び */
     override fun onCreateCandidatesView(): View {
         val pad = dp(8)
+        // 候補の帯の窓は既定で透明なので、背景を塗る (塗らないと後ろのアプリの画面に文字が重なって読みにくい)
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(pad, pad / 2, pad, pad / 2)
+            setBackgroundColor(colors.background)
         }
         modeLabel = TextView(this).apply {
+            setTextColor(colors.text)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, 0, pad, 0)
@@ -389,8 +393,10 @@ class ShitateInputMethodService : InputMethodService() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(pad, pad, pad, pad)
+            setBackgroundColor(colors.background)
         }
         root.addView(TextView(this).apply {
+            setTextColor(colors.hint)
             text = getString(R.string.ime_no_soft_keyboard)
             gravity = Gravity.CENTER
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
@@ -414,6 +420,7 @@ class ShitateInputMethodService : InputMethodService() {
             row.addView(TextView(this).apply {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
                 isSingleLine = true
+                setTextColor(if (composer.isEmpty) colors.hint else colors.text)
                 text = if (composer.isEmpty) {
                     getString(if (mode == Mode.KANA) R.string.ime_hint_kana else R.string.ime_hint_direct)
                 } else {
@@ -429,6 +436,7 @@ class ShitateInputMethodService : InputMethodService() {
         val seg = c.focused
         seg.candidates.forEachIndexed { i, text ->
             val chip = TextView(this).apply {
+                setTextColor(colors.text)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
                 isSingleLine = true
                 this.text = getString(R.string.ime_candidate, i + 1, text)
@@ -447,6 +455,16 @@ class ShitateInputMethodService : InputMethodService() {
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    /** 候補の帯と入力の画面の色 (端末の明るい・暗い表示に合わせる) */
+    private class BarColors(val background: Int, val text: Int, val hint: Int)
+
+    private val colors: BarColors
+        get() {
+            val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+            return if (night) BarColors(0xFF202124.toInt(), 0xFFE8EAED.toInt(), 0xFF9AA0A6.toInt())
+            else BarColors(0xFFF1F3F4.toInt(), 0xFF202124.toInt(), 0xFF5F6368.toInt())
+        }
 
     private companion object {
         const val TAG = "ShitateIME"
