@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -5,6 +7,11 @@ plugins {
 
 // 変換エンジンの辞書とモデル (tools/fetch_engine_assets.ps1 で取得)。APK に無圧縮で入れ、端末ではそのまま使う
 val engineAssets = rootProject.file("engine-assets")
+
+// リリース用の署名 (アップロード鍵)。リポジトリの直下の keystore.properties から読む (Git には入れない。docs/release.md)
+//   storeFile=鍵ストアのパス  storePassword=…  keyAlias=…  keyPassword=…
+val keystoreFile = rootProject.file("keystore.properties")
+val keystore: Properties? = keystoreFile.takeIf { it.isFile }?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
 
 android {
     namespace = "app.shitate.ime"
@@ -29,10 +36,27 @@ android {
         }
     }
 
+    signingConfigs {
+        if (keystore != null) {
+            create("release") {
+                storeFile = keystore.getProperty("storeFile")?.let { rootProject.file(it) }
+                storePassword = keystore.getProperty("storePassword")
+                keyAlias = keystore.getProperty("keyAlias")
+                keyPassword = keystore.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         // 行列計算が -O0 だと数倍遅いので、debug でもエンジンは最適化する (CMakeLists.txt 側で -O3)
         release {
             isMinifyEnabled = false
+            // keystore.properties が無ければ署名しない (下の checkReleaseSigning で、リリース版を作るときに止める)
+            signingConfig = signingConfigs.findByName("release")
+            // Google Play にネイティブのシンボル (関数名の表) を渡し、クラッシュの報告で関数名を見られるようにする
+            ndk {
+                debugSymbolLevel = "SYMBOL_TABLE"
+            }
         }
     }
 
@@ -80,3 +104,19 @@ val checkEngineAssets by tasks.registering {
     }
 }
 tasks.named("preBuild") { dependsOn(checkEngineAssets) }
+
+// リリース版 (AAB / APK) を作るときに、署名の設定と辞書・モデルがそろっているかを確かめる (無ければ止める)
+val checkReleaseSigning by tasks.registering {
+    val hasKeystore = keystore != null
+    val storeFile = keystore?.getProperty("storeFile")?.let { rootProject.file(it) }
+    val missingKeys = listOf("storeFile", "storePassword", "keyAlias", "keyPassword").filter { keystore?.getProperty(it).isNullOrEmpty() }
+    val assetsMissing = listOf("kkc_lex.bin", "kkc_model.bin").filter { !File(engineAssets, it).exists() }
+    doLast {
+        if (!hasKeystore) throw GradleException("リリース版の署名の設定がありません。keystore.properties を作ってください (docs/release.md)")
+        if (missingKeys.isNotEmpty()) throw GradleException("keystore.properties に $missingKeys がありません (docs/release.md)")
+        if (storeFile == null || !storeFile.isFile) throw GradleException("鍵ストア $storeFile がありません (keystore.properties の storeFile)")
+        if (assetsMissing.isNotEmpty()) throw GradleException("engine-assets/ に $assetsMissing がありません。tools/fetch_engine_assets.ps1 を実行してください")
+    }
+}
+tasks.matching { it.name == "bundleRelease" || it.name == "assembleRelease" }.configureEach { dependsOn(checkReleaseSigning) }
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { mustRunAfter(checkReleaseSigning) }

@@ -68,6 +68,8 @@ pwsh tools/fetch_engine_assets.ps1
 
 単体テストは `.\gradlew.bat :app:testDebugUnitTest` で走ります。
 
+Google Play 用のリリース版 (署名した AAB) の作り方は [docs/release.md](docs/release.md) にあります。
+
 ## ディレクトリ
 
 | パス | 内容 |
@@ -78,6 +80,7 @@ pwsh tools/fetch_engine_assets.ps1
 | `tools/engine-cli/` | PC で変換エンジンを試す CLI |
 | `icon/` | アプリのアイコンの元データ |
 | `docs/license-notices.md` | アプリ内のライセンス表示を保守するルール |
+| `docs/release.md` | リリース版 (Google Play 用の AAB) の作り方 |
 | `docs/icon.svg` | README に出すアイコン (`icon/icon.svg` に背景を付けたもの) |
 
 ## ライセンス
