@@ -1,4 +1,4 @@
-package app.iikanji.ime
+package app.shitate.ime
 
 import android.app.Activity
 import android.os.Bundle
@@ -12,7 +12,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import app.iikanji.ime.engine.KkcEngine
+import app.shitate.ime.engine.KkcEngine
 import java.util.concurrent.Executors
 
 /**

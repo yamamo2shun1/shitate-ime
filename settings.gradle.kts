@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "IikanjiIME"
+rootProject.name = "ShitateIME"
 include(":app")

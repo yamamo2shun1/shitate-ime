@@ -1,4 +1,4 @@
-package app.iikanji.ime.engine
+package app.shitate.ime.engine
 
 import android.content.res.AssetManager
 

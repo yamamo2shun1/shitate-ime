@@ -1,4 +1,4 @@
-// 変換エンジン (third_party/shunti-kkc, engine.h の kkc_*) を Kotlin (app.iikanji.ime.engine.KkcEngine) から呼ぶ JNI。
+// 変換エンジン (third_party/shunti-kkc, engine.h の kkc_*) を Kotlin (app.shitate.ime.engine.KkcEngine) から呼ぶ JNI。
 //
 // 辞書とモデルは APK の中の無圧縮の資産を AAsset_getBuffer でそのまま渡す (読み込みの時間とメモリの複製がない)。
 // 資産の開き方と候補の受け渡しは shunti IME の android/app/src/main/cpp/jni.cpp (MIT, Copyright (c) 2026 shuntilettuce)
@@ -55,7 +55,7 @@ struct Chars {
 
 }  // namespace
 
-extern "C" JNIEXPORT jlong JNICALL Java_app_iikanji_ime_engine_KkcEngine_nativeOpen(JNIEnv* env, jclass, jobject am_obj, jstring lex_name,
+extern "C" JNIEXPORT jlong JNICALL Java_app_shitate_ime_engine_KkcEngine_nativeOpen(JNIEnv* env, jclass, jobject am_obj, jstring lex_name,
                                                                                  jstring model_name, jint threads) {
     AAssetManager* am = AAssetManager_fromJava(env, am_obj);
     auto* h = new Handle();
@@ -80,7 +80,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_app_iikanji_ime_engine_KkcEngine_nativeO
     return reinterpret_cast<jlong>(h);
 }
 
-extern "C" JNIEXPORT void JNICALL Java_app_iikanji_ime_engine_KkcEngine_nativeClose(JNIEnv*, jclass, jlong p) {
+extern "C" JNIEXPORT void JNICALL Java_app_shitate_ime_engine_KkcEngine_nativeClose(JNIEnv*, jclass, jlong p) {
     Handle* h = as_handle(p);
     if (!h) return;
     kkc_close(h->e);
@@ -89,12 +89,12 @@ extern "C" JNIEXPORT void JNICALL Java_app_iikanji_ime_engine_KkcEngine_nativeCl
     delete h;
 }
 
-extern "C" JNIEXPORT void JNICALL Java_app_iikanji_ime_engine_KkcEngine_nativeSetThreads(JNIEnv*, jclass, jlong p, jint n) {
+extern "C" JNIEXPORT void JNICALL Java_app_shitate_ime_engine_KkcEngine_nativeSetThreads(JNIEnv*, jclass, jlong p, jint n) {
     if (Handle* h = as_handle(p)) kkc_set_threads(h->e, n);
 }
 
 // 変換。mode: 0 = 辞書だけ、1 = モデルあり、2 = 段階式 (辞書が迷うときだけモデル)。times (null 可) に 5 段階のミリ秒
-extern "C" JNIEXPORT jobjectArray JNICALL Java_app_iikanji_ime_engine_KkcEngine_nativeConvert(JNIEnv* env, jclass, jlong p, jstring ctx,
+extern "C" JNIEXPORT jobjectArray JNICALL Java_app_shitate_ime_engine_KkcEngine_nativeConvert(JNIEnv* env, jclass, jlong p, jstring ctx,
                                                                                            jstring kana, jint max_out, jint mode,
                                                                                            jdoubleArray times) {
     Handle* h = as_handle(p);
@@ -120,7 +120,7 @@ extern "C" JNIEXPORT jobjectArray JNICALL Java_app_iikanji_ime_engine_KkcEngine_
 
 // 直前の変換の 1 位の候補の語の区切り: [読みの終わり0, 表記の長さ0, 読みの終わり1, 表記の長さ1, ...]
 // nativeConvert と同じスレッドで、その直後に呼ぶ
-extern "C" JNIEXPORT jintArray JNICALL Java_app_iikanji_ime_engine_KkcEngine_nativeLastSegments(JNIEnv* env, jclass, jlong p) {
+extern "C" JNIEXPORT jintArray JNICALL Java_app_shitate_ime_engine_KkcEngine_nativeLastSegments(JNIEnv* env, jclass, jlong p) {
     Handle* h = as_handle(p);
     int32_t ends[512], lens[512];
     int n = h ? kkc_last_segments(h->e, ends, lens, 512) : 0;
@@ -137,7 +137,7 @@ extern "C" JNIEXPORT jintArray JNICALL Java_app_iikanji_ime_engine_KkcEngine_nat
 }
 
 // 次の変換 1 回に、打ったキーの並びと「読みの i 文字目がキーの何文字目までで決まったか」を渡す
-extern "C" JNIEXPORT void JNICALL Java_app_iikanji_ime_engine_KkcEngine_nativeSetKeys(JNIEnv* env, jclass, jlong p, jstring keys,
+extern "C" JNIEXPORT void JNICALL Java_app_shitate_ime_engine_KkcEngine_nativeSetKeys(JNIEnv* env, jclass, jlong p, jstring keys,
                                                                                    jintArray span_end) {
     Handle* h = as_handle(p);
     if (!h) return;
@@ -148,20 +148,20 @@ extern "C" JNIEXPORT void JNICALL Java_app_iikanji_ime_engine_KkcEngine_nativeSe
 }
 
 // 次の変換 1 回に、カーソルの後ろの文 (右の文脈) を渡す
-extern "C" JNIEXPORT void JNICALL Java_app_iikanji_ime_engine_KkcEngine_nativeSetRightContext(JNIEnv* env, jclass, jlong p, jstring text) {
+extern "C" JNIEXPORT void JNICALL Java_app_shitate_ime_engine_KkcEngine_nativeSetRightContext(JNIEnv* env, jclass, jlong p, jstring text) {
     Handle* h = as_handle(p);
     if (!h) return;
     Chars t(env, text);
     kkc_set_right_ctx(h->e, t.u16(), t.n);
 }
 
-extern "C" JNIEXPORT jboolean JNICALL Java_app_iikanji_ime_engine_KkcEngine_nativeHasRightContext(JNIEnv*, jclass, jlong p) {
+extern "C" JNIEXPORT jboolean JNICALL Java_app_shitate_ime_engine_KkcEngine_nativeHasRightContext(JNIEnv*, jclass, jlong p) {
     Handle* h = as_handle(p);
     return (h && kkc_has_right_ctx(h->e)) ? JNI_TRUE : JNI_FALSE;
 }
 
 // 予測 (読みの前方一致)。辞書を読むだけなので変換と別のスレッドから呼んでよい
-extern "C" JNIEXPORT jobjectArray JNICALL Java_app_iikanji_ime_engine_KkcEngine_nativeComplete(JNIEnv* env, jclass, jlong p, jstring prefix,
+extern "C" JNIEXPORT jobjectArray JNICALL Java_app_shitate_ime_engine_KkcEngine_nativeComplete(JNIEnv* env, jclass, jlong p, jstring prefix,
                                                                                             jint max_extra, jint max_out) {
     Handle* h = as_handle(p);
     std::vector<uint16_t> out;

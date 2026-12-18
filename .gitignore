@@ -5,6 +5,7 @@ build/
 .idea/
 *.iml
 .cxx/
+.kotlin/
 .externalNativeBuild/
 captures/
 

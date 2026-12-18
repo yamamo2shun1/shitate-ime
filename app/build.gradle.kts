@@ -7,13 +7,13 @@ plugins {
 val engineAssets = rootProject.file("engine-assets")
 
 android {
-    namespace = "app.iikanji.ime"
+    namespace = "app.shitate.ime"
     compileSdk = 36
     // shunti IME の Android 版と同じ NDK
     ndkVersion = "27.2.12479018"
 
     defaultConfig {
-        applicationId = "app.iikanji.ime"
+        applicationId = "app.shitate.ime"
         minSdk = 26
         targetSdk = 36
         versionCode = 1
