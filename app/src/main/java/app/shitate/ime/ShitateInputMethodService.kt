@@ -2,7 +2,13 @@ package app.shitate.ime
 
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.inputmethodservice.InputMethodService
 import android.inputmethodservice.InputMethodService.Insets
 import android.os.Build
@@ -24,6 +30,7 @@ import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
+import android.widget.ScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -41,6 +48,7 @@ import app.shitate.ime.keybind.ImeState
 import app.shitate.ime.keybind.KeyAction
 import app.shitate.ime.keyboard.FlickDirection
 import app.shitate.ime.keyboard.FlickKeyboardView
+import app.shitate.ime.keyboard.FlowLayout
 import app.shitate.ime.keyboard.KeyboardLayout
 import app.shitate.ime.keyboard.KeyboardPrefs
 import app.shitate.ime.keyboard.PaletteView
@@ -126,7 +134,10 @@ class ShitateInputMethodService : InputMethodService() {
     private var candidateRow: LinearLayout? = null
     private var candidateBar: View? = null
 
-    /** 候補の帯の右端の、アプリの設定を開くボタン (画面のキーボードを出しているときだけ。真下の ⌫ の列と同じ幅) */
+    /**
+     * 候補の帯の右端のボタン (画面のキーボードを出しているときだけ。真下の ⌫ の列と同じ幅)。
+     * 候補が無いときは ⚙ (アプリの設定を開く)、候補があるときは ▾ / ▴ (候補の一覧を開く・閉じる)
+     */
     private var settingsButton: TextView? = null
 
     /** 候補の帯の下に空ける高さ (ナビゲーションバーの分。画面のキーボードを出しているときは 0) */
@@ -139,6 +150,11 @@ class ShitateInputMethodService : InputMethodService() {
     private enum class SoftPage { KANA, ALPHA, NUMBER }
 
     private var flickView: FlickKeyboardView? = null
+
+    /** 候補の一覧 (帯の ▾ で、キーボードの場所に候補をすべて並べる) */
+    private var candidateList: ScrollView? = null
+    private var candidateFlow: FlowLayout? = null
+    private var candidatesExpanded = false
     private var paletteView: PaletteView? = null
     private var softPage = SoftPage.KANA
 
@@ -259,6 +275,7 @@ class ShitateInputMethodService : InputMethodService() {
     }
 
     override fun onFinishInput() {
+        candidatesExpanded = false
         // 欄を離れたら修飾キーの印を消す (次のキーの知らせで読み直す)
         modifiers = Modifiers.NONE
         // 欄を離れたら、変換前の文字列・選んでいる候補は見えているまま確定扱いにする
@@ -807,7 +824,7 @@ class ShitateInputMethodService : InputMethodService() {
             setTextColor(colors.text)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
             gravity = Gravity.CENTER
-            setOnClickListener { openSettings() }
+            setOnClickListener { if (hasCandidates()) toggleCandidateList() else openSettings() }
         }
         bar.addView(settingsButton, LinearLayout.LayoutParams(dp(56), MATCH_PARENT))
         // 設定のボタンを、真下の画面のキーボードの ⌫ の列と同じ幅にして、⌫ の真上に置く
@@ -840,8 +857,124 @@ class ShitateInputMethodService : InputMethodService() {
 
     /** 設定のボタンは画面のキーボードを出しているときだけ (外付けキーボードのときは帯を今までどおり使う) */
     private fun updateSettingsButton() {
-        settingsButton?.visibility = if (onEvaluateInputViewShown()) View.VISIBLE else View.GONE
+        val button = settingsButton ?: return
+        button.visibility = if (onEvaluateInputViewShown()) View.VISIBLE else View.GONE
+        val candidates = hasCandidates()
+        // ▾ / ▴ は文字だと下に寄るので、三角を描いてボタンの真ん中 (隣の候補の文字と同じ高さ) に置く
+        button.text = if (candidates) "" else "⚙"
+        button.background = if (candidates) TriangleDrawable(colors.text, up = candidatesExpanded, dp(14), dp(9)) else null
+        button.contentDescription = getString(
+            when {
+                !candidates -> R.string.key_settings
+                candidatesExpanded -> R.string.key_close_candidates
+                else -> R.string.key_open_candidates
+            },
+        )
         applyBarPadding()
+    }
+
+    /** 真ん中に塗りつぶしの三角 (幅 [w]、高さ [h]) を描く。[up] なら上向き (▴)、でなければ下向き (▾) */
+    private class TriangleDrawable(color: Int, private val up: Boolean, private val w: Int, private val h: Int) : Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+        private val path = Path()
+
+        override fun draw(canvas: Canvas) {
+            val cx = bounds.exactCenterX()
+            val cy = bounds.exactCenterY()
+            val top = cy - h / 2f
+            val bottom = cy + h / 2f
+            path.reset()
+            if (up) {
+                path.moveTo(cx, top)
+                path.lineTo(cx + w / 2f, bottom)
+                path.lineTo(cx - w / 2f, bottom)
+            } else {
+                path.moveTo(cx - w / 2f, top)
+                path.lineTo(cx + w / 2f, top)
+                path.lineTo(cx, bottom)
+            }
+            path.close()
+            canvas.drawPath(path, paint)
+        }
+
+        override fun setAlpha(alpha: Int) {
+            paint.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            paint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
+    /** 帯に候補が並んでいるか (変換中か、入力中で予測があるとき) */
+    private fun hasCandidates(): Boolean = conversion != null || (!composer.isEmpty && !predictions.isEmpty)
+
+    private fun toggleCandidateList() {
+        candidatesExpanded = !candidatesExpanded
+        updateViews()
+    }
+
+    /**
+     * 候補の一覧を、いまの候補で作り直す (開いているとき)。候補が無くなったら閉じる。
+     * 一覧の候補を押したら、帯の候補を押したときと同じに確定して一覧を閉じる
+     */
+    private fun updateCandidateList() {
+        val list = candidateList ?: return
+        val flow = candidateFlow ?: return
+        if (!hasCandidates() || !onEvaluateInputViewShown()) candidatesExpanded = false
+        if (!candidatesExpanded) {
+            if (list.visibility != View.GONE) {
+                list.visibility = View.GONE
+                flow.removeAllViews()
+                if (paletteView?.visibility != View.VISIBLE) flickView?.visibility = View.VISIBLE
+            }
+            return
+        }
+        flow.removeAllViews()
+        val c = conversion
+        var selectedView: View? = null
+        if (c != null) {
+            val seg = c.focused
+            seg.candidates.forEachIndexed { i, text ->
+                val chip = candidateChip(i, text, i == seg.index) {
+                    candidatesExpanded = false
+                    conversion?.select(i)
+                    commitSegment()
+                }
+                flow.addView(chip)
+                if (i == seg.index) selectedView = chip
+            }
+        } else {
+            predictions.items.forEachIndexed { i, text ->
+                val chip = candidateChip(i, text, i == predictions.index) {
+                    candidatesExpanded = false
+                    predictions.select(i)
+                    commitComposing()
+                }
+                flow.addView(chip)
+                if (i == predictions.index) selectedView = chip
+            }
+        }
+        // 一覧の候補は指で押しやすい大きさにする
+        for (i in 0 until flow.childCount) {
+            (flow.getChildAt(i) as TextView).apply {
+                minHeight = dp(52)
+                minWidth = dp(56)
+                gravity = Gravity.CENTER
+            }
+        }
+        paletteView?.visibility = View.GONE
+        // 一覧の高さはキーボードと同じにする (キーボードは見えないだけで場所を取ったまま)
+        val h = flickView?.height?.takeIf { it > 0 } ?: dp(KEYBOARD_FALLBACK_HEIGHT)
+        if (list.layoutParams.height != h) list.layoutParams = list.layoutParams.apply { height = h }
+        flickView?.visibility = View.INVISIBLE
+        list.visibility = View.VISIBLE
+        // 選んでいる候補が見えるように送る (はじめは先頭)
+        val sel = selectedView
+        list.post { list.scrollTo(0, if (sel == null) 0 else maxOf(0, sel.top - dp(52))) }
     }
 
     /** 候補の帯の余白。設定のボタンを出しているときは右端を空けない (ボタンを ⌫ の列にそろえる) */
@@ -881,6 +1014,16 @@ class ShitateInputMethodService : InputMethodService() {
         val root = FrameLayout(this).apply { setBackgroundColor(c.background) }
         root.addView(flick, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(palette, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        // 候補の一覧: キーボードの場所に重ねる。高さは開くときにキーボードの高さに決める
+        // (MATCH_PARENT や WRAP_CONTENT だと、候補が多いときに一覧が伸びて画面全体を覆ってしまう)
+        val flow = FlowLayout(this)
+        val list = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            setBackgroundColor(c.background)
+            visibility = View.GONE
+            addView(flow, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+        root.addView(list, FrameLayout.LayoutParams(MATCH_PARENT, 0))
         // IME の窓の下端に重なるナビゲーションバーの分だけ、キーボードの下を空ける (候補の帯と同じ理由)。
         // さらに余白を足し、一番下の段のキー (↵ など) とナビゲーションバーの入力方法の切り替えボタンを離す
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -888,11 +1031,15 @@ class ShitateInputMethodService : InputMethodService() {
                 val bottom = navigationBottom(insets) + dp(KEYBOARD_BOTTOM_GAP)
                 flick.bottomInset = bottom
                 palette.bottomInset = bottom
+                flow.setPadding(0, 0, 0, bottom)
                 insets
             }
         }
         flickView = flick
         paletteView = palette
+        candidateList = list
+        candidateFlow = flow
+        flow.setPadding(0, 0, 0, dp(KEYBOARD_BOTTOM_GAP))
         inputView = root
         refreshKeyboard()
         return root
@@ -1126,6 +1273,8 @@ class ShitateInputMethodService : InputMethodService() {
 
     private fun showPalette() {
         val p = paletteView ?: return
+        candidatesExpanded = false
+        updateCandidateList()
         p.vibrate = KeyboardPrefs.vibrate(this)
         p.recent = KeyboardPrefs.recent(this, keyboardLayout.recentSymbols)
         p.gridHeight = flickView?.let { it.height - it.bottomInset - dp(PALETTE_BOTTOM_ROW) } ?: dp(162)
@@ -1163,6 +1312,8 @@ class ShitateInputMethodService : InputMethodService() {
         modeLabel?.text = label
         updateModifierLabel()
         refreshKeyboard()
+        updateSettingsButton()
+        updateCandidateList()
         val row = candidateRow ?: return
         row.removeAllViews()
         val c = conversion
@@ -1256,6 +1407,9 @@ class ShitateInputMethodService : InputMethodService() {
 
         /** 選ばずに再変換するときに見る、カーソルの前の字数 (直前に確定した文字列が入る長さ) */
         const val RECONVERT_LOOKBACK = 200
+
+        /** 画面のキーボードの高さが分からないときの、候補の一覧の高さ (dp) */
+        const val KEYBOARD_FALLBACK_HEIGHT = 280
 
         /** 画面のキーボードの一番下の段とナビゲーションバーの間に空ける余白 (dp) */
         const val KEYBOARD_BOTTOM_GAP = 12

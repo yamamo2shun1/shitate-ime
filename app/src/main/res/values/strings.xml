@@ -6,6 +6,8 @@
     <string name="ime_hint_direct">直接入力 (Ctrl+Space / 半角全角で切り替え)</string>
     <!-- 画面のキーボードの動作のキー -->
     <string name="key_settings">Shitate IME の設定を開く</string>
+    <string name="key_open_candidates">候補の一覧を開く</string>
+    <string name="key_close_candidates">候補の一覧を閉じる</string>
     <string name="key_space">空白</string>
     <string name="key_convert">変換</string>
     <string name="key_next_candidate">次候補</string>
