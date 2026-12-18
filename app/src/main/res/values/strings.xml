@@ -14,6 +14,7 @@
     <string name="key_commit">確定</string>
     <string name="key_shrink">縮</string>
     <string name="key_extend">伸</string>
+    <string name="key_number_page">1</string>
     <string name="key_search">検索</string>
     <string name="key_send">送信</string>
     <string name="key_go">移動</string>

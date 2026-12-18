@@ -39,6 +39,7 @@ import app.shitate.ime.config.UserConfig
 import app.shitate.ime.conversion.CharForm
 import app.shitate.ime.conversion.CharForms
 import app.shitate.ime.conversion.Conversion
+import app.shitate.ime.conversion.FullWidthNumberConverter
 import app.shitate.ime.conversion.EmojiTable
 import app.shitate.ime.conversion.EnglishWords
 import app.shitate.ime.conversion.Learning
@@ -92,6 +93,9 @@ class ShitateInputMethodService : InputMethodService() {
     private lateinit var keyMap: KeyMap
     private lateinit var composer: RomajiComposer
     private lateinit var engine: EngineWorker
+
+    /** 変換に使う窓口: 全角の数字の読みは半角にしてエンジンに渡し、候補の数字を全角に戻す */
+    private val numberConverter: Conversion.Converter by lazy { FullWidthNumberConverter(engine) }
     private var mode = Mode.KANA
 
     /** 変換中の状態 (変換していなければ null) */
@@ -552,11 +556,11 @@ class ShitateInputMethodService : InputMethodService() {
         val left = before.dropLast(shownLength).takeLast(LEFT_CONTEXT)
         val right = ic.getTextAfterCursor(RIGHT_CONTEXT, 0)?.toString().orEmpty()
         conversion = if (form == null) {
-            Conversion.start(engine, left, reading, right, composer.keys, composer.spanEnd, learningOrNull(),
+            Conversion.start(numberConverter, left, reading, right, composer.keys, composer.spanEnd, learningOrNull(),
                 UserDictionaryStore.get(this), emojiTable)
         } else {
             // F6〜F10: 読み全体を 1 つの文節にして、その字の種類で出す (Space で漢字の候補も選べる)
-            Conversion.single(engine, left, reading, right, CharForms.apply(form, reading, composer.keys, reading),
+            Conversion.single(numberConverter, left, reading, right, CharForms.apply(form, reading, composer.keys, reading),
                 composer.keys, composer.spanEnd, learningOrNull(), UserDictionaryStore.get(this), emojiTable)
         }
         showConversion()
@@ -1137,9 +1141,10 @@ class ShitateInputMethodService : InputMethodService() {
     private fun refreshKeyboard() {
         val v = flickView ?: return
         // 外付けキーボードでモードを変えた後など、モードと面が食い違っていたら合わせる
+        // (数字の面は、かな入力なら読みに入れ、直接入力ならそのまま入れるので、どちらのモードでもよい)
         if (!passthrough) {
-            if (mode == Mode.KANA) softPage = SoftPage.KANA
-            else if (softPage == SoftPage.KANA) softPage = SoftPage.ALPHA
+            if (mode == Mode.KANA && softPage == SoftPage.ALPHA) softPage = SoftPage.KANA
+            else if (mode == Mode.DIRECT && softPage == SoftPage.KANA) softPage = SoftPage.ALPHA
         }
         v.keys = keyboardLayout.flick[
             when (softPage) {
@@ -1169,13 +1174,15 @@ class ShitateInputMethodService : InputMethodService() {
                 else -> enterLabel()
             },
             undoEnabled = state == ImeState.PRECOMPOSITION && lastCommit != null,
-            hints = if (state == ImeState.CONVERSION) {
-                mapOf(
-                    FlickKeyboardView.ActionKey.LEFT to (FlickDirection.DOWN to getString(R.string.key_shrink)),
-                    FlickKeyboardView.ActionKey.RIGHT to (FlickDirection.UP to getString(R.string.key_extend)),
-                )
-            } else {
-                emptyMap()
+            hints = buildMap {
+                if (state == ImeState.CONVERSION) {
+                    put(FlickKeyboardView.ActionKey.LEFT, FlickDirection.DOWN to getString(R.string.key_shrink))
+                    put(FlickKeyboardView.ActionKey.RIGHT, FlickDirection.UP to getString(R.string.key_extend))
+                }
+                // かなの面の「あa1」の上: 入力中の読みを残したまま数字の面へ
+                if (!passthrough && softPage == SoftPage.KANA) {
+                    put(FlickKeyboardView.ActionKey.MODE, FlickDirection.UP to getString(R.string.key_number_page))
+                }
             },
         )
     }
@@ -1303,7 +1310,22 @@ class ShitateInputMethodService : InputMethodService() {
                 }
                 commitDirect(text)
             }
-            SoftPage.NUMBER -> commitDirect(key.at(dir) ?: return)
+            SoftPage.NUMBER -> {
+                val text = key.at(dir) ?: return
+                // かな入力では、数字 (と数字に続く , .) を読みに入れ、かなと一緒に変換できるようにする (2000 → えん → 2000円)
+                val c = text.singleOrNull()
+                val toReading = !passthrough && mode == Mode.KANA && c != null &&
+                    (c in '0'..'9' || (c in ",." && composer.pending.isEmpty() && composer.kana.lastOrNull()?.let { it in '0'..'9' || it in '０'..'９' } == true))
+                if (!toReading) {
+                    commitDirect(text)
+                    return
+                }
+                // 変換中・予測を選んでいるときは、選んでいる候補を確定してから次の入力を始める
+                if (conversion != null) commitConversion() else if (predictions.selected != null) commitComposing()
+                lastCommit = null
+                composer.input(c!!)
+                updateComposing()
+            }
         }
     }
 
@@ -1361,7 +1383,14 @@ class ShitateInputMethodService : InputMethodService() {
                 }
             }
             FlickKeyboardView.ActionKey.SYMBOLS -> showPalette()
-            FlickKeyboardView.ActionKey.MODE -> cyclePage()
+            FlickKeyboardView.ActionKey.MODE ->
+                // かなの面で上: 読みを残したまま数字の面へ (同じかな入力のまま)。それ以外は面を順に替える
+                if (dir == FlickDirection.UP && !passthrough && softPage == SoftPage.KANA) {
+                    softPage = SoftPage.NUMBER
+                    shift = 0
+                } else {
+                    cyclePage()
+                }
             FlickKeyboardView.ActionKey.BACKSPACE -> when (state) {
                 ImeState.COMPOSITION, ImeState.CONVERSION -> perform(state, KeyAction.BACKSPACE)
                 else -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
@@ -1388,13 +1417,16 @@ class ShitateInputMethodService : InputMethodService() {
         ic.commitText(text, 1)
     }
 
-    /** 面を かな → 英字 → 数字 の順に替える (パスワード・数字の欄は英字と数字だけ)。かなの面ならかな入力、ほかは直接入力 */
+    /**
+     * 面を かな → 英字 → 数字 の順に替える (パスワード・数字の欄は英字と数字だけ)。
+     * 英字の面は直接入力、かな・数字の面はかな入力 (数字の面で打った数字は読みに入り、かなの面に戻っても続けて打てる)
+     */
     private fun cyclePage() {
         if (alphaWord.isNotEmpty()) commitAlphaWord(null)
         val order = if (passthrough) listOf(SoftPage.ALPHA, SoftPage.NUMBER) else SoftPage.entries
         softPage = order[(order.indexOf(softPage) + 1) % order.size]
         shift = 0
-        if (!passthrough) setMode(if (softPage == SoftPage.KANA) Mode.KANA else Mode.DIRECT)
+        if (!passthrough) setMode(if (softPage == SoftPage.ALPHA) Mode.DIRECT else Mode.KANA)
     }
 
     private fun showPalette() {

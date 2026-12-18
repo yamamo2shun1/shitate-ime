@@ -11,6 +11,7 @@ package app.shitate.ime.conversion
  * - [dictionary] (ユーザー辞書) があれば、読みがちょうど一致する登録語を候補の並びの前に寄せる
  *   (読み全体が登録語の読みなら、1 つの文節にして登録語を 1 位にする)
  * - [emoji] (絵文字・顔文字の表) があれば、読みがちょうど一致する分をエンジンの候補の後ろに足す
+ * - 数字だけの文節には、エンジンに無い数字の形 (丸数字・ローマ数字・大字など、[NumberForms]) をエンジンの候補の後ろに足す
  *
  * エンジンは [Converter] を通して呼ぶ (単体テストでは偽物に差し替える)。Android に依存しない。
  */
@@ -230,9 +231,9 @@ class Conversion private constructor(
         segs.addAll(tail)
     }
 
-    /** 候補の並び: 覚えた表記、ユーザー辞書の登録語、エンジンの候補、絵文字・顔文字の表の順に寄せる */
+    /** 候補の並び: 覚えた表記、ユーザー辞書の登録語、エンジンの候補、数字の形、絵文字・顔文字の表の順に寄せる */
     private fun order(reading: String, candidates: List<String>): List<String> {
-        val extra = emoji?.lookup(reading).orEmpty()
+        val extra = NumberForms.extras(reading) + emoji?.lookup(reading).orEmpty()
         val withEmoji = if (extra.isEmpty()) candidates else candidates + extra.filter { it !in candidates }
         val user = dictionary?.lookup(reading).orEmpty()
         val withUser = if (user.isEmpty()) withEmoji else user + withEmoji.filter { it !in user }
