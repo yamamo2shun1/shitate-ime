@@ -8,17 +8,23 @@ enum class ImeState {
     PRECOMPOSITION,
     /** かな入力で、変換前の文字列がある */
     COMPOSITION,
+    /** 変換して候補を選んでいる */
+    CONVERSION,
 }
 
 /** キーに割り当てる動作 */
 enum class KeyAction {
-    /** 変換前の文字列をそのまま確定する */
+    /** 確定する (入力中なら変換前の文字列、変換中なら選んでいる候補) */
     COMMIT,
-    /** 変換する (変換エンジンをつなぐまでは、かなのまま確定する) */
+    /** 変換する */
     CONVERT,
+    /** 次の候補 */
+    NEXT_CANDIDATE,
+    /** 前の候補 */
+    PREV_CANDIDATE,
     /** 1 文字消す */
     BACKSPACE,
-    /** 変換前の文字列を消す */
+    /** 取り消す (入力中なら変換前の文字列を消す、変換中なら変換をやめて読みに戻る) */
     CANCEL,
     /** かな入力と直接入力を切り替える */
     TOGGLE_MODE,
@@ -35,7 +41,7 @@ enum class KeyAction {
  *
  *     状態 <TAB> キー <TAB> 動作
  *
- * 状態は [ImeState] の名前 (Direct / Precomposition / Composition、大文字小文字は区別しない)。
+ * 状態は [ImeState] の名前 (Direct / Precomposition / Composition / Conversion、大文字小文字は区別しない)。
  * キーは [KeyStroke.parse] の書き方 (「Ctrl+Space」)、動作は [KeyAction] の名前 (ToggleMode のような書き方も可)。
  * `#` で始まる行と空行は読み飛ばす。同じ状態・キーが複数あれば後の行が勝つ。
  */

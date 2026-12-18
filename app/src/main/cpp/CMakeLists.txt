@@ -20,4 +20,7 @@ target_include_directories(kkc PRIVATE ${KKC_DIR})
 target_compile_options(kkc PRIVATE -O3 -ffp-contract=fast -fno-math-errno -fvisibility=hidden)
 target_compile_definitions(kkc PRIVATE NDEBUG)
 target_link_options(kkc PRIVATE -Wl,--gc-sections)
+# 16 KB ページの端末でも読み込めるよう、LOAD セグメントを 16 KB 境界にそろえる
+# (NDK r27 の既定は 4 KB。r28 からは既定で 16 KB になる)
+target_link_options(kkc PRIVATE -Wl,-z,max-page-size=16384)
 target_link_libraries(kkc PRIVATE android log)

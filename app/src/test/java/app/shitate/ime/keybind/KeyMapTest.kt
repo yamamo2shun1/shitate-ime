@@ -41,6 +41,12 @@ class KeyMapTest {
         for (s in ImeState.entries) assertEquals(KeyAction.TOGGLE_MODE, keyMap.lookup(s, toggle))
         assertEquals(KeyAction.KANA_MODE, keyMap.lookup(ImeState.DIRECT, KeyStroke(KeyEvent.KEYCODE_HENKAN)))
         assertEquals(KeyAction.DIRECT_MODE, keyMap.lookup(ImeState.COMPOSITION, KeyStroke(KeyEvent.KEYCODE_MUHENKAN)))
+        // 変換中: Space で次、Shift+Space で前、Enter で確定、Esc・Backspace で読みに戻る
+        assertEquals(KeyAction.NEXT_CANDIDATE, keyMap.lookup(ImeState.CONVERSION, space))
+        assertEquals(KeyAction.PREV_CANDIDATE, keyMap.lookup(ImeState.CONVERSION, KeyStroke(KeyEvent.KEYCODE_SPACE, shift = true)))
+        assertEquals(KeyAction.COMMIT, keyMap.lookup(ImeState.CONVERSION, KeyStroke(KeyEvent.KEYCODE_ENTER)))
+        assertEquals(KeyAction.CANCEL, keyMap.lookup(ImeState.CONVERSION, KeyStroke(KeyEvent.KEYCODE_ESCAPE)))
+        assertEquals(KeyAction.CANCEL, keyMap.lookup(ImeState.CONVERSION, KeyStroke(KeyEvent.KEYCODE_DEL)))
     }
 
     @Test fun userMapOverridesAndReportsErrors() {

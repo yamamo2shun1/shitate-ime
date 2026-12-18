@@ -2,6 +2,7 @@ package app.shitate.ime
 
 import android.graphics.Typeface
 import android.inputmethodservice.InputMethodService
+import android.inputmethodservice.InputMethodService.Insets
 import android.os.Build
 import android.text.InputType
 import android.util.Log
@@ -14,8 +15,11 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import app.shitate.ime.conversion.Conversion
+import app.shitate.ime.engine.EngineWorker
 import app.shitate.ime.keybind.ImeState
 import app.shitate.ime.keybind.KeyAction
 import app.shitate.ime.keybind.KeyMap
@@ -25,11 +29,12 @@ import app.shitate.ime.romaji.RomajiTable
 import java.io.File
 
 /**
- * Shitate IME の本体 (最初の試作)。
+ * Shitate IME の本体。
  *
  * - 物理キーボードのキーを [onKeyDown] で受け、キー設定 ([KeyMap]) とローマ字表 ([RomajiTable]) で処理する
  * - 変換前の文字列は入力欄に下線つきで出し (setComposingText)、Enter などで確定する
- * - 変換エンジンはまだつないでいない (Space の「変換」は、かなのまま確定する)
+ * - Space で変換エンジン ([EngineWorker]) が文全体を変換し、候補の帯に並べる。
+ *   Space / Shift+Space で選び、Enter か候補のタップで確定する (文節の区切り直しはまだない)
  *
  * ローマ字表とキー設定は assets の既定のもの (romaji_default.tsv / keymap_default.tsv) に、
  * アプリの内部領域 (filesDir) に romaji_user.tsv / keymap_user.tsv があればその項目を上書きで足す。
@@ -40,7 +45,11 @@ class ShitateInputMethodService : InputMethodService() {
 
     private lateinit var keyMap: KeyMap
     private lateinit var composer: RomajiComposer
+    private lateinit var engine: EngineWorker
     private var mode = Mode.KANA
+
+    /** 変換中の状態 (変換していなければ null) */
+    private var conversion: Conversion? = null
 
     /** パスワード・数字の欄など、IME で手を加えずにキーをそのまま渡す欄か */
     private var passthrough = false
@@ -49,7 +58,10 @@ class ShitateInputMethodService : InputMethodService() {
     private val consumedKeys = HashSet<Int>()
 
     private var modeLabel: TextView? = null
-    private var preview: TextView? = null
+    private var candidateScroll: HorizontalScrollView? = null
+    private var candidateRow: LinearLayout? = null
+    private var candidateBar: View? = null
+    private var inputView: View? = null
     private var inputViewModeButton: Button? = null
 
     override fun onCreate() {
@@ -59,6 +71,13 @@ class ShitateInputMethodService : InputMethodService() {
         if (keyMap.errors.isNotEmpty()) Log.w(TAG, "キー設定の読めない行: ${keyMap.errors}")
         composer = RomajiComposer(table)
         Log.i(TAG, "ローマ字表 ${table.size} 項目、キー設定 ${keyMap.size} 項目")
+        // エンジンを開くのには 1 秒ほどかかるので、IME ができたときに裏で開いておく
+        engine = EngineWorker(assets).also { it.open() }
+    }
+
+    override fun onDestroy() {
+        engine.close()
+        super.onDestroy()
     }
 
     private fun <T> loadTable(asset: String, userFile: String, parse: (String) -> T, merge: (T, T) -> T): T {
@@ -72,32 +91,51 @@ class ShitateInputMethodService : InputMethodService() {
     override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
         composer.clear()
+        conversion = null
         consumedKeys.clear()
         passthrough = isPassthrough(attribute)
-        // 物理キーボードのときは入力の画面 (ソフトキーボード) が出ないので、候補の帯でモードと変換前の文字列を見せる
+        // 物理キーボードのときは入力の画面 (ソフトキーボード) が出ないので、候補の帯でモード・変換前の文字列・候補を見せる
         setCandidatesViewShown(!passthrough)
         updateViews()
     }
 
     override fun onFinishInput() {
-        // 欄を離れたら、変換前の文字列は見えているまま確定扱いにする
-        if (!composer.isEmpty) currentInputConnection?.finishComposingText()
+        // 欄を離れたら、変換前の文字列・選んでいる候補は見えているまま確定扱いにする
+        if (!composer.isEmpty || conversion != null) currentInputConnection?.finishComposingText()
         composer.clear()
+        conversion = null
         super.onFinishInput()
     }
 
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
                                    candidatesStart: Int, candidatesEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
-        // 入力中にカーソルが変換前の文字列の外へ動いた (画面をタップしたなど): 見えているまま確定扱いにする
-        if (!composer.isEmpty && (candidatesStart < 0 || newSelStart != candidatesEnd || newSelEnd != candidatesEnd)) {
+        // 入力中・変換中にカーソルが変換前の文字列の外へ動いた (画面をタップしたなど): 見えているまま確定扱いにする。
+        // 変換前の文字列が無い (candidatesStart < 0) 知らせは見ない: 確定 (commitText) の直後に次の文字を打つと、
+        // 確定のときの古い知らせが新しい入力の後に届き、打ちかけの「k」などを確定してしまうため
+        val active = !composer.isEmpty || conversion != null
+        if (active && candidatesStart >= 0 && (newSelStart != candidatesEnd || newSelEnd != candidatesEnd)) {
             composer.clear()
+            conversion = null
             currentInputConnection?.finishComposingText()
             updateViews()
         }
     }
 
     override fun onEvaluateFullscreenMode(): Boolean = false
+
+    override fun onComputeInsets(outInsets: Insets) {
+        super.onComputeInsets(outInsets)
+        // 候補の帯だけを出しているとき (物理キーボード) は、帯の全体をタッチできるようにする。
+        // 既定のままだと、IME が描くナビゲーションバーの帯しかタッチを受けず、候補をタップできない
+        // (isInputViewShown は物理キーボードで入力の画面が出ていないときも true を返すので、画面そのものを見る)
+        val bar = candidateBar ?: return
+        if (inputView?.isShown == true || !bar.isShown) return
+        val loc = IntArray(2)
+        bar.getLocationInWindow(loc)
+        outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+        outInsets.touchableRegion.set(loc[0], loc[1], loc[0] + bar.width, loc[1] + bar.height)
+    }
 
     private fun isPassthrough(info: EditorInfo): Boolean {
         val type = info.inputType
@@ -122,7 +160,7 @@ class ShitateInputMethodService : InputMethodService() {
         val state = currentState()
         val action = keyMap.lookup(state, KeyStroke.from(event))
         if (action != null) {
-            perform(action)
+            perform(state, action)
             consumedKeys.add(keyCode)
             return true
         }
@@ -130,14 +168,16 @@ class ShitateInputMethodService : InputMethodService() {
             // キーボードの配列 (US / JIS) に合わせた文字。Shift も含めて KeyCharacterMap に任せる
             val ch = event.getUnicodeChar(event.metaState)
             if (ch in 0x21..0x7e) {
+                // 変換中に文字を打ったら、選んでいる候補を確定してから次の入力を始める
+                if (conversion != null) commitConversion()
                 composer.input(ch.toChar())
                 updateComposing()
                 consumedKeys.add(keyCode)
                 return true
             }
         }
-        if (state == ImeState.COMPOSITION) {
-            // 入力中は、キー設定に無いキーもアプリに渡さない (変換前の文字列が崩れないように)
+        if (state == ImeState.COMPOSITION || state == ImeState.CONVERSION) {
+            // 入力中・変換中は、キー設定に無いキーもアプリに渡さない (変換前の文字列が崩れないように)
             consumedKeys.add(keyCode)
             return true
         }
@@ -151,19 +191,31 @@ class ShitateInputMethodService : InputMethodService() {
 
     private fun currentState(): ImeState = when {
         mode == Mode.DIRECT -> ImeState.DIRECT
+        conversion != null -> ImeState.CONVERSION
         composer.isEmpty -> ImeState.PRECOMPOSITION
         else -> ImeState.COMPOSITION
     }
 
-    private fun perform(action: KeyAction) {
+    private fun perform(state: ImeState, action: KeyAction) {
+        val converting = state == ImeState.CONVERSION
         when (action) {
-            // 変換エンジンをつなぐまでは、変換もかなのまま確定する
-            KeyAction.COMMIT, KeyAction.CONVERT -> commitComposing()
-            KeyAction.BACKSPACE -> {
+            KeyAction.COMMIT -> if (converting) commitConversion() else commitComposing()
+            KeyAction.CONVERT -> when (state) {
+                ImeState.COMPOSITION -> startConversion()
+                ImeState.CONVERSION -> moveCandidate(+1)
+                else -> Unit
+            }
+            KeyAction.NEXT_CANDIDATE -> moveCandidate(+1)
+            KeyAction.PREV_CANDIDATE -> moveCandidate(-1)
+            KeyAction.BACKSPACE -> if (converting) {
+                cancelConversion()
+            } else {
                 composer.backspace()
                 updateComposing()
             }
-            KeyAction.CANCEL -> {
+            KeyAction.CANCEL -> if (converting) {
+                cancelConversion()
+            } else {
                 composer.clear()
                 updateComposing()
             }
@@ -176,9 +228,57 @@ class ShitateInputMethodService : InputMethodService() {
 
     private fun setMode(m: Mode) {
         if (m == mode) return
-        if (!composer.isEmpty) commitComposing()
+        if (conversion != null) commitConversion() else if (!composer.isEmpty) commitComposing()
         mode = m
         updateViews()
+    }
+
+    // ---- 変換 ----
+
+    /** 変換前の文字列を変換エンジンで変換し、1 位の候補を入力欄に出す */
+    private fun startConversion() {
+        val ic = currentInputConnection ?: return
+        // 入力欄に出ている変換前の文字列の長さ (左の文脈から除くため)。pending をかなにしきる前に測る
+        val shownLength = composer.display.length
+        composer.flushPending()
+        val reading = composer.kana
+        if (reading.isEmpty()) {
+            updateComposing()
+            return
+        }
+        val before = ic.getTextBeforeCursor(LEFT_CONTEXT + shownLength, 0)?.toString().orEmpty()
+        val left = before.dropLast(shownLength).takeLast(LEFT_CONTEXT)
+        val right = ic.getTextAfterCursor(RIGHT_CONTEXT, 0)?.toString().orEmpty()
+        val candidates = engine.convert(EngineWorker.Request(left, reading, right, composer.keys, composer.spanEnd))
+        conversion = Conversion.build(reading, candidates)
+        showConversion()
+    }
+
+    private fun moveCandidate(delta: Int) {
+        val c = conversion ?: return
+        if (delta > 0) c.next() else c.prev()
+        showConversion()
+    }
+
+    private fun showConversion() {
+        val c = conversion ?: return
+        currentInputConnection?.setComposingText(c.current, 1)
+        updateViews()
+    }
+
+    /** 選んでいる候補を確定する */
+    private fun commitConversion() {
+        val c = conversion ?: return
+        currentInputConnection?.commitText(c.current, 1)
+        conversion = null
+        composer.clear()
+        updateViews()
+    }
+
+    /** 変換をやめて読み (変換前の文字列) に戻る */
+    private fun cancelConversion() {
+        conversion = null
+        updateComposing()
     }
 
     // ---- 入力欄への反映 ----
@@ -209,7 +309,7 @@ class ShitateInputMethodService : InputMethodService() {
 
     // ---- 画面 ----
 
-    /** 候補の帯 (物理キーボードのときも出る): モードと変換前の文字列 */
+    /** 候補の帯 (物理キーボードのときも出る): モードと、変換前の文字列か候補の並び */
     override fun onCreateCandidatesView(): View {
         val pad = dp(8)
         val bar = LinearLayout(this).apply {
@@ -222,20 +322,30 @@ class ShitateInputMethodService : InputMethodService() {
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, 0, pad, 0)
         }
-        preview = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            isSingleLine = true
+        candidateRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        candidateScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(candidateRow, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         }
         bar.addView(modeLabel, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-        bar.addView(preview, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        // IME の窓の下端にはシステムのナビゲーションバー (戻る・入力方法の切り替え) が重なるので、その分だけ上げる
+        bar.addView(candidateScroll, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        // IME の窓の下端にはシステムのナビゲーションバー (戻る・入力方法の切り替えのボタン) が重なるので、その分だけ上げる。
+        // ジェスチャーナビゲーションでは navigationBars がジェスチャーの帯の高さしか返さず、
+        // IME が描くボタンの帯 (候補をタップしようとして押してしまう) は tappableElement の方に入る
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             bar.setOnApplyWindowInsetsListener { v, insets ->
-                val bottom = insets.getInsets(WindowInsets.Type.navigationBars()).bottom
+                val bottom = maxOf(
+                    insets.getInsets(WindowInsets.Type.navigationBars()).bottom,
+                    insets.getInsets(WindowInsets.Type.tappableElement()).bottom,
+                )
                 v.setPadding(pad, pad / 2, pad, pad / 2 + bottom)
                 insets
             }
         }
+        candidateBar = bar
         updateViews()
         return bar
     }
@@ -256,6 +366,7 @@ class ShitateInputMethodService : InputMethodService() {
             setOnClickListener { setMode(if (mode == Mode.KANA) Mode.DIRECT else Mode.KANA) }
         }
         root.addView(inputViewModeButton, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        inputView = root
         updateViews()
         return root
     }
@@ -263,17 +374,57 @@ class ShitateInputMethodService : InputMethodService() {
     private fun updateViews() {
         val label = if (mode == Mode.KANA) "あ" else "A"
         modeLabel?.text = label
-        preview?.text = if (composer.isEmpty) {
-            getString(if (mode == Mode.KANA) R.string.ime_hint_kana else R.string.ime_hint_direct)
-        } else {
-            composer.display
-        }
         inputViewModeButton?.text = getString(R.string.ime_mode_button, label)
+        val row = candidateRow ?: return
+        row.removeAllViews()
+        val c = conversion
+        if (c == null) {
+            row.addView(TextView(this).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                isSingleLine = true
+                text = if (composer.isEmpty) {
+                    getString(if (mode == Mode.KANA) R.string.ime_hint_kana else R.string.ime_hint_direct)
+                } else {
+                    composer.display
+                }
+            })
+            candidateScroll?.scrollTo(0, 0)
+            return
+        }
+        // 候補を番号つきで並べる。選んでいる候補に色を付け、タップでその候補を確定する
+        val pad = dp(10)
+        var selectedView: View? = null
+        c.candidates.forEachIndexed { i, text ->
+            val chip = TextView(this).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                isSingleLine = true
+                this.text = getString(R.string.ime_candidate, i + 1, text)
+                setPadding(pad, pad / 2, pad, pad / 2)
+                if (i == c.index) setBackgroundColor(SELECTED_COLOR)
+                setOnClickListener {
+                    conversion?.select(i)
+                    commitConversion()
+                }
+            }
+            row.addView(chip, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            if (i == c.index) selectedView = chip
+        }
+        // 選んでいる候補が見えるように帯を送る
+        selectedView?.let { v -> candidateScroll?.post { candidateScroll?.smoothScrollTo(maxOf(0, v.left - pad * 2), 0) } }
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private companion object {
         const val TAG = "ShitateIME"
+
+        /** 変換に使う左の文脈 (カーソルの前の文) の字数 */
+        const val LEFT_CONTEXT = 40
+
+        /** 変換に使う右の文脈 (カーソルの後ろの文) の字数 */
+        const val RIGHT_CONTEXT = 80
+
+        /** 選んでいる候補の背景 (明るい画面でも暗い画面でも見えるよう半透明) */
+        const val SELECTED_COLOR = 0x553D8BFD
     }
 }

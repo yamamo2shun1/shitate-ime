@@ -1,20 +1,23 @@
 # Shitate IME の既定のキー設定。
 # 1 行 1 項目: 状態 <TAB> キー <TAB> 動作。# で始まる行と空行は読み飛ばす。
-#   状態: Direct (直接入力) / Precomposition (かな入力・入力前) / Composition (かな入力・入力中)
+#   状態: Direct (直接入力) / Precomposition (かな入力・入力前) / Composition (かな入力・入力中) / Conversion (変換中)
 #   キー: Ctrl+Space のように修飾キー (Ctrl / Alt / Shift / Meta) と + でつなぐ
-#   動作: Commit / Convert / Backspace / Cancel / ToggleMode / KanaMode / DirectMode / None
-# 表に無いキーは、かな入力中なら文字として打ち、それ以外はアプリにそのまま渡す。
+#   動作: Commit / Convert / NextCandidate / PrevCandidate / Backspace / Cancel / ToggleMode / KanaMode / DirectMode / None
+# 表に無いキーは、かな入力中・変換中なら文字として打ち (変換中は選んでいる候補を確定してから)、それ以外はアプリにそのまま渡す。
 
-# かな入力と直接入力の切り替え (どの状態でも)
+# かな入力と直接入力の切り替え (どの状態でも。入力中・変換中なら確定してから切り替える)
 Direct	Ctrl+Space	ToggleMode
 Precomposition	Ctrl+Space	ToggleMode
 Composition	Ctrl+Space	ToggleMode
+Conversion	Ctrl+Space	ToggleMode
 Direct	ZenkakuHankaku	ToggleMode
 Precomposition	ZenkakuHankaku	ToggleMode
 Composition	ZenkakuHankaku	ToggleMode
+Conversion	ZenkakuHankaku	ToggleMode
 Direct	Alt+Grave	ToggleMode
 Precomposition	Alt+Grave	ToggleMode
 Composition	Alt+Grave	ToggleMode
+Conversion	Alt+Grave	ToggleMode
 
 # 日本語キーボードの「変換」「かな」でかな入力、「無変換」「英数」で直接入力 (Mac の英数/かなと同じ考え方)
 Direct	Henkan	KanaMode
@@ -24,6 +27,8 @@ Precomposition	Muhenkan	DirectMode
 Precomposition	Eisu	DirectMode
 Composition	Muhenkan	DirectMode
 Composition	Eisu	DirectMode
+Conversion	Muhenkan	DirectMode
+Conversion	Eisu	DirectMode
 Precomposition	Henkan	None
 Precomposition	Kana	None
 Precomposition	KatakanaHiragana	None
@@ -44,3 +49,22 @@ Composition	Right	None
 Composition	Up	None
 Composition	Down	None
 Composition	Tab	None
+
+# 変換中 (文全体を 1 つの候補として選ぶ。文節の区切り直しは後で)
+Conversion	Space	NextCandidate
+Conversion	Henkan	NextCandidate
+Conversion	Down	NextCandidate
+Conversion	Tab	NextCandidate
+Conversion	Shift+Space	PrevCandidate
+Conversion	Up	PrevCandidate
+Conversion	Shift+Tab	PrevCandidate
+Conversion	Enter	Commit
+Conversion	NumpadEnter	Commit
+Conversion	Ctrl+M	Commit
+# Esc と Backspace は変換をやめて読みに戻る
+Conversion	Escape	Cancel
+Conversion	Ctrl+G	Cancel
+Conversion	Backspace	Cancel
+Conversion	Ctrl+H	Cancel
+Conversion	Left	None
+Conversion	Right	None
