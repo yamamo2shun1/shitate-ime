@@ -2,7 +2,7 @@
 
 Shitate IME のアプリに入っているものだけを載せています。
 
-- 変換エンジン shunti-kkc (lib/*/libkkc.so) — MIT License
+- 変換エンジン shunti-kkc (lib/*/libkkc.so) と、ユーザー辞書の品詞の表 — MIT License
 - AI モデル shuntelligence (assets/kkc_model.bin、assets/kkc_model_light.bin) — MIT License
 - 辞書 shuntorge (assets/kkc_lex.bin) — CC BY-SA 4.0 (内訳は 3.)
 - Kotlin 標準ライブラリ — Apache License 2.0
@@ -15,7 +15,7 @@ https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next
 
 ## 1. 変換エンジン shunti-kkc — MIT License
 
-shunti IME のかな漢字変換エンジンのソース (engine.cpp ほか) を改変せずにビルドしたものです。品詞の表の一部 (pos_voice.h、pos_classes.h) は mozc の id.def から作られています (mozc の表示は 3. の「mozc」)。
+shunti IME のかな漢字変換エンジンのソース (engine.cpp ほか) を改変せずにビルドしたものです。ユーザー辞書の品詞の代表語と活用の語尾の表 (アプリのコードの UserDictionary.kt) は、shunti IME の Android 版 (android/app/src/main/java/com/shunti/japaneseime/UserDict.kt) から取っています。品詞の表の一部 (pos_voice.h、pos_classes.h) は mozc の id.def から作られています (mozc の表示は 3. の「mozc」)。
 
 ```
 MIT License

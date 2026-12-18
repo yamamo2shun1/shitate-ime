@@ -7,6 +7,7 @@ import android.util.Log
 import app.shitate.ime.conversion.Conversion
 import app.shitate.ime.conversion.Phrase
 import app.shitate.ime.conversion.Phrases
+import app.shitate.ime.conversion.UserDictionary
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -61,6 +62,29 @@ class EngineWorker(private val assets: AssetManager) : Conversion.Converter {
         }
 
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    /** 最後にエンジンに入れたユーザー辞書の語 (同じなら入れ直さない)。専用スレッドからだけ触る */
+    private var sentForms: List<UserDictionary.Form>? = null
+
+    /** ユーザー辞書の語を変換の網に入れ直す (待たずに戻る。開く前に呼んでも、開いた後に入る) */
+    fun setUserWords(forms: List<UserDictionary.Form>) {
+        try {
+            executor.execute {
+                val e = engine ?: return@execute
+                if (forms == sentForms) return@execute
+                val n = try {
+                    e.setUserWords(forms)
+                } catch (t: Exception) {
+                    Log.w(TAG, "ユーザー辞書を入れられませんでした: $t")
+                    return@execute
+                }
+                sentForms = forms
+                Log.i(TAG, "ユーザー辞書: ${forms.size} 形のうち $n 形を入れました")
+            }
+        } catch (_: RejectedExecutionException) {
+            // 閉じた後 (IME の終わり) は何もしない
+        }
+    }
 
     /**
      * 予測: 読みが [prefix] で始まる辞書の語 (よく使う順) を引き、結果をメインスレッドで [onResult] に渡す (待たずに戻る)。

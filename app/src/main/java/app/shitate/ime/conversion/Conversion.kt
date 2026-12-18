@@ -8,6 +8,8 @@ package app.shitate.ime.conversion
  * - 選んでいる文節を 1 字縮める・伸ばす ([shrink] / [extend]) と、その文節を変換し直し、後ろは文として変換し直す
  * - 先頭から選んでいる文節までを確定し、残りを変換中のまま続ける ([splitAtFocus])
  * - [learning] があれば、覚えた表記を文節の 1 位にし、候補の並びの前に寄せる
+ * - [dictionary] (ユーザー辞書) があれば、読みがちょうど一致する登録語を候補の並びの前に寄せる
+ *   (読み全体が登録語の読みなら、1 つの文節にして登録語を 1 位にする)
  *
  * エンジンは [Converter] を通して呼ぶ (単体テストでは偽物に差し替える)。Android に依存しない。
  */
@@ -22,6 +24,8 @@ class Conversion private constructor(
     private val spanEnd: IntArray = IntArray(0),
     /** 変換の学習 (使わなければ null) */
     private val learning: Learning? = null,
+    /** ユーザー辞書 (使わなければ null) */
+    private val dictionary: UserDictionary? = null,
 ) {
     /** 変換エンジンの窓口 */
     interface Converter {
@@ -147,7 +151,7 @@ class Conversion private constructor(
                 restSpans = IntArray(total - n) { spanEnd[n + it] - cut }
             }
         }
-        return Split(committed, n, Conversion(converter, leftContext + committed, rightContext, restSegs, restKeys, restSpans, learning), head)
+        return Split(committed, n, Conversion(converter, leftContext + committed, rightContext, restSegs, restKeys, restSpans, learning, dictionary), head)
     }
 
     // ---- 文節の移動 ----
@@ -202,9 +206,12 @@ class Conversion private constructor(
         segs.addAll(tail)
     }
 
-    /** 覚えた表記を前に寄せた候補の並び (学習が無ければそのまま) */
-    private fun order(reading: String, candidates: List<String>): List<String> =
-        learning?.order(reading, candidates) ?: candidates
+    /** 候補の並び: 覚えた表記、ユーザー辞書の登録語、エンジンの候補の順に寄せる */
+    private fun order(reading: String, candidates: List<String>): List<String> {
+        val user = dictionary?.lookup(reading).orEmpty()
+        val withUser = if (user.isEmpty()) candidates else user + candidates.filter { it !in user }
+        return learning?.order(reading, withUser) ?: withUser
+    }
 
     private fun phrasesOrWhole(left: String, reading: String, right: String): List<Phrase> =
         validPhrases(reading, converter.convertPhrases(left, reading, right)) ?: listOf(Phrase(reading, reading))
@@ -221,10 +228,16 @@ class Conversion private constructor(
          * エンジンが変換できなくても、読みのまま (ひらがな) の文節 1 つになるので、文節が空になることはない。
          */
         fun start(converter: Converter, left: String, reading: String, right: String,
-                  keys: String = "", spanEnd: IntArray = IntArray(0), learning: Learning? = null): Conversion {
+                  keys: String = "", spanEnd: IntArray = IntArray(0), learning: Learning? = null,
+                  dictionary: UserDictionary? = null): Conversion {
+            // 読み全体が登録語の読み: 1 つの文節にして登録語 (覚えた表記があればそれ) を 1 位にする
+            dictionary?.lookup(reading)?.firstOrNull()?.let { word ->
+                val seg = Segment(reading, learning?.top(reading) ?: word)
+                return Conversion(converter, left, right, listOf(seg), keys, spanEnd, learning, dictionary)
+            }
             val phrases = validPhrases(reading, converter.convertPhrases(left, reading, right, keys, spanEnd))
                 ?: listOf(Phrase(reading, reading))
-            return Conversion(converter, left, right, phrases.map { segmentOf(it, learning) }, keys, spanEnd, learning)
+            return Conversion(converter, left, right, phrases.map { segmentOf(it, learning) }, keys, spanEnd, learning, dictionary)
         }
 
         /** 文節を作る。覚えた表記があればそれを 1 位にする */
@@ -236,8 +249,9 @@ class Conversion private constructor(
          * 候補は、その文節にフォーカスが来たときにエンジンで引く ([loadFocused])
          */
         fun single(converter: Converter, left: String, reading: String, right: String, text: String,
-                   keys: String = "", spanEnd: IntArray = IntArray(0), learning: Learning? = null): Conversion =
-            Conversion(converter, left, right, listOf(Segment(reading, text.ifEmpty { reading })), keys, spanEnd, learning)
+                   keys: String = "", spanEnd: IntArray = IntArray(0), learning: Learning? = null,
+                   dictionary: UserDictionary? = null): Conversion =
+            Conversion(converter, left, right, listOf(Segment(reading, text.ifEmpty { reading })), keys, spanEnd, learning, dictionary)
 
         /** 文節の読みをつなぐと [reading] になり、どの文節も空でなければそのまま。そうでなければ null */
         private fun validPhrases(reading: String, phrases: List<Phrase>): List<Phrase>? =

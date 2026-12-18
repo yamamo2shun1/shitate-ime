@@ -62,6 +62,8 @@
     <string name="menu_switch_keyboard_desc">使うキーボード (入力方法) を選びます。</string>
     <string name="menu_edit_config">ローマ字表とキー設定を編集</string>
     <string name="menu_edit_config_desc">ローマ字の割り当てと、キーに割り当てる動作を書き換えます。</string>
+    <string name="menu_user_dict">ユーザー辞書</string>
+    <string name="menu_user_dict_desc">読みと単語を登録します。変換の候補と予測に出ます。</string>
     <string name="menu_licenses">ライセンス</string>
     <string name="menu_licenses_desc">変換エンジン・辞書・モデルのライセンスと出典を表示します。</string>
     <string name="menu_learning">変換の学習を使う</string>
@@ -77,6 +79,36 @@
     <string name="theme_light">ライト</string>
     <string name="theme_dark">ダーク</string>
     <string name="menu_version">Shitate IME v%1$s</string>
+
+    <!-- ユーザー辞書 -->
+    <string name="dict_title">ユーザー辞書</string>
+    <string name="dict_help">登録した単語は変換の候補に入り、文の途中でも変換されます。読みがちょうど一致すると候補の先頭に、入力中は読みの頭が合えば予測に出ます。項目を押すと直したり削除したりできます。</string>
+    <string name="dict_add">単語を登録</string>
+    <string name="dict_edit">単語を直す</string>
+    <string name="dict_reading">読み (ひらがな)</string>
+    <string name="dict_word">単語</string>
+    <string name="dict_pos_help">動詞と形容詞は終止形で入れます (例: ぐぐる / ググる、えもい / エモい)。活用した形 (ググった・エモく) も変換できます。</string>
+    <string name="dict_register">登録</string>
+    <string name="dict_delete">削除</string>
+    <string name="dict_delete_confirm">「%1$s」(%2$s) を削除しますか？</string>
+    <string name="dict_item">%1$s
+%2$s　・　%3$s</string>
+    <string name="dict_empty">まだ単語を登録していません。</string>
+    <string name="dict_count">%1$d 語</string>
+    <string name="dict_problem_empty">読みと単語を入れてください。</string>
+    <string name="dict_problem_reading">読みはひらがなで入れてください (カタカナはひらがなに直します)。</string>
+    <string name="dict_problem_control">タブや改行は入れられません。</string>
+    <string name="dict_problem_too_long">読みは %1$d 字、単語は %2$d 字までです。</string>
+    <string name="dict_problem_godan">五段の動詞は終止形で、読みと単語の最後を同じかな (う く ぐ す つ ぬ ぶ む る) にしてください (例: ぐぐる / ググる)。</string>
+    <string name="dict_problem_ichidan">一段の動詞は「る」で終わる形で入れてください (例: たべる / 食べる)。</string>
+    <string name="dict_problem_adjective">形容詞は「い」で終わる形で入れてください (例: えもい / エモい)。</string>
+    <string name="dict_problem_duplicate">同じ読みと単語がもう登録してあります。</string>
+    <string name="dict_problem_full">登録できるのは %1$d 語までです。</string>
+    <string name="dict_import_summary">新しい単語が %1$d 語あります (登録済み・重なりで飛ばすもの %2$d 語)。</string>
+    <string name="dict_import_errors">読めない行が %1$d 行あります (その行は飛ばします):</string>
+    <string name="dict_imported">%1$d 語を登録しました。次に入力欄を選んだときから使われます。</string>
+    <string name="dict_export_empty">登録した単語が無いので、書き出すものがありません。</string>
+    <string name="dict_exported">%1$d 語を書き出しました。</string>
 
     <!-- ライセンス -->
     <string name="license_title">ライセンス</string>

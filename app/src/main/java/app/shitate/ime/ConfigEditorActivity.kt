@@ -449,7 +449,7 @@ class ConfigEditorActivity : ThemedActivity() {
 }
 
 /** 多くても [limit] バイトまで読む (大きすぎるファイルを丸ごと読まないため) */
-private fun InputStream.readBytesUpTo(limit: Int): ByteArray {
+internal fun InputStream.readBytesUpTo(limit: Int): ByteArray {
     val out = java.io.ByteArrayOutputStream()
     val buf = ByteArray(8192)
     while (out.size() < limit) {

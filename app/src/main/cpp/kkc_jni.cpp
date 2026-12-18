@@ -197,3 +197,18 @@ extern "C" JNIEXPORT jobjectArray JNICALL Java_app_shitate_ime_engine_KkcEngine_
     }
     return to_string_array(env, out, n);
 }
+
+// ユーザー辞書: 前に入れた語を消す。変換と同じスレッドで呼ぶ
+extern "C" JNIEXPORT void JNICALL Java_app_shitate_ime_engine_KkcEngine_nativeUserClear(JNIEnv*, jclass, jlong p) {
+    if (Handle* h = as_handle(p)) kkc_user_clear(h->e);
+}
+
+// ユーザー辞書: 読み r・表記 s の語を、辞書にある代表語 (読み tr・表記 ts) の品詞とコストを写して変換の網に入れる
+// (コストは代表語より bonus だけ下げる)。代表語が辞書に無ければ入れずに 0。変換と同じスレッドで呼ぶ
+extern "C" JNIEXPORT jint JNICALL Java_app_shitate_ime_engine_KkcEngine_nativeUserAddLike(JNIEnv* env, jclass, jlong p, jstring r, jstring s,
+                                                                                      jstring tr, jstring ts, jint bonus) {
+    Handle* h = as_handle(p);
+    if (!h) return 0;
+    Chars a(env, r), b(env, s), c(env, tr), d(env, ts);
+    return kkc_user_add_like(h->e, a.u16(), a.n, b.u16(), b.n, c.u16(), c.n, d.u16(), d.n, bonus);
+}

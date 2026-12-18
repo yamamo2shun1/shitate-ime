@@ -51,6 +51,29 @@ class ConversionTest {
         assertEquals("記者が", c.focused.candidates[1])
     }
 
+    @Test fun userWordForWholeReadingIsSingleSegment() {
+        val d = UserDictionary()
+        d.add("きしゃのきしゃが", "キシャノキシャガ", UserDictionary.Pos.NOUN)
+        val c = Conversion.start(kisha, "", "きしゃのきしゃが", "", dictionary = d)
+        assertEquals(1, c.segments.size)
+        assertEquals("キシャノキシャガ", c.text)
+        // 覚えた表記があれば、そちらが 1 位
+        val l = Learning()
+        l.record("きしゃのきしゃが", "貴社の記者が", 1)
+        assertEquals("貴社の記者が", Conversion.start(kisha, "", "きしゃのきしゃが", "", learning = l, dictionary = d).text)
+    }
+
+    @Test fun userWordComesBeforeEngineCandidates() {
+        val d = UserDictionary()
+        d.add("きしゃが", "騎射が", UserDictionary.Pos.NOUN)
+        val c = Conversion.start(kisha, "", "きしゃのきしゃが", "", dictionary = d)
+        // 文の中の文節は、エンジンの 1 位のまま
+        assertEquals("貴社の記者が", c.text)
+        c.focusRight()
+        c.loadFocused()
+        assertEquals(listOf("記者が", "騎射が", "汽車が"), c.focused.candidates.take(3))
+    }
+
     @Test fun learnedOrderInResegment() {
         val l = Learning()
         l.record("きしゃ", "汽車", 1)

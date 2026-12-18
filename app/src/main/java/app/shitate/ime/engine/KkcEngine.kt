@@ -1,6 +1,7 @@
 package app.shitate.ime.engine
 
 import android.content.res.AssetManager
+import app.shitate.ime.conversion.UserDictionary
 
 /**
  * かな漢字変換エンジン (third_party/shunti-kkc) の窓口。
@@ -71,6 +72,18 @@ class KkcEngine private constructor(private var handle: Long) {
     fun complete(prefix: String, max: Int = 5, maxExtra: Int = 6): List<String> =
         if (handle == 0L || prefix.isEmpty()) emptyList() else nativeComplete(handle, prefix, maxExtra, max).toList()
 
+    /**
+     * ユーザー辞書の語を変換の網に入れ直す (前に入れた分は消す)。代表語から品詞とコストを写し、
+     * そこから [bonus] だけ選ばれやすくする。入れられた数を返す (代表語が辞書に無い形は入らない)
+     */
+    fun setUserWords(forms: List<UserDictionary.Form>, bonus: Int = USER_WORD_BONUS): Int {
+        if (handle == 0L) return 0
+        nativeUserClear(handle)
+        var n = 0
+        for (f in forms) n += nativeUserAddLike(handle, f.reading, f.surface, f.tmplReading, f.tmplSurface, bonus)
+        return n
+    }
+
     fun setThreads(n: Int) {
         if (handle != 0L) nativeSetThreads(handle, n)
     }
@@ -84,6 +97,9 @@ class KkcEngine private constructor(private var handle: Long) {
         const val LEXICON = "kkc_lex.bin"
         const val MODEL_STANDARD = "kkc_model.bin"
         const val MODEL_LIGHT = "kkc_model_light.bin"
+
+        /** ユーザー辞書の語を代表語より選ばれやすくする量 (shunti IME の Android 版と同じ) */
+        const val USER_WORD_BONUS = 800
 
         init {
             System.loadLibrary("kkc")
@@ -109,5 +125,7 @@ class KkcEngine private constructor(private var handle: Long) {
         @JvmStatic private external fun nativeSetRightContext(h: Long, text: String)
         @JvmStatic private external fun nativeHasRightContext(h: Long): Boolean
         @JvmStatic private external fun nativeComplete(h: Long, prefix: String, maxExtra: Int, maxOut: Int): Array<String>
+        @JvmStatic private external fun nativeUserClear(h: Long)
+        @JvmStatic private external fun nativeUserAddLike(h: Long, r: String, s: String, tr: String, ts: String, bonus: Int): Int
     }
 }

@@ -49,6 +49,7 @@ import app.shitate.ime.romaji.RomajiTable
  * - 入力中は読みで始まる語 (予測) を候補の帯に並べ、Tab / ↓ で選んで Enter かタップで確定する
  * - F6〜F10 で読み (変換中は選んでいる文節) をひらがな・カタカナ・半角カタカナ・全角英数・半角英数にする
  * - 確定した文節の表記を覚え ([LearningStore])、次から変換の 1 位・予測の前に出す
+ * - ユーザー辞書 ([UserDictionaryStore]) の語を変換エンジンに入れ、読みが一致すれば候補・予測の前に出す
  * - 押している修飾キー (Ctrl・Shift・Alt・Meta) と、入っている Caps Lock を候補の帯のモードの横に出す
  * - Space で変換エンジン ([EngineWorker]) が文全体を変換し、文節に分ける ([Conversion])。
  *   ← → で文節を移り、Shift+← → で選んでいる文節を縮める・伸ばす。選んでいる文節の候補を候補の帯に並べ、
@@ -101,6 +102,17 @@ class ShitateInputMethodService : InputMethodService() {
         loadSettings()
         // エンジンを開くのには 1 秒ほどかかるので、IME ができたときに裏で開いておく
         engine = EngineWorker(assets).also { it.open() }
+        syncUserDictionary()
+    }
+
+    /** エンジンに入れたユーザー辞書の版 ([UserDictionaryStore.version]) */
+    private var dictionaryVersion = -1
+
+    /** ユーザー辞書が設定の画面で変わっていたら、変換エンジンに入れ直す (裏のスレッドで) */
+    private fun syncUserDictionary() {
+        if (UserDictionaryStore.version == dictionaryVersion) return
+        dictionaryVersion = UserDictionaryStore.version
+        engine.setUserWords(UserDictionaryStore.get(this).forms())
     }
 
     override fun onDestroy() {
@@ -136,6 +148,7 @@ class ShitateInputMethodService : InputMethodService() {
         super.onStartInput(attribute, restarting)
         // 設定の画面でユーザーの表が保存されていたら読み直す (入力中の文字列は下で捨てるので、ここで差し替えてよい)
         if (UserConfig.stamp(this) != settingsStamp) loadSettings()
+        syncUserDictionary()
         composer.clear()
         conversion = null
         predictions = Predictions.EMPTY
@@ -350,11 +363,12 @@ class ShitateInputMethodService : InputMethodService() {
         val left = before.dropLast(shownLength).takeLast(LEFT_CONTEXT)
         val right = ic.getTextAfterCursor(RIGHT_CONTEXT, 0)?.toString().orEmpty()
         conversion = if (form == null) {
-            Conversion.start(engine, left, reading, right, composer.keys, composer.spanEnd, learningOrNull())
+            Conversion.start(engine, left, reading, right, composer.keys, composer.spanEnd, learningOrNull(),
+                UserDictionaryStore.get(this))
         } else {
             // F6〜F10: 読み全体を 1 つの文節にして、その字の種類で出す (Space で漢字の候補も選べる)
             Conversion.single(engine, left, reading, right, CharForms.apply(form, reading, composer.keys, reading),
-                composer.keys, composer.spanEnd, learningOrNull())
+                composer.keys, composer.spanEnd, learningOrNull(), UserDictionaryStore.get(this))
         }
         showConversion()
     }
@@ -502,9 +516,10 @@ class ShitateInputMethodService : InputMethodService() {
         engine.complete(prefix, MAX_PREDICTIONS) { items ->
             // 結果が来るまでに読みが変わった・変換を始めた・確定した: 捨てる
             if (conversion != null || composer.kana != prefix) return@complete
-            // 覚えた語を前に出す (読みが打った読みで始まるもの)
+            // 覚えた語、ユーザー辞書の語の順に前に出す (読みが打った読みで始まるもの)
             val learned = learningOrNull()?.completions(prefix, MAX_LEARNED_PREDICTIONS).orEmpty()
-            predictions = Predictions.build(prefix, learned + items, MAX_PREDICTIONS)
+            val user = UserDictionaryStore.get(this).completions(prefix, MAX_USER_PREDICTIONS)
+            predictions = Predictions.build(prefix, learned + user + items, MAX_PREDICTIONS)
             updateViews()
         }
     }
@@ -706,6 +721,9 @@ class ShitateInputMethodService : InputMethodService() {
 
         /** 予測の前に出す覚えた語の数 */
         const val MAX_LEARNED_PREDICTIONS = 3
+
+        /** 予測の前に出すユーザー辞書の語の数 */
+        const val MAX_USER_PREDICTIONS = 3
 
         /** 覚えてから保存するまで待つ時間 (続けて確定したときにまとめて書く) */
         const val SAVE_DELAY_MS = 3000L
