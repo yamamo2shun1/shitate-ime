@@ -100,6 +100,31 @@
     <string name="theme_dark">ダーク</string>
     <string name="menu_version">Shitate IME v%1$s</string>
     <string name="menu_version_title">バージョン</string>
+    <string name="menu_keyboard_appearance">配色と高さ</string>
+    <string name="menu_keyboard_appearance_desc">画面のキーボードと候補の帯の色、キーボードの高さを選びます。</string>
+
+    <!-- 画面のキーボードの見た目 -->
+    <string name="kb_appearance_title">配色と高さ</string>
+    <string name="kb_theme">配色</string>
+    <string name="kb_theme_desc">画面のキーボードと候補の帯の色です。標準と壁紙の色は、端末の明るい・暗い表示に合わせます。次に入力欄を選んだときから使われます。</string>
+    <string name="kb_theme_standard">標準</string>
+    <string name="kb_theme_wallpaper">壁紙の色</string>
+    <string name="kb_theme_ink_gold">墨と黄金</string>
+    <string name="kb_theme_light">ライト</string>
+    <string name="kb_theme_dark">ダーク</string>
+    <string name="kb_theme_custom">カスタム</string>
+    <string name="kb_custom">カスタムの色</string>
+    <string name="kb_custom_background">背景</string>
+    <string name="kb_custom_key">文字のキー</string>
+    <string name="kb_custom_action_key">動作のキー (⌫・空白など)</string>
+    <string name="kb_custom_text">文字</string>
+    <string name="kb_custom_accent">差し色 (↵ など)</string>
+    <string name="kb_custom_desc">押したキーの色、薄い字の色、差し色の上の字の色は、この 5 色から決めます。</string>
+    <string name="kb_color_invalid">色は #RRGGBB の形で入れてください。</string>
+    <string name="kb_height">高さ</string>
+    <string name="kb_height_title">キーボードの高さ</string>
+    <string name="kb_height_value">%1$d%%</string>
+    <string name="kb_height_desc">標準 (100%) に対する高さです。記号・絵文字の一覧と候補の一覧も同じ高さになります。</string>
     <string name="section_input">入力</string>
     <string name="section_learning">変換の学習</string>
     <string name="section_about">このアプリについて</string>

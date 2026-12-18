@@ -1,9 +1,13 @@
 package app.shitate.ime.keyboard
 
 import android.content.Context
+import android.content.res.Configuration
+import android.content.res.Resources
+import android.os.Build
 
 /**
- * 画面のキーボードの設定 (アプリの設定 SharedPreferences に保存する): 押していないキーの字の出し方、押したキーの上下左右の字の表示、キーの振動、最近使った記号。
+ * 画面のキーボードの設定 (アプリの設定 SharedPreferences に保存する): 押していないキーの字の出し方、押したキーの上下左右の字の表示、キーの振動、最近使った記号、
+ * 配色 ([KeyboardTheme]) と高さ。
  */
 object KeyboardPrefs {
     private const val PREFS = "app_settings"
@@ -11,6 +15,15 @@ object KeyboardPrefs {
     private const val KEY_PREVIEW = "keyboard_preview"
     private const val KEY_VIBRATE = "keyboard_vibrate"
     private const val KEY_RECENT = "keyboard_recent_symbols"
+    private const val KEY_THEME = "keyboard_theme"
+    private const val KEY_CUSTOM = "keyboard_custom_colors"
+    private const val KEY_HEIGHT = "keyboard_height_percent"
+
+    /** キーボードの高さ (標準の高さに対する %) の範囲と刻み */
+    const val HEIGHT_MIN = 80
+    const val HEIGHT_MAX = 130
+    const val HEIGHT_STEP = 5
+    const val HEIGHT_DEFAULT = 100
 
     /** 最近使った記号を覚える数 */
     const val MAX_RECENT = 32
@@ -52,6 +65,78 @@ object KeyboardPrefs {
     /** [list] の先頭に [text] を移し、[MAX_RECENT] 個までにする */
     fun pushRecent(list: List<String>, text: String): List<String> =
         (listOf(text) + list.filter { it != text }).take(MAX_RECENT)
+
+    fun theme(context: Context): KeyboardTheme = KeyboardTheme.fromKey(prefs(context).getString(KEY_THEME, null))
+
+    fun setTheme(context: Context, theme: KeyboardTheme) {
+        prefs(context).edit().putString(KEY_THEME, theme.key).apply()
+    }
+
+    /** カスタムの 5 色 (まだ決めていなければ null) */
+    fun custom(context: Context): CustomColors? {
+        val f = prefs(context).getString(KEY_CUSTOM, null)?.split(',')?.mapNotNull { KeyboardPalette.parseHex(it) } ?: return null
+        return if (f.size == 5) CustomColors(f[0], f[1], f[2], f[3], f[4]) else null
+    }
+
+    fun setCustom(context: Context, c: CustomColors) {
+        val s = listOf(c.background, c.key, c.actionKey, c.text, c.accent).joinToString(",") { KeyboardPalette.toHex(it) }
+        prefs(context).edit().putString(KEY_CUSTOM, s).apply()
+    }
+
+    /** キーボードの高さ (標準の高さに対する %。[HEIGHT_MIN]〜[HEIGHT_MAX]) */
+    fun heightPercent(context: Context): Int =
+        prefs(context).getInt(KEY_HEIGHT, HEIGHT_DEFAULT).coerceIn(HEIGHT_MIN, HEIGHT_MAX)
+
+    fun setHeightPercent(context: Context, percent: Int) {
+        prefs(context).edit().putInt(KEY_HEIGHT, percent.coerceIn(HEIGHT_MIN, HEIGHT_MAX)).apply()
+    }
+
+    /** 端末がいま暗い表示か (アプリの画面のテーマではなく、端末の設定) */
+    fun systemNight(): Boolean =
+        (Resources.getSystem().configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+    /** 選んでいる配色の色の組 ([night] は端末が暗い表示か) */
+    fun colors(context: Context, night: Boolean = systemNight()): FlickKeyboardView.Colors = colorsFor(context, theme(context), night)
+
+    /** [theme] の色の組 ([night] は端末が暗い表示か) */
+    fun colorsFor(context: Context, theme: KeyboardTheme, night: Boolean): FlickKeyboardView.Colors = when (theme) {
+        KeyboardTheme.STANDARD -> if (night) KeyboardPalette.DARK else KeyboardPalette.LIGHT
+        KeyboardTheme.WALLPAPER ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) wallpaperColors(context, night)
+            else if (night) KeyboardPalette.DARK else KeyboardPalette.LIGHT
+        KeyboardTheme.INK_GOLD -> KeyboardPalette.INK_GOLD
+        KeyboardTheme.LIGHT -> KeyboardPalette.LIGHT
+        KeyboardTheme.DARK -> KeyboardPalette.DARK
+        KeyboardTheme.CUSTOM -> custom(context)?.let { KeyboardPalette.fromCustom(it) } ?: KeyboardPalette.LIGHT
+    }
+
+    /** 見た目を変える設定をまとめた文字列 (変わったら IME がキーボードと候補の帯を作り直す) */
+    fun appearanceKey(context: Context, night: Boolean = systemNight()): String {
+        val c = colors(context, night)
+        return listOf(c.background, c.key, c.actionKey, c.pressed, c.text, c.hint, c.accent, c.accentText, heightPercent(context))
+            .joinToString(",")
+    }
+
+    /** 端末の壁紙の色 (Material You) から作る色の組 */
+    @android.annotation.TargetApi(Build.VERSION_CODES.S)
+    private fun wallpaperColors(context: Context, night: Boolean): FlickKeyboardView.Colors {
+        fun c(id: Int) = context.getColor(id)
+        return if (night) {
+            FlickKeyboardView.Colors(
+                background = c(android.R.color.system_neutral1_900), key = c(android.R.color.system_neutral2_700),
+                actionKey = c(android.R.color.system_neutral2_800), pressed = c(android.R.color.system_neutral2_500),
+                text = c(android.R.color.system_neutral1_50), hint = c(android.R.color.system_neutral2_300),
+                accent = c(android.R.color.system_accent1_200), accentText = c(android.R.color.system_accent1_800),
+            )
+        } else {
+            FlickKeyboardView.Colors(
+                background = c(android.R.color.system_neutral2_100), key = c(android.R.color.system_neutral1_10),
+                actionKey = c(android.R.color.system_accent2_100), pressed = c(android.R.color.system_neutral2_300),
+                text = c(android.R.color.system_neutral1_900), hint = c(android.R.color.system_neutral2_600),
+                accent = c(android.R.color.system_accent1_600), accentText = c(android.R.color.system_accent1_0),
+            )
+        }
+    }
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 }

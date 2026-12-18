@@ -38,6 +38,12 @@
             android:exported="false"
             android:label="@string/style_title" />
 
+        <!-- 画面のキーボードの配色と高さ -->
+        <activity
+            android:name=".KeyboardAppearanceActivity"
+            android:exported="false"
+            android:label="@string/kb_appearance_title" />
+
         <!-- ユーザー辞書 -->
         <activity
             android:name=".UserDictionaryActivity"

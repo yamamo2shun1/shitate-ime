@@ -269,6 +269,11 @@ class ShitateInputMethodService : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        // 設定で配色・高さを変えていたら、画面のキーボードと候補の帯を作り直す
+        if (appliedAppearance != null && appliedAppearance != KeyboardPrefs.appearanceKey(this, isNight())) {
+            setInputView(onCreateInputView())
+            setCandidatesView(onCreateCandidatesView())
+        }
         // 画面のキーボードの面: パスワード・数字の欄はかなを使わない (数字の欄は数字の面)。それ以外はモードに合わせる
         val cls = info.inputType and InputType.TYPE_MASK_CLASS
         softPage = when {
@@ -801,6 +806,7 @@ class ShitateInputMethodService : InputMethodService() {
 
     /** 候補の帯 (物理キーボードのときも出る): モードと、変換前の文字列か候補の並び。画面のキーボードのときは右端に設定のボタン */
     override fun onCreateCandidatesView(): View {
+        appliedAppearance = KeyboardPrefs.appearanceKey(this, isNight())
         val pad = dp(8)
         // 候補の帯の窓は既定で透明なので、背景を塗る (塗らないと後ろのアプリの画面に文字が重なって読みにくい)
         val bar = LinearLayout(this).apply {
@@ -1068,8 +1074,10 @@ class ShitateInputMethodService : InputMethodService() {
     /** 画面のキーボード (外付けキーボードが無いとき): 12 キーのフリックの画面と、記号・絵文字の一覧を重ねて、片方を出す */
     override fun onCreateInputView(): View {
         val c = keyboardColors
+        appliedAppearance = KeyboardPrefs.appearanceKey(this, isNight())
         val flick = FlickKeyboardView(this, flickListener).apply {
             colors = c
+            heightScale = KeyboardPrefs.heightPercent(this@ShitateInputMethodService) / 100f
             showAllLabels = KeyboardPrefs.allLabels(this@ShitateInputMethodService)
             showPreview = KeyboardPrefs.preview(this@ShitateInputMethodService)
             vibrate = KeyboardPrefs.vibrate(this@ShitateInputMethodService)
@@ -1406,24 +1414,16 @@ class ShitateInputMethodService : InputMethodService() {
         flickView?.visibility = View.VISIBLE
     }
 
-    /** 画面のキーボードの色 (端末の明るい・暗い表示に合わせる) */
+    /** 端末がいま暗い表示か */
+    private fun isNight(): Boolean =
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+    /** 画面のキーボードの色 (設定の配色。標準・壁紙の色は端末の明るい・暗い表示に合わせる) */
     private val keyboardColors: FlickKeyboardView.Colors
-        get() {
-            val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-            return if (night) {
-                FlickKeyboardView.Colors(
-                    background = 0xFF202124.toInt(), key = 0xFF3C4043.toInt(), actionKey = 0xFF2D2F31.toInt(),
-                    pressed = 0xFF5F6368.toInt(), text = 0xFFE8EAED.toInt(), hint = 0xFF9AA0A6.toInt(),
-                    accent = 0xFF8AB4F8.toInt(), accentText = 0xFF202124.toInt(),
-                )
-            } else {
-                FlickKeyboardView.Colors(
-                    background = 0xFFE8EAED.toInt(), key = 0xFFFFFFFF.toInt(), actionKey = 0xFFD3D6DB.toInt(),
-                    pressed = 0xFFBDC1C6.toInt(), text = 0xFF202124.toInt(), hint = 0xFF5F6368.toInt(),
-                    accent = 0xFF1A73E8.toInt(), accentText = 0xFFFFFFFF.toInt(),
-                )
-            }
-        }
+        get() = KeyboardPrefs.colors(this, isNight())
+
+    /** キーボードと候補の帯を作ったときの見た目 ([KeyboardPrefs.appearanceKey])。設定で変わっていたら作り直す */
+    private var appliedAppearance: String? = null
 
     private fun updateViews() {
         val label = if (mode == Mode.KANA) "あ" else "A"
@@ -1495,15 +1495,11 @@ class ShitateInputMethodService : InputMethodService() {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    /** 候補の帯と入力の画面の色 (端末の明るい・暗い表示に合わせる) */
+    /** 候補の帯の色 (画面のキーボードの配色に合わせる) */
     private class BarColors(val background: Int, val text: Int, val hint: Int)
 
     private val colors: BarColors
-        get() {
-            val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-            return if (night) BarColors(0xFF202124.toInt(), 0xFFE8EAED.toInt(), 0xFF9AA0A6.toInt())
-            else BarColors(0xFFF1F3F4.toInt(), 0xFF202124.toInt(), 0xFF5F6368.toInt())
-        }
+        get() = keyboardColors.let { BarColors(it.background, it.text, it.hint) }
 
     private companion object {
         const val TAG = "ShitateIME"
@@ -1515,7 +1511,7 @@ class ShitateInputMethodService : InputMethodService() {
         const val ENGLISH_WORDS = "english_words.tsv"
 
         /** 画面のキーボードの配置と、記号・絵文字の一覧 (assets の中のファイル名) */
-        const val KEYBOARD_LAYOUT = "keyboard_layout.tsv"
+        const val KEYBOARD_LAYOUT = KeyboardLayout.ASSET
 
         /** 変換に使う左の文脈 (カーソルの前の文) の字数 */
         const val LEFT_CONTEXT = 40

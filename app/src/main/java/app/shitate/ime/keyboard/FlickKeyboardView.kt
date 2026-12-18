@@ -94,8 +94,19 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
         set(value) { if (field != value) { field = value; requestLayout() } }
 
     private val density = resources.displayMetrics.density
-    /** 1 段の高さ (Gboard のキーと同じくらい。低いと上下のキーを押し間違えやすい) */
-    private val rowHeight = (66 * density).toInt()
+    /** 1 段の標準の高さ (Gboard のキーと同じくらい。低いと上下のキーを押し間違えやすい) */
+    private val baseRowHeight = 66 * density
+    private var rowHeight = baseRowHeight.toInt()
+
+    /** キーボードの高さの倍率 (設定の「キーボードの高さ」。1 が標準) */
+    var heightScale: Float = 1f
+        set(value) {
+            if (field == value) return
+            field = value
+            rowHeight = (baseRowHeight * value).toInt()
+            requestLayout()
+            invalidate()
+        }
     private val gap = 3 * density
     private val radius = 6 * density
     private val flickThreshold = 22 * density

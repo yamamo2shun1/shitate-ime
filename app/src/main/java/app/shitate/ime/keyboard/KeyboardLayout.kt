@@ -33,6 +33,9 @@ class KeyboardLayout private constructor(
     }
 
     companion object {
+        /** assets の中の配置のファイル */
+        const val ASSET = "keyboard_layout.tsv"
+
         const val KANA = "kana"
         const val ALPHA = "alpha"
         const val NUMBER = "number"
