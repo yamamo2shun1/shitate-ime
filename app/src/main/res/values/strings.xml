@@ -7,4 +7,32 @@
     <string name="ime_no_soft_keyboard">画面のキーボードはまだありません。外付けキーボードで入力してください。</string>
     <string name="ime_mode_button">モード: %1$s (タップで切り替え)</string>
     <string name="ime_candidate">%1$d %2$s</string>
+
+    <!-- 設定の編集画面 -->
+    <string name="settings_title">Shitate IME の設定</string>
+    <string name="settings_open">ローマ字表とキー設定を編集</string>
+    <string name="settings_romaji">ローマ字表</string>
+    <string name="settings_keymap">キー設定</string>
+    <string name="settings_help_romaji">1 行に 1 つ: 入力 [Tab] 出力 [Tab] 次の入力に残す文字 (省略可)\n既定の表に上書きで足します (同じ入力はここが勝ちます)。# で始まる行はコメントです。タブは → で表示します。\n例: ci[Tab]き　/　kk[Tab]っ[Tab]k</string>
+    <string name="settings_help_keymap">1 行に 1 つ: 状態 [Tab] キー [Tab] 動作\n状態: Direct / Precomposition / Composition / Conversion\n動作: Commit / Convert / NextCandidate / PrevCandidate / Backspace / Cancel / ToggleMode / KanaMode / DirectMode / None\nキーは Ctrl+Space のように修飾キーと + でつなぎます。既定の設定に上書きで足します。タブは → で表示します。\n例: Composition[Tab]Ctrl+Backspace[Tab]ToggleMode</string>
+    <string name="settings_editor_hint">(空のときは既定の表だけを使います)</string>
+    <string name="settings_insert_tab">Tab</string>
+    <string name="settings_show_default">既定の表</string>
+    <string name="settings_revert">取り消し</string>
+    <string name="settings_save">保存</string>
+    <string name="settings_status_empty">ユーザーの表は空です (既定の表だけを使います)</string>
+    <string name="settings_status_entries">%1$d 項目</string>
+    <string name="settings_status_unsaved">　・　保存していない変更があります</string>
+    <string name="settings_status_errors">読めない行が %1$d 行あります (その行は使われません):</string>
+    <string name="settings_default_title">既定の表 (長押しで選んでコピーできます)</string>
+    <string name="settings_close">閉じる</string>
+    <string name="settings_revert_confirm">保存していない変更を取り消して、保存してある中身に戻しますか？</string>
+    <string name="settings_keep_editing">編集を続ける</string>
+    <string name="settings_save_with_errors">読めない行が %1$d 行あります。その行は使われません。このまま保存しますか？</string>
+    <string name="settings_save_anyway">このまま保存</string>
+    <string name="settings_save_failed">保存できませんでした: %1$s</string>
+    <string name="settings_saved">保存しました。次に入力欄を選んだときから使われます。</string>
+    <string name="settings_saved_default">ユーザーの表を消しました。次に入力欄を選んだときから既定の表だけを使います。</string>
+    <string name="settings_leave_confirm">保存していない変更があります。保存しないで戻りますか？</string>
+    <string name="settings_leave">保存しないで戻る</string>
 </resources>

@@ -48,9 +48,14 @@ class EngineTestActivity : Activity() {
             text = "入力方法を選ぶ"
             setOnClickListener { getSystemService(InputMethodManager::class.java).showInputMethodPicker() }
         }
+        val userSettings = Button(this).apply {
+            text = getString(R.string.settings_open)
+            setOnClickListener { startActivity(Intent(this@EngineTestActivity, SettingsActivity::class.java)) }
+        }
         val typing = EditText(this).apply { hint = "ここで外付けキーボードで打って試す"; inputType = InputType.TYPE_CLASS_TEXT }
         root.addView(imeSettings, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(imePicker, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(userSettings, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(typing, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         status = TextView(this).apply { text = "エンジンを開いています…" }

@@ -18,6 +18,13 @@
             </intent-filter>
         </activity>
 
+        <!-- ローマ字表とキー設定の編集 (システムの「画面キーボード」の設定からも開くので exported) -->
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="true"
+            android:label="@string/settings_title"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- IME 本体 -->
         <service
             android:name=".ShitateInputMethodService"

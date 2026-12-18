@@ -21,6 +21,10 @@ class RomajiTable private constructor(private val entries: Map<String, Entry>) {
 
     val size: Int get() = entries.size
 
+    /** 読めなかった行 (「3 行目: 理由: 行の中身」)。読めなかった行は表に入れない */
+    var errors: List<String> = emptyList()
+        private set
+
     /** input にぴったり合う項目 */
     fun exact(input: String): Entry? = entries[input]
 
@@ -28,23 +32,34 @@ class RomajiTable private constructor(private val entries: Map<String, Entry>) {
     fun isPrefix(input: String): Boolean = input in prefixes
 
     /** この表の後ろに other の項目を足した表 (同じ入力は other が勝つ) */
-    fun overriddenBy(other: RomajiTable): RomajiTable = RomajiTable(entries + other.entries)
+    fun overriddenBy(other: RomajiTable): RomajiTable =
+        RomajiTable(entries + other.entries).also { it.errors = errors + other.errors }
 
     companion object {
         fun parse(tsv: String): RomajiTable {
             val map = LinkedHashMap<String, Entry>()
-            for (raw in tsv.lineSequence()) {
+            val errors = ArrayList<String>()
+            tsv.lineSequence().forEachIndexed { index, raw ->
                 val line = raw.trimEnd('\r')
-                if (line.isEmpty() || line.startsWith("#")) continue
+                if (line.isEmpty() || line.startsWith("#")) return@forEachIndexed
                 val cols = line.split('\t')
-                if (cols.size < 2 || cols[0].isEmpty()) continue
                 val pending = cols.getOrElse(2) { "" }
-                // 出力も残す文字もない項目、残す文字が入力と同じ項目は、入力が進まず止まらなくなるので入れない
-                if (cols[1].isEmpty() && pending.isEmpty()) continue
-                if (pending == cols[0]) continue
-                map[cols[0]] = Entry(cols[0], cols[1], pending)
+                val problem = when {
+                    cols.size < 2 -> "タブ (TAB) で区切った「入力」と「出力」がありません"
+                    cols.size > 3 -> "列が多すぎます (入力・出力・次の入力に残す文字の 3 つまで)"
+                    cols[0].isEmpty() -> "入力が空です"
+                    // 出力も残す文字もない項目、残す文字が入力と同じ項目は、入力が進まず止まらなくなるので入れない
+                    cols[1].isEmpty() && pending.isEmpty() -> "出力も次の入力に残す文字も空です"
+                    pending == cols[0] -> "次の入力に残す文字が入力と同じです (入力が進みません)"
+                    else -> null
+                }
+                if (problem != null) {
+                    errors.add("${index + 1} 行目: $problem: $line")
+                } else {
+                    map[cols[0]] = Entry(cols[0], cols[1], pending)
+                }
             }
-            return RomajiTable(map)
+            return RomajiTable(map).also { it.errors = errors }
         }
     }
 }

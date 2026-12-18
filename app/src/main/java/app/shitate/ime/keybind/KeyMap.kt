@@ -68,8 +68,16 @@ class KeyMap private constructor(private val bindings: Map<Pair<ImeState, KeyStr
                 val state = cols.getOrNull(0)?.let { parseEnum<ImeState>(it) }
                 val stroke = cols.getOrNull(1)?.let { KeyStroke.parse(it) }
                 val action = cols.getOrNull(2)?.let { parseEnum<KeyAction>(it) }
-                if (state == null || stroke == null || action == null) {
-                    errors.add("${index + 1}: $line")
+                val problem = when {
+                    cols.size < 3 -> "タブ (TAB) で区切った「状態」「キー」「動作」の 3 つがありません"
+                    cols.size > 3 -> "列が多すぎます (状態・キー・動作の 3 つ)"
+                    state == null -> "状態「${cols[0]}」が分かりません"
+                    stroke == null -> "キー「${cols[1]}」が分かりません"
+                    action == null -> "動作「${cols[2]}」が分かりません"
+                    else -> null
+                }
+                if (problem != null || state == null || stroke == null || action == null) {
+                    errors.add("${index + 1} 行目: $problem: $line")
                 } else {
                     map[state to stroke] = action
                 }

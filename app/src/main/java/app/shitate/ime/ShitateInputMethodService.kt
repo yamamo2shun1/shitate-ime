@@ -18,6 +18,8 @@ import android.widget.Button
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import app.shitate.ime.config.ConfigKind
+import app.shitate.ime.config.UserConfig
 import app.shitate.ime.conversion.Conversion
 import app.shitate.ime.engine.EngineWorker
 import app.shitate.ime.keybind.ImeState
@@ -26,7 +28,6 @@ import app.shitate.ime.keybind.KeyMap
 import app.shitate.ime.keybind.KeyStroke
 import app.shitate.ime.romaji.RomajiComposer
 import app.shitate.ime.romaji.RomajiTable
-import java.io.File
 
 /**
  * Shitate IME の本体。
@@ -38,6 +39,7 @@ import java.io.File
  *
  * ローマ字表とキー設定は assets の既定のもの (romaji_default.tsv / keymap_default.tsv) に、
  * アプリの内部領域 (filesDir) に romaji_user.tsv / keymap_user.tsv があればその項目を上書きで足す。
+ * ユーザーの表は設定の画面 ([SettingsActivity]) で編集でき、保存されると次の入力欄から読み直す。
  */
 class ShitateInputMethodService : InputMethodService() {
 
@@ -66,11 +68,7 @@ class ShitateInputMethodService : InputMethodService() {
 
     override fun onCreate() {
         super.onCreate()
-        val table = loadTable("romaji_default.tsv", "romaji_user.tsv", RomajiTable::parse) { a, b -> a.overriddenBy(b) }
-        keyMap = loadTable("keymap_default.tsv", "keymap_user.tsv", KeyMap::parse) { a, b -> a.overriddenBy(b) }
-        if (keyMap.errors.isNotEmpty()) Log.w(TAG, "キー設定の読めない行: ${keyMap.errors}")
-        composer = RomajiComposer(table)
-        Log.i(TAG, "ローマ字表 ${table.size} 項目、キー設定 ${keyMap.size} 項目")
+        loadSettings()
         // エンジンを開くのには 1 秒ほどかかるので、IME ができたときに裏で開いておく
         engine = EngineWorker(assets).also { it.open() }
     }
@@ -80,16 +78,32 @@ class ShitateInputMethodService : InputMethodService() {
         super.onDestroy()
     }
 
-    private fun <T> loadTable(asset: String, userFile: String, parse: (String) -> T, merge: (T, T) -> T): T {
-        val base = parse(assets.open(asset).bufferedReader().use { it.readText() })
-        val user = File(filesDir, userFile)
-        return if (user.exists()) merge(base, parse(user.readText())) else base
+    /** 読み込んだときのユーザーの表の印 ([UserConfig.stamp])。変わっていたら読み直す */
+    private var settingsStamp = ""
+
+    /** ローマ字表とキー設定を読む (既定の表に、ユーザーの表があればその項目を上書きで足す) */
+    private fun loadSettings() {
+        settingsStamp = UserConfig.stamp(this)
+        val table = loadTable(ConfigKind.ROMAJI, RomajiTable::parse) { a, b -> a.overriddenBy(b) }
+        keyMap = loadTable(ConfigKind.KEYMAP, KeyMap::parse) { a, b -> a.overriddenBy(b) }
+        if (table.errors.isNotEmpty()) Log.w(TAG, "ローマ字表の読めない行: ${table.errors}")
+        if (keyMap.errors.isNotEmpty()) Log.w(TAG, "キー設定の読めない行: ${keyMap.errors}")
+        composer = RomajiComposer(table)
+        Log.i(TAG, "ローマ字表 ${table.size} 項目、キー設定 ${keyMap.size} 項目")
+    }
+
+    private fun <T> loadTable(kind: ConfigKind, parse: (String) -> T, merge: (T, T) -> T): T {
+        val base = parse(UserConfig.readDefault(this, kind))
+        val user = UserConfig.readUser(this, kind)
+        return if (user.isNotBlank()) merge(base, parse(user)) else base
     }
 
     // ---- 入力欄の開始と終了 ----
 
     override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
+        // 設定の画面でユーザーの表が保存されていたら読み直す (入力中の文字列は下で捨てるので、ここで差し替えてよい)
+        if (UserConfig.stamp(this) != settingsStamp) loadSettings()
         composer.clear()
         conversion = null
         consumedKeys.clear()
@@ -126,13 +140,16 @@ class ShitateInputMethodService : InputMethodService() {
 
     override fun onComputeInsets(outInsets: Insets) {
         super.onComputeInsets(outInsets)
-        // 候補の帯だけを出しているとき (物理キーボード) は、帯の全体をタッチできるようにする。
+        // 候補の帯だけを出しているとき (物理キーボード) は、帯の全体をタッチできるようにし、アプリの画面を帯の上までにする。
         // 既定のままだと、IME が描くナビゲーションバーの帯しかタッチを受けず、候補をタップできない
         // (isInputViewShown は物理キーボードで入力の画面が出ていないときも true を返すので、画面そのものを見る)
         val bar = candidateBar ?: return
         if (inputView?.isShown == true || !bar.isShown) return
         val loc = IntArray(2)
         bar.getLocationInWindow(loc)
+        // アプリの画面を帯の上端までにする (既定のままだと帯がアプリの下端のボタンなどに重なる)
+        outInsets.contentTopInsets = loc[1]
+        outInsets.visibleTopInsets = loc[1]
         outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
         outInsets.touchableRegion.set(loc[0], loc[1], loc[0] + bar.width, loc[1] + bar.height)
     }
