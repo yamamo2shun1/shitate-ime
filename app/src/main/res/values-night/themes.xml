@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 暗いときのアプリの画面のテーマ (values/themes.xml の暗い版) -->
+    <style name="Theme.Shitate" parent="android:Theme.Material">
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

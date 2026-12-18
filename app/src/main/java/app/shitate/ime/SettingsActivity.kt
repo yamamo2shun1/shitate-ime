@@ -1,6 +1,5 @@
 package app.shitate.ime
 
-import android.app.Activity
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Build
@@ -9,12 +8,15 @@ import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MenuItem
+import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
 
@@ -24,11 +26,12 @@ import android.widget.TextView
  * - Android の設定の「画面キーボード」を開く (Shitate IME を有効にする)
  * - キーボード (入力方法) を切り替える
  * - ローマ字表とキー設定の編集 ([ConfigEditorActivity]) を開く
+ * - 画面の明るさ ([AppTheme]) を選ぶ
  * - ライセンス ([LicenseActivity]) とバージョンを表示する
  *
  * システムの「画面キーボード」の設定 (method.xml の settingsActivity) からも開く。
  */
-class SettingsActivity : Activity() {
+class SettingsActivity : ThemedActivity() {
 
     private lateinit var imeStatus: TextView
 
@@ -70,6 +73,34 @@ class SettingsActivity : Activity() {
         item(R.string.menu_licenses, R.string.menu_licenses_desc) {
             startActivity(Intent(this, LicenseActivity::class.java))
         }
+
+        // 画面の明るさ。選んだらすぐ保存し、この画面を作り直して反映する
+        root.addView(TextView(this).apply {
+            text = getString(R.string.menu_theme)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setPadding(dp(4), pad / 2, dp(4), 0)
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        val current = AppTheme.load(this)
+        root.addView(RadioGroup(this).apply {
+            AppTheme.entries.forEach { theme ->
+                addView(RadioButton(this@SettingsActivity).apply {
+                    id = View.generateViewId()
+                    text = getString(theme.label)
+                    isChecked = theme == current
+                    setOnClickListener {
+                        if (AppTheme.load(this@SettingsActivity) != theme) {
+                            AppTheme.save(this@SettingsActivity, theme)
+                            recreate()
+                        }
+                    }
+                })
+            }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(TextView(this).apply {
+            text = getString(R.string.menu_theme_desc)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(dp(4), 0, dp(4), pad)
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         root.addView(TextView(this).apply {
             text = getString(R.string.menu_version, BuildConfig.VERSION_NAME)

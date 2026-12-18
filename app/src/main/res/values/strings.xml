@@ -64,6 +64,11 @@
     <string name="menu_edit_config_desc">ローマ字の割り当てと、キーに割り当てる動作を書き換えます。</string>
     <string name="menu_licenses">ライセンス</string>
     <string name="menu_licenses_desc">変換エンジン・辞書・モデルのライセンスと出典を表示します。</string>
+    <string name="menu_theme">画面のテーマ</string>
+    <string name="menu_theme_desc">設定・編集・ライセンスなど、このアプリの画面の明るさです。キーボードの候補の帯は端末の設定に従います。</string>
+    <string name="theme_system">端末の設定に合わせる</string>
+    <string name="theme_light">ライト</string>
+    <string name="theme_dark">ダーク</string>
     <string name="menu_version">Shitate IME v%1$s</string>
 
     <!-- ライセンス -->

@@ -1,6 +1,5 @@
 package app.shitate.ime
 
-import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -51,7 +50,7 @@ import java.io.InputStream
  * 読み込んだ中身は編集欄に入るだけで、「保存」を押すまで設定は変わらない。
  * 保存していない変更があるときは、どちらも始める前に確かめる。
  */
-class ConfigEditorActivity : Activity() {
+class ConfigEditorActivity : ThemedActivity() {
 
     private var kind = ConfigKind.ROMAJI
 
@@ -245,7 +244,7 @@ class ConfigEditorActivity : Activity() {
         }
         status.text = if (check.errors.isEmpty()) head else head + "\n" + getString(R.string.settings_status_errors, check.errors.size) +
             "\n" + check.errors.joinToString("\n")
-        status.setTextColor(if (check.errors.isEmpty()) Color.GRAY else ERROR_COLOR)
+        status.setTextColor(if (check.errors.isEmpty()) Color.GRAY else if (isNight) ERROR_COLOR_NIGHT else ERROR_COLOR)
         status.scrollTo(0, 0)
     }
 
@@ -444,6 +443,8 @@ class ConfigEditorActivity : Activity() {
         const val REQ_EXPORT = 2
         const val CHECK_DELAY_MS = 300L
         const val ERROR_COLOR = 0xFFC62828.toInt()
+        // 暗い背景で読めるよう、明るめの赤
+        const val ERROR_COLOR_NIGHT = 0xFFEF5350.toInt()
     }
 }
 

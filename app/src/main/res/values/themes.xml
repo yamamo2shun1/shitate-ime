@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- アプリの画面のテーマ。暗いときは values-night の同じ名前のテーマになる -->
+    <style name="Theme.Shitate" parent="android:Theme.Material.Light">
+        <!-- 明るい背景なので、ステータスバーのアイコンを暗くする -->
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

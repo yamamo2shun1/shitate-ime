@@ -1,6 +1,5 @@
 package app.shitate.ime
 
-import android.app.Activity
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -25,7 +24,7 @@ import java.util.concurrent.Executors
  * - IME を有効にする・選ぶボタンと、物理キーで打って試す欄
  * - 変換エンジン: 左の文脈と読みを入れて「変換」を押すと、候補・語の区切り・時間を表示する
  */
-class EngineTestActivity : Activity() {
+class EngineTestActivity : ThemedActivity() {
     // エンジンは 1 つのスレッドから使う
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())

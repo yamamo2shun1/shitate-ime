@@ -1,6 +1,5 @@
 package app.shitate.ime
 
-import android.app.Activity
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
@@ -24,7 +23,7 @@ import android.widget.TextView
  * markdown の記号は表示せず ([LicenseText])、URL はリンクにする。
  * 一覧の保守のルールは docs/license-notices.md。
  */
-class LicenseActivity : Activity() {
+class LicenseActivity : ThemedActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
