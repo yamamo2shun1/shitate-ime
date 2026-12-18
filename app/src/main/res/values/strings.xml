@@ -99,6 +99,10 @@
     <string name="theme_light">ライト</string>
     <string name="theme_dark">ダーク</string>
     <string name="menu_version">Shitate IME v%1$s</string>
+    <string name="menu_version_title">バージョン</string>
+    <string name="section_input">入力</string>
+    <string name="section_learning">変換の学習</string>
+    <string name="section_about">このアプリについて</string>
 
     <!-- 句読点・記号・スペース -->
     <string name="style_title">句読点・記号・スペース</string>
@@ -128,8 +132,7 @@
     <string name="dict_register">登録</string>
     <string name="dict_delete">削除</string>
     <string name="dict_delete_confirm">「%1$s」(%2$s) を削除しますか？</string>
-    <string name="dict_item">%1$s
-%2$s　・　%3$s</string>
+    <string name="dict_item_sub">%1$s　・　%2$s</string>
     <string name="dict_empty">まだ単語を登録していません。</string>
     <string name="dict_count">%1$d 語</string>
     <string name="dict_problem_empty">読みと単語を入れてください。</string>

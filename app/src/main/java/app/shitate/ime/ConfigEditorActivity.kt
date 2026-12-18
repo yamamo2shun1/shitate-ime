@@ -27,7 +27,6 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -61,7 +60,8 @@ class ConfigEditorActivity : ThemedActivity() {
     private lateinit var editor: EditText
     private lateinit var help: TextView
     private lateinit var status: TextView
-    private val tabButtons = HashMap<ConfigKind, Button>()
+    private val tabButtons = HashMap<ConfigKind, TextView>()
+    private lateinit var ui: SettingsUi
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val checkLater = Runnable { showCheck() }
@@ -74,36 +74,27 @@ class ConfigEditorActivity : ThemedActivity() {
         }
         savedInstanceState?.getString(STATE_KIND)?.let { name -> kind = ConfigKind.valueOf(name) }
 
-        val pad = dp(12)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad)
-            // 画面の上下のシステムバーに重ならないようにする (Android 15 以降は端まで描く)
-            setOnApplyWindowInsetsListener { v, insets ->
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.ime())
-                    v.setPadding(pad + bars.left, pad + bars.top, pad + bars.right, pad + bars.bottom)
-                }
-                insets
-            }
-        }
+        ui = SettingsUi(this)
+        val pad = ui.dp(12)
+        val root = ui.column()
+        // 画面の上下のシステムバーと、文字の入力の画面に重ならないようにする (Android 15 以降は端まで描く)
+        ui.applySystemBars(root, extra = pad, withIme = true)
 
-        // 種類の切り替え
+        // 種類の切り替え (開いている種類を差し色で塗る)
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for (k in ConfigKind.entries) {
-            val b = Button(this).apply {
-                text = getString(kindLabel(k))
-                isAllCaps = false
-                setOnClickListener { switchTo(k) }
-            }
+            val b = ui.button(getString(kindLabel(k)), filled = false) { switchTo(k) }
             tabButtons[k] = b
-            tabs.addView(b, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            tabs.addView(b, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
+                if (tabs.childCount > 0) marginStart = pad / 2
+            })
         }
         root.addView(tabs, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         help = TextView(this).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(0, pad / 2, 0, pad / 2)
+            setTextColor(ui.textSecondary)
+            setPadding(ui.dp(4), pad, ui.dp(4), pad)
         }
         root.addView(help, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
@@ -116,6 +107,9 @@ class ConfigEditorActivity : ThemedActivity() {
             isSingleLine = false
             setHorizontallyScrolling(false)
             hint = getString(R.string.settings_editor_hint)
+            // 角丸のまとまりの中に書く (下線は出さない)
+            background = ui.rounded(getColor(R.color.ui_card), ui.dp(16).toFloat())
+            setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
             // 物理キーボードの Tab は、次の欄へ移るのではなく区切りのタブを入れる
             setOnKeyListener { _, keyCode, event ->
                 if (keyCode == KeyEvent.KEYCODE_TAB && event.hasNoModifiers()) {
@@ -140,23 +134,28 @@ class ConfigEditorActivity : ThemedActivity() {
 
         status = TextView(this).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(0, pad / 2, 0, pad / 2)
+            setPadding(ui.dp(4), pad / 2, ui.dp(4), pad / 2)
             // 読めない行が多いときに画面を占領しないよう、6 行までにして中で送る
             maxLines = 6
             movementMethod = ScrollingMovementMethod()
         }
         root.addView(status, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
+        // 操作のボタン (保存だけ差し色で塗る)
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        fun action(label: Int, onClick: () -> Unit) = Button(this).apply {
-            text = getString(label)
-            isAllCaps = false
-            setOnClickListener { onClick() }
-        }.also { actions.addView(it, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)) }
+        fun action(label: Int, filled: Boolean = false, onClick: () -> Unit) =
+            ui.button(getString(label), filled, onClick).apply {
+                setPadding(ui.dp(6), paddingTop, ui.dp(6), paddingBottom)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            }.also {
+                actions.addView(it, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
+                    if (actions.childCount > 0) marginStart = pad / 2
+                })
+            }
         action(R.string.settings_insert_tab) { insertTab() }
         action(R.string.settings_show_default) { showDefault() }
         action(R.string.settings_revert) { revert() }
-        action(R.string.settings_save) { save() }
+        action(R.string.settings_save, filled = true) { save() }
         root.addView(actions, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         setContentView(root)
@@ -226,7 +225,8 @@ class ConfigEditorActivity : ThemedActivity() {
     private fun showKind() {
         help.text = getString(if (kind == ConfigKind.ROMAJI) R.string.settings_help_romaji else R.string.settings_help_keymap)
         for ((k, b) in tabButtons) {
-            b.isEnabled = k != kind   // 今の種類のボタンは押せない (どれを開いているかが分かる)
+            // 今の種類のボタンは差し色で塗る (どれを開いているかが分かる)
+            ui.setButtonStyle(b, filled = k == kind)
         }
         editor.setText(drafts[kind])
         editor.setSelection(editor.text.length)
@@ -244,7 +244,7 @@ class ConfigEditorActivity : ThemedActivity() {
         }
         status.text = if (check.errors.isEmpty()) head else head + "\n" + getString(R.string.settings_status_errors, check.errors.size) +
             "\n" + check.errors.joinToString("\n")
-        status.setTextColor(if (check.errors.isEmpty()) Color.GRAY else if (isNight) ERROR_COLOR_NIGHT else ERROR_COLOR)
+        if (check.errors.isEmpty()) status.setTextColor(ui.textSecondary) else status.setTextColor(if (isNight) ERROR_COLOR_NIGHT else ERROR_COLOR)
         status.scrollTo(0, 0)
     }
 

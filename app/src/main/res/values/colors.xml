@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        アプリの画面 (設定など) の色。Android 12 以降は values-v31 の端末の壁紙の色 (Material You) になり、
+        それより前はアイコンの黄金 (#F8B62D) に合わせる。暗いときは values-night / values-night-v31
+    -->
+    <color name="ui_page">#FFF3F2EF</color>
+    <color name="ui_card">#FFFFFFFF</color>
+    <color name="ui_accent">#FF8A6100</color>
+    <color name="ui_on_accent">#FFFFFFFF</color>
+    <color name="ui_accent_container">#FFFCE6B3</color>
+    <color name="ui_on_accent_container">#FF2B1E00</color>
+    <color name="ui_divider">#1F000000</color>
+    <!-- 消すなど、元に戻せない操作の字の色 (明るいとき・暗いとき) -->
+    <color name="ui_danger">#FFC62828</color>
+    <color name="ui_danger_night">#FFEF5350</color>
+</resources>

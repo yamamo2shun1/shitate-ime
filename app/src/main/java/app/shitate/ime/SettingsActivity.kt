@@ -3,29 +3,20 @@ package app.shitate.ime
 import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.util.TypedValue
-import android.view.Gravity
 import android.view.MenuItem
-import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.view.WindowInsets
 import android.view.inputmethod.InputMethodManager
-import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
-import android.widget.ScrollView
-import android.widget.Switch
 import android.widget.Toast
 import android.widget.TextView
 import app.shitate.ime.keyboard.KeyboardPrefs
 
 /**
- * Shitate IME の設定のトップ。
+ * Shitate IME の設定のトップ。部品は [SettingsUi] (Android の設定アプリ風)。
  *
  * - Android の設定の「画面キーボード」を開く (Shitate IME を有効にする)
  * - キーボード (入力方法) を切り替える
@@ -42,132 +33,69 @@ import app.shitate.ime.keyboard.KeyboardPrefs
 class SettingsActivity : ThemedActivity() {
 
     private lateinit var imeStatus: TextView
+    private lateinit var primaryAction: TextView
+    private lateinit var secondaryAction: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val pad = dp(16)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad)
-        }
+        val ui = SettingsUi(this)
+        val (scroll, root) = ui.page()
 
+        // Shitate IME が有効か・選ばれているかと、それを変えるボタン (状態に合わせて [showImeStatus] で替える)
+        val card = ui.group(root).apply { setPadding(ui.dp(SettingsUi.ROW_PAD), ui.dp(20), ui.dp(SettingsUi.ROW_PAD), ui.dp(20)) }
+        (card.layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(8)
+        card.addView(TextView(this).apply {
+            text = getString(R.string.app_name)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            typeface = SettingsUi.MEDIUM
+            setTextColor(ui.textPrimary)
+        })
         imeStatus = TextView(this).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setPadding(0, 0, 0, pad)
+            setTextColor(ui.textSecondary)
+            setPadding(0, ui.dp(6), 0, ui.dp(16))
         }
-        root.addView(imeStatus, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        card.addView(imeStatus, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        primaryAction = ui.button("") { }
+        secondaryAction = ui.button("", filled = false) { }
+        card.addView(primaryAction, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        card.addView(secondaryAction, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = ui.dp(8) })
 
-        fun item(label: Int, description: Int, onClick: () -> Unit) {
-            root.addView(Button(this).apply {
-                text = getString(label)
-                isAllCaps = false
-                setOnClickListener { onClick() }
-            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-            root.addView(TextView(this).apply {
-                text = getString(description)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                setPadding(dp(4), 0, dp(4), pad)
-            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        }
-        item(R.string.menu_keyboard_settings, R.string.menu_keyboard_settings_desc) {
-            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
-        }
-        item(R.string.menu_switch_keyboard, R.string.menu_switch_keyboard_desc) {
-            getSystemService(InputMethodManager::class.java).showInputMethodPicker()
-        }
-        item(R.string.menu_edit_config, R.string.menu_edit_config_desc) {
+        // 入力: ローマ字表とキー設定・句読点など・ユーザー辞書
+        ui.header(root, getString(R.string.section_input))
+        val input = ui.group(root)
+        ui.navRow(input, getString(R.string.menu_edit_config), getString(R.string.menu_edit_config_desc)) {
             startActivity(Intent(this, ConfigEditorActivity::class.java))
         }
-        item(R.string.menu_input_style, R.string.menu_input_style_desc) {
+        ui.navRow(input, getString(R.string.menu_input_style), getString(R.string.menu_input_style_desc)) {
             startActivity(Intent(this, InputStyleActivity::class.java))
         }
-        item(R.string.menu_user_dict, R.string.menu_user_dict_desc) {
+        ui.navRow(input, getString(R.string.menu_user_dict), getString(R.string.menu_user_dict_desc)) {
             startActivity(Intent(this, UserDictionaryActivity::class.java))
         }
-        item(R.string.menu_licenses, R.string.menu_licenses_desc) {
-            startActivity(Intent(this, LicenseActivity::class.java))
-        }
-
-        // 画面の明るさ。選んだらすぐ保存し、この画面を作り直して反映する
-        root.addView(TextView(this).apply {
-            text = getString(R.string.menu_theme)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            setPadding(dp(4), pad / 2, dp(4), 0)
-        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        val current = AppTheme.load(this)
-        root.addView(RadioGroup(this).apply {
-            AppTheme.entries.forEach { theme ->
-                addView(RadioButton(this@SettingsActivity).apply {
-                    id = View.generateViewId()
-                    text = getString(theme.label)
-                    minimumHeight = dp(TOUCH_HEIGHT)
-                    isChecked = theme == current
-                    setOnClickListener {
-                        if (AppTheme.load(this@SettingsActivity) != theme) {
-                            AppTheme.save(this@SettingsActivity, theme)
-                            recreate()
-                        }
-                    }
-                })
-            }
-        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        root.addView(TextView(this).apply {
-            text = getString(R.string.menu_theme_desc)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(dp(4), 0, dp(4), pad)
-        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         // 画面のキーボード: 押していないキーの上下左右の字、押したキーの上下左右の字の表示と、キーの振動
-        root.addView(TextView(this).apply {
-            text = getString(R.string.menu_keyboard)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            setPadding(dp(4), pad / 2, dp(4), 0)
-        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        root.addView(Switch(this).apply {
-            text = getString(R.string.menu_keyboard_all_labels)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            setPadding(dp(4), 0, dp(4), 0)
-            minimumHeight = dp(TOUCH_HEIGHT)
-            isChecked = KeyboardPrefs.allLabels(this@SettingsActivity)
-            setOnCheckedChangeListener { _, on -> KeyboardPrefs.setAllLabels(this@SettingsActivity, on) }
-        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        root.addView(Switch(this).apply {
-            text = getString(R.string.menu_keyboard_preview)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            setPadding(dp(4), 0, dp(4), 0)
-            minimumHeight = dp(TOUCH_HEIGHT)
-            isChecked = KeyboardPrefs.preview(this@SettingsActivity)
-            setOnCheckedChangeListener { _, on -> KeyboardPrefs.setPreview(this@SettingsActivity, on) }
-        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        root.addView(Switch(this).apply {
-            text = getString(R.string.menu_keyboard_vibrate)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            setPadding(dp(4), 0, dp(4), 0)
-            minimumHeight = dp(TOUCH_HEIGHT)
-            isChecked = KeyboardPrefs.vibrate(this@SettingsActivity)
-            setOnCheckedChangeListener { _, on -> KeyboardPrefs.setVibrate(this@SettingsActivity, on) }
-        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        root.addView(TextView(this).apply {
-            text = getString(R.string.menu_keyboard_desc)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(dp(4), 0, dp(4), pad / 2)
-        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        ui.header(root, getString(R.string.menu_keyboard))
+        val keyboard = ui.group(root)
+        ui.switchRow(keyboard, getString(R.string.menu_keyboard_all_labels), checked = KeyboardPrefs.allLabels(this)) {
+            KeyboardPrefs.setAllLabels(this, it)
+        }
+        ui.switchRow(keyboard, getString(R.string.menu_keyboard_preview), checked = KeyboardPrefs.preview(this)) {
+            KeyboardPrefs.setPreview(this, it)
+        }
+        ui.switchRow(keyboard, getString(R.string.menu_keyboard_vibrate), checked = KeyboardPrefs.vibrate(this)) {
+            KeyboardPrefs.setVibrate(this, it)
+        }
+        ui.note(root, getString(R.string.menu_keyboard_desc))
 
-        // 変換の学習: 使うかの切り替えと、覚えた中身を消すボタン
-        root.addView(Switch(this).apply {
-            text = getString(R.string.menu_learning)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            setPadding(dp(4), pad / 4, dp(4), 0)
-            minimumHeight = dp(TOUCH_HEIGHT)
-            isChecked = LearningStore.isEnabled(this@SettingsActivity)
-            setOnCheckedChangeListener { _, on -> LearningStore.setEnabled(this@SettingsActivity, on) }
-        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        root.addView(TextView(this).apply {
-            text = getString(R.string.menu_learning_desc)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(dp(4), 0, dp(4), pad / 2)
-        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        item(R.string.menu_learning_reset, R.string.menu_learning_reset_desc) {
+        // 変換の学習: 使うかの切り替えと、覚えた中身を消す
+        ui.header(root, getString(R.string.section_learning))
+        val learning = ui.group(root)
+        ui.switchRow(learning, getString(R.string.menu_learning), getString(R.string.menu_learning_desc), LearningStore.isEnabled(this)) {
+            LearningStore.setEnabled(this, it)
+        }
+        ui.row(learning, getString(R.string.menu_learning_reset), getString(R.string.menu_learning_reset_desc),
+            titleColor = getColor(if (isNight) R.color.ui_danger_night else R.color.ui_danger)) {
             AlertDialog.Builder(this)
                 .setMessage(R.string.menu_learning_reset_confirm)
                 .setPositiveButton(R.string.menu_learning_reset_ok) { _, _ ->
@@ -178,24 +106,24 @@ class SettingsActivity : ThemedActivity() {
                 .show()
         }
 
-        root.addView(TextView(this).apply {
-            text = getString(R.string.menu_version, BuildConfig.VERSION_NAME)
-            gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(0, pad, 0, 0)
-        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-
-        val scroll = ScrollView(this).apply {
-            addView(root)
-            // 画面の下のシステムバーに重ならないようにする (Android 15 以降は端まで描く)
-            setOnApplyWindowInsetsListener { v, insets ->
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    val bars = insets.getInsets(WindowInsets.Type.systemBars())
-                    v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-                }
-                insets
-            }
+        // 画面のテーマ。選んだらすぐ保存し、この画面を作り直して反映する
+        ui.header(root, getString(R.string.menu_theme))
+        val themes = ui.group(root)
+        val current = AppTheme.load(this)
+        ui.choiceRows(themes, AppTheme.entries.map { getString(it.label) }, AppTheme.entries.indexOf(current)) { i ->
+            AppTheme.save(this, AppTheme.entries[i])
+            recreate()
         }
+        ui.note(root, getString(R.string.menu_theme_desc))
+
+        // このアプリについて: ライセンスとバージョン
+        ui.header(root, getString(R.string.section_about))
+        val about = ui.group(root)
+        ui.navRow(about, getString(R.string.menu_licenses), getString(R.string.menu_licenses_desc)) {
+            startActivity(Intent(this, LicenseActivity::class.java))
+        }
+        ui.row(about, getString(R.string.menu_version_title), getString(R.string.menu_version, BuildConfig.VERSION_NAME))
+
         setContentView(scroll)
         actionBar?.setDisplayHomeAsUpEnabled(true)
     }
@@ -232,12 +160,22 @@ class SettingsActivity : ThemedActivity() {
                 else -> R.string.menu_status_disabled
             }
         )
+        // 有効でなければ「キーボードの設定を開く」を、有効なら「キーボードを切り替える」を先に (選ばれていれば両方とも淡く) 出す
+        val openSettings = { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
+        val pick = { getSystemService(InputMethodManager::class.java).showInputMethodPicker() }
+        val ui = SettingsUi(this)
+        if (enabled) {
+            primaryAction.text = getString(R.string.menu_switch_keyboard)
+            primaryAction.setOnClickListener { pick() }
+            secondaryAction.text = getString(R.string.menu_keyboard_settings)
+            secondaryAction.setOnClickListener { openSettings() }
+        } else {
+            primaryAction.text = getString(R.string.menu_keyboard_settings)
+            primaryAction.setOnClickListener { openSettings() }
+            secondaryAction.text = getString(R.string.menu_switch_keyboard)
+            secondaryAction.setOnClickListener { pick() }
+        }
+        ui.setButtonStyle(primaryAction, filled = !selected)
     }
 
-    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
-
-    private companion object {
-        /** スイッチとラジオボタンの 1 行の高さ (dp)。押し間違えないよう、指で押しやすい高さにする */
-        const val TOUCH_HEIGHT = 48
-    }
 }

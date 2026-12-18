@@ -3,5 +3,17 @@
     <!-- 暗いときのアプリの画面のテーマ (values/themes.xml の暗い版) -->
     <style name="Theme.Shitate" parent="android:Theme.Material">
         <item name="android:windowLightStatusBar">false</item>
+        <item name="android:colorAccent">@color/ui_accent</item>
+        <item name="android:colorPrimary">@color/ui_page</item>
+        <item name="android:colorPrimaryDark">@color/ui_page</item>
+        <item name="android:windowBackground">@color/ui_page</item>
+        <item name="android:statusBarColor">@color/ui_page</item>
+        <item name="android:navigationBarColor">@color/ui_page</item>
+        <item name="android:actionBarStyle">@style/Shitate.ActionBar</item>
+    </style>
+
+    <style name="Shitate.ActionBar" parent="android:Widget.Material.ActionBar.Solid">
+        <item name="android:background">@color/ui_page</item>
+        <item name="android:elevation">0dp</item>
     </style>
 </resources>

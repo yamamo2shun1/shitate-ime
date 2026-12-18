@@ -1,7 +1,6 @@
 package app.shitate.ime
 
 import android.graphics.Typeface
-import android.os.Build
 import android.os.Bundle
 import android.text.SpannableString
 import android.text.Spanned
@@ -11,9 +10,7 @@ import android.util.TypedValue
 import android.view.MenuItem
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.view.WindowInsets
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 
 /**
@@ -25,14 +22,20 @@ import android.widget.TextView
  */
 class LicenseActivity : ThemedActivity() {
 
+    private lateinit var ui: SettingsUi
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val pad = dp(16)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad)
+        ui = SettingsUi(this)
+        val (scroll, page) = ui.page()
+        // 冒頭の要約は角丸のまとまりに入れる
+        val intro = ui.group(page).apply {
+            setPadding(ui.dp(SettingsUi.ROW_PAD), ui.dp(16), ui.dp(SettingsUi.ROW_PAD), ui.dp(8))
         }
-        root.addView(block(LicenseText.Block(LicenseText.Style.BODY, getString(R.string.license_intro, BuildConfig.VERSION_NAME))))
+        (intro.layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(8)
+        intro.addView(block(LicenseText.Block(LicenseText.Style.BODY, getString(R.string.license_intro, BuildConfig.VERSION_NAME))))
+        val root = ui.column().apply { setPadding(ui.dp(4), 0, ui.dp(4), 0) }
+        page.addView(root, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         for ((title, file) in FILES) {
             val text = assets.open("licenses/$file").bufferedReader().use { it.readText() }
@@ -43,17 +46,7 @@ class LicenseActivity : ThemedActivity() {
             for (b in blocks) root.addView(block(b))
         }
 
-        setContentView(ScrollView(this).apply {
-            addView(root)
-            // 画面の下のシステムバーに重ならないようにする (Android 15 以降は端まで描く)
-            setOnApplyWindowInsetsListener { v, insets ->
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    val bars = insets.getInsets(WindowInsets.Type.systemBars())
-                    v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-                }
-                insets
-            }
-        })
+        setContentView(scroll)
         actionBar?.setDisplayHomeAsUpEnabled(true)
     }
 
@@ -82,6 +75,13 @@ class LicenseActivity : ThemedActivity() {
         return TextView(this).apply {
             this.text = text
             setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
+            // 見出しは差し色、コードブロック (ライセンスの文) は角丸の地に置く
+            when (b.style) {
+                LicenseText.Style.TITLE, LicenseText.Style.HEADING -> setTextColor(getColor(R.color.ui_accent))
+                LicenseText.Style.SUBHEADING -> setTextColor(ui.textPrimary)
+                else -> setTextColor(ui.textSecondary)
+            }
+            setLinkTextColor(getColor(R.color.ui_accent))
             typeface = when (b.style) {
                 LicenseText.Style.BODY -> Typeface.DEFAULT
                 LicenseText.Style.CODE -> Typeface.MONOSPACE
@@ -90,6 +90,11 @@ class LicenseActivity : ThemedActivity() {
             setPadding(0, top, 0, bottom)
             movementMethod = LinkMovementMethod.getInstance()
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+            if (b.style == LicenseText.Style.CODE) {
+                background = ui.rounded(getColor(R.color.ui_card), ui.dp(12).toFloat())
+                setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
+                layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = pad / 2 }
+            }
         }
     }
 

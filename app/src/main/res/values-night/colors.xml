@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 暗いときのアプリの画面の色 (values/colors.xml の暗い版) -->
+    <color name="ui_page">#FF141312</color>
+    <color name="ui_card">#FF242220</color>
+    <color name="ui_accent">#FFF8B62D</color>
+    <color name="ui_on_accent">#FF2B1E00</color>
+    <color name="ui_accent_container">#FF4D3A00</color>
+    <color name="ui_on_accent_container">#FFFCE6B3</color>
+    <color name="ui_divider">#24FFFFFF</color>
+</resources>

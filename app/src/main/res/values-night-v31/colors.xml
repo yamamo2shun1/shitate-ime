@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12 以降の暗いときのアプリの画面の色 (values-v31/colors.xml の暗い版) -->
+    <color name="ui_page">@android:color/system_neutral1_900</color>
+    <color name="ui_card">@android:color/system_neutral1_800</color>
+    <color name="ui_accent">@android:color/system_accent1_200</color>
+    <color name="ui_on_accent">@android:color/system_accent1_800</color>
+    <color name="ui_accent_container">@android:color/system_accent1_700</color>
+    <color name="ui_on_accent_container">@android:color/system_accent1_100</color>
+    <color name="ui_divider">#24FFFFFF</color>
+</resources>

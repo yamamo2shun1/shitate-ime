@@ -3,19 +3,18 @@ package app.shitate.ime
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.view.WindowInsets
 import android.widget.ArrayAdapter
-import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
@@ -36,7 +35,9 @@ class UserDictionaryActivity : ThemedActivity() {
 
     private lateinit var dict: UserDictionary
     private lateinit var status: TextView
-    private lateinit var adapter: ArrayAdapter<String>
+    private lateinit var adapter: ArrayAdapter<UserDictionary.Entry>
+    private lateinit var list: ListView
+    private lateinit var ui: SettingsUi
 
     /** 一覧に出している並び (読みの順) */
     private var shown: List<UserDictionary.Entry> = emptyList()
@@ -45,40 +46,34 @@ class UserDictionaryActivity : ThemedActivity() {
         super.onCreate(savedInstanceState)
         dict = UserDictionaryStore.get(this)
 
-        val pad = dp(12)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad)
-            // 画面の上下のシステムバーに重ならないようにする (Android 15 以降は端まで描く)
-            setOnApplyWindowInsetsListener { v, insets ->
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    val bars = insets.getInsets(WindowInsets.Type.systemBars())
-                    v.setPadding(pad + bars.left, pad + bars.top, pad + bars.right, pad + bars.bottom)
-                }
-                insets
+        ui = SettingsUi(this)
+        val root = ui.column()
+        ui.applySystemBars(root, extra = ui.dp(SettingsUi.PAGE_PAD))
+        ui.note(root, getString(R.string.dict_help), top = 0)
+        root.addView(ui.button(getString(R.string.dict_add)) { showEditor(null) },
+            LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = ui.dp(16) })
+        status = ui.note(root, "", top = 16)
+        (status.layoutParams as LinearLayout.LayoutParams).bottomMargin = ui.dp(8)
+
+        // 登録した語の一覧 (角丸のまとまりの中に、単語と「読み・品詞」の 2 行で並べる)
+        adapter = object : ArrayAdapter<UserDictionary.Entry>(this, 0, ArrayList()) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val e = getItem(position)!!
+                val row = (convertView as? LinearLayout) ?: entryRow()
+                (row.getChildAt(0) as TextView).text = e.word
+                (row.getChildAt(1) as TextView).text = getString(R.string.dict_item_sub, e.reading, e.pos.label)
+                return row
             }
         }
-        root.addView(TextView(this).apply {
-            text = getString(R.string.dict_help)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(dp(4), 0, dp(4), pad / 2)
-        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        root.addView(Button(this).apply {
-            text = getString(R.string.dict_add)
-            isAllCaps = false
-            setOnClickListener { showEditor(null) }
-        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        status = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(dp(4), pad / 2, dp(4), pad / 2)
-        }
-        root.addView(status, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-
-        adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, ArrayList<String>())
-        root.addView(ListView(this).apply {
+        list = ListView(this).apply {
             adapter = this@UserDictionaryActivity.adapter
+            background = ui.rounded(getColor(R.color.ui_card), ui.dp(SettingsUi.CORNER).toFloat())
+            clipToOutline = true
+            divider = ColorDrawable(getColor(R.color.ui_divider))
+            dividerHeight = maxOf(1, ui.dp(1) / 2)
             setOnItemClickListener { _, _, i, _ -> shown.getOrNull(i)?.let { showEditor(it) } }
-        }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        }
+        root.addView(list, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
 
         setContentView(root)
         actionBar?.setDisplayHomeAsUpEnabled(true)
@@ -119,7 +114,9 @@ class UserDictionaryActivity : ThemedActivity() {
     private fun refresh() {
         shown = dict.entries.sortedWith(compareBy({ it.reading }, { it.word }))
         adapter.clear()
-        adapter.addAll(shown.map { getString(R.string.dict_item, it.word, it.reading, it.pos.label) })
+        adapter.addAll(shown)
+        // 1 語も無いときは、空のまとまりを出さない
+        list.visibility = if (shown.isEmpty()) View.INVISIBLE else View.VISIBLE
         status.text = if (shown.isEmpty()) getString(R.string.dict_empty) else getString(R.string.dict_count, shown.size)
     }
 
@@ -131,6 +128,20 @@ class UserDictionaryActivity : ThemedActivity() {
             Toast.makeText(this, getString(R.string.settings_save_failed, e.message), Toast.LENGTH_LONG).show()
         }
         refresh()
+    }
+
+    /** 一覧の 1 行 (単語と、その下に読み・品詞) */
+    private fun entryRow(): LinearLayout = ui.column().apply {
+        setPadding(ui.dp(SettingsUi.ROW_PAD), ui.dp(12), ui.dp(SettingsUi.ROW_PAD), ui.dp(12))
+        addView(TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextColor(ui.textPrimary)
+        })
+        addView(TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTextColor(ui.textSecondary)
+            setPadding(0, ui.dp(2), 0, 0)
+        })
     }
 
     // ---- 登録・直し・削除 ----

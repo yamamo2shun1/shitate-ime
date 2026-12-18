@@ -1,8 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- アプリの画面のテーマ。暗いときは values-night の同じ名前のテーマになる -->
+    <!-- アプリの画面のテーマ。暗いときは values-night の同じ名前のテーマになる。色は colors.xml -->
     <style name="Theme.Shitate" parent="android:Theme.Material.Light">
         <!-- 明るい背景なので、ステータスバーのアイコンを暗くする -->
         <item name="android:windowLightStatusBar">true</item>
+        <item name="android:colorAccent">@color/ui_accent</item>
+        <item name="android:colorPrimary">@color/ui_page</item>
+        <item name="android:colorPrimaryDark">@color/ui_page</item>
+        <item name="android:windowBackground">@color/ui_page</item>
+        <item name="android:statusBarColor">@color/ui_page</item>
+        <item name="android:navigationBarColor">@color/ui_page</item>
+        <item name="android:actionBarStyle">@style/Shitate.ActionBar</item>
+    </style>
+
+    <!-- タイトルの帯: 画面と同じ色で、影を付けない -->
+    <style name="Shitate.ActionBar" parent="android:Widget.Material.Light.ActionBar.Solid">
+        <item name="android:background">@color/ui_page</item>
+        <item name="android:elevation">0dp</item>
     </style>
 </resources>

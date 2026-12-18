@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12 以降のアプリの画面の色: 端末の壁紙の色 (Material You) に合わせる -->
+    <color name="ui_page">@android:color/system_neutral1_50</color>
+    <color name="ui_card">@android:color/system_neutral1_0</color>
+    <color name="ui_accent">@android:color/system_accent1_600</color>
+    <color name="ui_on_accent">@android:color/system_accent1_0</color>
+    <color name="ui_accent_container">@android:color/system_accent1_100</color>
+    <color name="ui_on_accent_container">@android:color/system_accent1_900</color>
+    <color name="ui_divider">#1F000000</color>
+</resources>

@@ -1,7 +1,6 @@
 package app.shitate.ime
 
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -9,12 +8,9 @@ import android.provider.Settings
 import android.text.InputType
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.view.WindowInsets
 import android.view.inputmethod.InputMethodManager
-import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import app.shitate.ime.engine.KkcEngine
 import java.util.concurrent.Executors
@@ -35,51 +31,56 @@ class EngineTestActivity : ThemedActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val pad = (16 * resources.displayMetrics.density).toInt()
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad)
-        }
-        // IME を有効にする・選ぶ入口と、物理キーで打って試す欄
-        val imeSettings = Button(this).apply {
-            text = "入力方法の設定を開く (Shitate IME を有効にする)"
-            setOnClickListener { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
-        }
-        val imePicker = Button(this).apply {
-            text = "入力方法を選ぶ"
-            setOnClickListener { getSystemService(InputMethodManager::class.java).showInputMethodPicker() }
-        }
-        val userSettings = Button(this).apply {
-            text = getString(R.string.settings_open)
-            setOnClickListener { startActivity(Intent(this@EngineTestActivity, SettingsActivity::class.java)) }
-        }
-        val typing = EditText(this).apply { hint = "ここで外付けキーボードで打って試す"; inputType = InputType.TYPE_CLASS_TEXT }
-        root.addView(imeSettings, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        root.addView(imePicker, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        root.addView(userSettings, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        root.addView(typing, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        val ui = SettingsUi(this)
+        val (scroll, root) = ui.page()
+        // 上のステータスバー・タイトル、下のシステムバー・IME に重ならないようにする (Android 15 以降は端まで描く)
+        ui.applySystemBars(scroll, withIme = true)
+        val gap = ui.dp(12)
 
-        status = TextView(this).apply { text = "エンジンを開いています…" }
-        val ctx = EditText(this).apply { hint = "左の文脈 (任意)"; inputType = InputType.TYPE_CLASS_TEXT }
-        val kana = EditText(this).apply { hint = "読み (ひらがな)"; inputType = InputType.TYPE_CLASS_TEXT; setText("きょうはいいてんきですね") }
-        val button = Button(this).apply { text = "変換" }
-        output = TextView(this).apply { setTextIsSelectable(true) }
-        root.addView(status, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        root.addView(ctx, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        root.addView(kana, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        root.addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        /** 角丸のまとまりの中に置く、下線の無い入力欄 */
+        fun field(hint: String, text: String = ""): EditText = EditText(this).apply {
+            this.hint = hint
+            inputType = InputType.TYPE_CLASS_TEXT
+            setText(text)
+            background = null
+            minHeight = ui.dp(56)
+            setPadding(ui.dp(SettingsUi.ROW_PAD), ui.dp(14), ui.dp(SettingsUi.ROW_PAD), ui.dp(14))
+        }
+
+        // 設定と、IME を有効にする・選ぶ入口
+        val start = ui.group(root).apply { setPadding(ui.dp(SettingsUi.ROW_PAD), ui.dp(20), ui.dp(SettingsUi.ROW_PAD), ui.dp(20)) }
+        (start.layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(8)
+        start.addView(ui.button(getString(R.string.settings_open)) {
+            startActivity(Intent(this@EngineTestActivity, SettingsActivity::class.java))
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        start.addView(ui.button("入力方法の設定を開く (Shitate IME を有効にする)", filled = false) {
+            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = gap })
+        start.addView(ui.button("入力方法を選ぶ", filled = false) {
+            getSystemService(InputMethodManager::class.java).showInputMethodPicker()
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = gap })
+
+        // 物理キーで打って試す欄
+        ui.header(root, "打って試す")
+        ui.add(ui.group(root), field("ここで外付けキーボードで打って試す"))
+
+        // 変換エンジン: 左の文脈と読みを入れて変換する
+        ui.header(root, "変換エンジン")
+        val engineGroup = ui.group(root)
+        val ctx = field("左の文脈 (任意)")
+        val kana = field("読み (ひらがな)", "きょうはいいてんきですね")
+        ui.add(engineGroup, ctx)
+        ui.add(engineGroup, kana)
+        status = ui.note(root, "エンジンを開いています…")
+        val button = ui.button("変換") { }
+        root.addView(button, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = gap })
+        output = TextView(this).apply {
+            setTextIsSelectable(true)
+            setTextColor(ui.textPrimary)
+            setPadding(ui.dp(SettingsUi.ROW_PAD), gap, ui.dp(SettingsUi.ROW_PAD), 0)
+        }
         root.addView(output, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        setContentView(ScrollView(this).apply {
-            addView(root)
-            // 上のステータスバー・タイトル、下のシステムバー・IME に重ならないようにする (Android 15 以降は端まで描く)
-            setOnApplyWindowInsetsListener { v, insets ->
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
-                    v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-                }
-                insets
-            }
-        })
+        setContentView(scroll)
 
         worker.execute {
             val t0 = System.nanoTime()
