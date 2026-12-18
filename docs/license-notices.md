@@ -12,7 +12,7 @@ Shitate IME のアプリ内の「ライセンス」画面に出す、第三者�
 | `app/src/main/assets/licenses/THIRD_PARTY_NOTICES.md` | 一覧と、項目ごとの著作権表示・ライセンスの文。手で保守する |
 | `app/src/main/assets/licenses/Apache-2.0.txt` | Apache License 2.0 の全文。Apache 2.0 の項目が 1 つでもある間は置いておく |
 | `app/src/main/java/app/shitate/ime/LicenseActivity.kt` | 上の 2 つをそのまま表示する。ファイルを足したら `FILES` にも足す |
-| `app/src/main/res/values/strings.xml` の `license_intro` | 画面の冒頭の要約 (エンジン・モデル・辞書のライセンス) |
+| `app/src/main/res/values/strings.xml` の `license_intro` | 画面の冒頭の要約 (Shitate IME 自身のライセンスとソースの URL、エンジン・モデル・辞書のライセンス)。自身のライセンスはリポジトリの `LICENSE` と合わせる |
 
 `third_party/shunti-kkc/` の `LICENSE`・`THIRD_PARTY_NOTICES.md`・`DATA_SOURCES.md` は
 取得元の記録として残しているだけで、アプリには入れません。

@@ -80,6 +80,6 @@
 
     <!-- ライセンス -->
     <string name="license_title">ライセンス</string>
-    <string name="license_intro">Shitate IME v%1$s は、かな漢字変換に shunti IME の変換エンジンを使っています。\nhttps://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next\n\n・変換エンジンのソース: MIT License\n・AI モデル shuntelligence: MIT License\n・辞書 shuntorge: CC BY-SA 4.0 (Wikipedia・JMdict などに由来する語を含みます。内訳は下の一覧)\n\n以下は、このアプリに入っている第三者のソフトウェアとデータのライセンス表示です。</string>
+    <string name="license_intro">Shitate IME v%1$s のソースは MIT License で公開しています (Copyright (c) 2026 Shunichi Yamamoto)。\nhttps://github.com/yamamo2shun1/shitate-ime\n\nかな漢字変換には shunti IME の変換エンジンを使っています。\nhttps://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next\n\n・変換エンジンのソース: MIT License\n・AI モデル shuntelligence: MIT License\n・辞書 shuntorge: CC BY-SA 4.0 (Wikipedia・JMdict などに由来する語を含みます。内訳は下の一覧)\n\n以下は、このアプリに入っている第三者のソフトウェアとデータのライセンス表示です。</string>
     <string name="license_apache">Apache License 2.0</string>
 </resources>

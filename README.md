@@ -1,0 +1,87 @@
+# Shitate IME
+
+外付けキーボードでの入力を中心にした、Android の日本語入力 (IME) です。
+ローマ字表とキー設定を自分で仕立てて使えます。
+かな漢字変換には [shunti IME](https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next) の変換エンジンを使っています。
+
+開発中です (v0.1.0)。
+
+## できること
+
+- **外付けキーボードでの入力**: 物理キーボードで打つと、画面の下に候補の帯だけを出します。押している修飾キーと Caps Lock も帯に出ます。
+- **ローマ字表の編集**: 「c + 母音でか行」「cya できゃ」のように、入力と出力の組を自由に足し替えできます。
+- **キー設定の編集**: 状態 (直接入力・入力前・入力中・変換中) ごとに、キーと動作の組を設定できます。Ctrl + 任意のキーにも割り当てられます。
+- **ファイルへの書き出しと読み込み**: ローマ字表とキー設定を TSV のファイルで保存・共有できます (UTF-8 / UTF-16 / Shift_JIS を読めます)。
+- **変換**: 文節の移動と区切り直し、選んでいる文節までの確定、F6〜F10 の字の種類の変換 (ひらがな・カタカナ・半角カタカナ・全角英数・半角英数)、入力中の予測変換、変換の学習。
+- **設定**: 画面のテーマ (端末に合わせる・ライト・ダーク)、学習の入り切りとリセット、ライセンスの表示。
+
+画面のキーボード (ソフトウェアキーボード) はまだありません。
+
+## 使い方
+
+1. アプリを入れ、アプリの設定から「キーボードの設定を開く」で Shitate IME を有効にします。
+2. 「キーボードを切り替える」で Shitate IME を選びます。
+3. ローマ字表とキー設定は、アプリの設定の「ローマ字表とキー設定を編集」で編集します。保存すると次の入力から使われます。
+
+### 既定のキー
+
+| 操作 | キー |
+|---|---|
+| かな入力と直接入力の切り替え | Ctrl+Space、半角/全角、Alt+` |
+| かな入力にする・直接入力にする | 変換・かな / 無変換・英数 |
+| 変換する | Space、変換 |
+| 次の候補・前の候補 | Space・↓・Tab / Shift+Space・↑・Shift+Tab |
+| 確定 | Enter、Ctrl+M |
+| 選んでいる文節までを確定 | Ctrl+↓ |
+| 文節を移る | ← →、Ctrl+B / Ctrl+F |
+| 文節を縮める・伸ばす | Shift+← →、Ctrl+I / Ctrl+O |
+| 字の種類を変える | F6〜F10 |
+| 取り消し | Esc、Ctrl+G |
+
+全体は [keymap_default.tsv](app/src/main/assets/keymap_default.tsv)、ローマ字表は [romaji_default.tsv](app/src/main/assets/romaji_default.tsv) にあります。
+
+## ビルド
+
+必要なもの:
+
+- JDK 17
+- Android SDK (compileSdk 36)。NDK 27.2.12479018 と CMake は Gradle が入れます
+- PowerShell (辞書とモデルの取得に使います)
+
+対応する端末は Android 8.0 (API 26) 以降、arm64-v8a と x86_64 です。
+
+```powershell
+pwsh tools/fetch_engine_assets.ps1
+```
+
+辞書とモデル (約 110 MB) を取得元の GitHub Releases から `engine-assets/` に取り、SHA-256 を確かめます。リポジトリには入っていません。
+
+```powershell
+.\gradlew.bat :app:assembleDebug
+```
+
+単体テストは `.\gradlew.bat :app:testDebugUnitTest` で走ります。
+
+## ディレクトリ
+
+| パス | 内容 |
+|---|---|
+| `app/` | Android アプリ (IME・設定画面・JNI) |
+| `third_party/shunti-kkc/` | 変換エンジンのソースの写し (取得元のコミットは中の README.md) |
+| `tools/fetch_engine_assets.ps1` | 辞書とモデルの取得 |
+| `tools/engine-cli/` | PC で変換エンジンを試す CLI |
+| `icon/` | アプリのアイコンの元データ |
+| `docs/license-notices.md` | アプリ内のライセンス表示を保守するルール |
+
+## ライセンス
+
+Shitate IME 自身のコードは [MIT License](LICENSE) です。
+
+次のものはそれぞれのライセンスに従います。
+
+- 変換エンジン shunti-kkc (`third_party/shunti-kkc/`): MIT License
+- AI モデル shuntelligence: MIT License
+- 辞書 shuntorge: CC BY-SA 4.0 (Wikipedia 日本語版・JMdict などに由来する語を含みます)
+- アプリのアイコンの「あ」の字形: Noto Sans JP、SIL Open Font License 1.1
+
+アプリに入っているもののライセンス表示の全体は [THIRD_PARTY_NOTICES.md](app/src/main/assets/licenses/THIRD_PARTY_NOTICES.md) にあり、アプリの設定の「ライセンス」でも見られます。
