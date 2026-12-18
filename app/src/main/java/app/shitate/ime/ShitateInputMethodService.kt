@@ -31,6 +31,7 @@ import app.shitate.ime.keybind.ImeState
 import app.shitate.ime.keybind.KeyAction
 import app.shitate.ime.keybind.KeyMap
 import app.shitate.ime.keybind.KeyStroke
+import app.shitate.ime.keybind.Modifiers
 import app.shitate.ime.romaji.RomajiComposer
 import app.shitate.ime.romaji.RomajiTable
 
@@ -39,6 +40,7 @@ import app.shitate.ime.romaji.RomajiTable
  *
  * - 物理キーボードのキーを [onKeyDown] で受け、キー設定 ([KeyMap]) とローマ字表 ([RomajiTable]) で処理する
  * - 変換前の文字列は入力欄に下線つきで出し (setComposingText)、Enter などで確定する
+ * - 押している修飾キー (Ctrl・Shift・Alt・Meta) と、入っている Caps Lock を候補の帯のモードの横に出す
  * - Space で変換エンジン ([EngineWorker]) が文全体を変換し、文節に分ける ([Conversion])。
  *   ← → で文節を移り、Shift+← → で選んでいる文節を縮める・伸ばす。選んでいる文節の候補を候補の帯に並べ、
  *   Space / Shift+Space で選び、Enter か候補のタップで確定する
@@ -66,6 +68,10 @@ class ShitateInputMethodService : InputMethodService() {
     private val consumedKeys = HashSet<Int>()
 
     private var modeLabel: TextView? = null
+    private var modifierLabel: TextView? = null
+
+    /** いま押している修飾キー (キーの知らせのたびに読み直す) */
+    private var modifiers = Modifiers.NONE
     private var candidateScroll: HorizontalScrollView? = null
     private var candidateRow: LinearLayout? = null
     private var candidateBar: View? = null
@@ -120,6 +126,8 @@ class ShitateInputMethodService : InputMethodService() {
     }
 
     override fun onFinishInput() {
+        // 欄を離れたら修飾キーの印を消す (次のキーの知らせで読み直す)
+        modifiers = Modifiers.NONE
         // 欄を離れたら、変換前の文字列・選んでいる候補は見えているまま確定扱いにする
         if (!composer.isEmpty || conversion != null) currentInputConnection?.finishComposingText()
         composer.clear()
@@ -177,6 +185,7 @@ class ShitateInputMethodService : InputMethodService() {
     // ---- 物理キー ----
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        trackModifiers(event, up = false)
         if (passthrough || currentInputConnection == null || KeyEvent.isModifierKey(keyCode)) {
             return super.onKeyDown(keyCode, event)
         }
@@ -208,8 +217,23 @@ class ShitateInputMethodService : InputMethodService() {
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        trackModifiers(event, up = true)
         if (consumedKeys.remove(keyCode)) return true
         return super.onKeyUp(keyCode, event)
+    }
+
+    /** キーの知らせから修飾キーの状態を読み、変わっていれば帯の印を直す (キーはこれまでどおりに処理する) */
+    private fun trackModifiers(event: KeyEvent, up: Boolean) {
+        val m = Modifiers.from(event.metaState, event.keyCode, up)
+        if (m == modifiers) return
+        modifiers = m
+        updateModifierLabel()
+    }
+
+    private fun updateModifierLabel() {
+        val label = modifierLabel ?: return
+        label.text = modifiers.labels.joinToString(" ")
+        label.visibility = if (modifiers.isEmpty) View.GONE else View.VISIBLE
     }
 
     private fun currentState(): ImeState = when {
@@ -366,7 +390,18 @@ class ShitateInputMethodService : InputMethodService() {
             isHorizontalScrollBarEnabled = false
             addView(candidateRow, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         }
+        // 押している修飾キーの印 (何も押していなければ隠す)
+        modifierLabel = TextView(this).apply {
+            setTextColor(colors.text)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+            isSingleLine = true
+            setPadding(pad / 2, pad / 4, pad / 2, pad / 4)
+            setBackgroundColor(SELECTED_COLOR)
+            visibility = View.GONE
+        }
         bar.addView(modeLabel, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        bar.addView(modifierLabel, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = pad })
         bar.addView(candidateScroll, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         // IME の窓の下端にはシステムのナビゲーションバー (戻る・入力方法の切り替えのボタン) が重なるので、その分だけ上げる。
         // ジェスチャーナビゲーションでは navigationBars がジェスチャーの帯の高さしか返さず、
@@ -413,6 +448,7 @@ class ShitateInputMethodService : InputMethodService() {
         val label = if (mode == Mode.KANA) "あ" else "A"
         modeLabel?.text = label
         inputViewModeButton?.text = getString(R.string.ime_mode_button, label)
+        updateModifierLabel()
         val row = candidateRow ?: return
         row.removeAllViews()
         val c = conversion
