@@ -69,6 +69,17 @@ class EnglishWords private constructor(
             else -> word
         }
 
+        /** [word] の最後の字の大文字・小文字を替えたもの (最後の字が英字でなければ null) */
+        fun toggleLastCase(word: CharSequence): String? {
+            val last = word.lastOrNull() ?: return null
+            val swapped = when (last) {
+                in 'a'..'z' -> last.uppercaseChar()
+                in 'A'..'Z' -> last.lowercaseChar()
+                else -> return null
+            }
+            return word.substring(0, word.length - 1) + swapped
+        }
+
         /** 英単語として打ち続けられる字か (英字と、語の途中のアポストロフィ) */
         fun isWordChar(c: Char, inWord: Boolean): Boolean = c in 'a'..'z' || c in 'A'..'Z' || (inWord && c == '\'')
 

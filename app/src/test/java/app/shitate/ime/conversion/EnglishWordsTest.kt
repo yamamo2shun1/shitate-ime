@@ -36,6 +36,14 @@ class EnglishWordsTest {
         assertEquals("I'm", EnglishWords.applyCase("i", "I'm"))
     }
 
+    @Test fun togglesLastCase() {
+        assertEquals("hellO", EnglishWords.toggleLastCase("hello"))
+        assertEquals("hello", EnglishWords.toggleLastCase("hellO"))
+        assertEquals("A", EnglishWords.toggleLastCase("a"))
+        assertEquals(null, EnglishWords.toggleLastCase("don'"))
+        assertEquals(null, EnglishWords.toggleLastCase(""))
+    }
+
     @Test fun wordChars() {
         assertTrue(EnglishWords.isWordChar('a', false))
         assertTrue(EnglishWords.isWordChar('Z', false))

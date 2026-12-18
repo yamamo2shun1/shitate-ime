@@ -1147,6 +1147,8 @@ class ShitateInputMethodService : InputMethodService() {
             2 -> "A̲"
             else -> "a/A"
         }
+        // 上に払うと、ずっと大文字を入れる・切る
+        v.caseUpLabel = if (shift == 2) "a" else "A̲"
         val state = softState()
         v.labels = FlickKeyboardView.ActionLabels(
             space = when (state) {
@@ -1261,8 +1263,22 @@ class ShitateInputMethodService : InputMethodService() {
                 }
             }
             SoftPage.ALPHA -> {
+                // 「a/A」: 押すと打ちかけの英単語の最後の字の大文字・小文字を替える (打ちかけが無ければ大文字の切り替え)。
+                // 上は ずっと大文字 (解除するまで) の入り切り
                 if (key.special == "case") {
-                    shift = (shift + 1) % 3
+                    val toggled = if (dir == FlickDirection.CENTER) EnglishWords.toggleLastCase(alphaWord) else null
+                    when {
+                        toggled != null -> {
+                            alphaWord.setLength(0)
+                            alphaWord.append(toggled)
+                            currentInputConnection?.setComposingText(alphaWord, 1)
+                            updateAlphaPredictions()
+                            updateViews()
+                        }
+                        dir == FlickDirection.CENTER && alphaWord.isNotEmpty() -> Unit
+                        dir == FlickDirection.CENTER -> shift = (shift + 1) % 3
+                        dir == FlickDirection.UP -> shift = if (shift == 2) 0 else 2
+                    }
                     return
                 }
                 var text = key.at(dir) ?: return

@@ -82,6 +82,10 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
     var caseLabel: String = "a/A"
         set(value) { field = value; invalidate() }
 
+    /** 「a/A」のキーを上に払ったときの字 (ずっと大文字を入れる・切る) */
+    var caseUpLabel: String? = null
+        set(value) { field = value; invalidate() }
+
     var showPreview: Boolean = true
     var vibrate: Boolean = true
 
@@ -253,7 +257,7 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
                 labels.hints[action]?.let { (dir, text) -> cells[dir.ordinal] = text }
                 cells
             }
-            flick.special == "case" -> return null
+            flick.special == "case" -> arrayOf(caseLabel, null, caseUpLabel, null, null)
             flick.special == "dakuten" -> arrayOf(keyLabel(col, row), null, flick.up, null, flick.down)
             else -> arrayOf(flick.center, flick.left, flick.up, flick.right, flick.down).map { it?.let(::shown) }.toTypedArray()
         }
