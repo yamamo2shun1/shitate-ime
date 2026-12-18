@@ -2,6 +2,7 @@ package app.shitate.ime
 
 import android.app.Activity
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -9,6 +10,7 @@ import android.provider.Settings
 import android.text.InputType
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.WindowInsets
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
@@ -68,7 +70,17 @@ class EngineTestActivity : Activity() {
         root.addView(kana, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         root.addView(output, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        setContentView(ScrollView(this).apply { addView(root) })
+        setContentView(ScrollView(this).apply {
+            addView(root)
+            // 上のステータスバー・タイトル、下のシステムバー・IME に重ならないようにする (Android 15 以降は端まで描く)
+            setOnApplyWindowInsetsListener { v, insets ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
+                    v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                }
+                insets
+            }
+        })
 
         worker.execute {
             val t0 = System.nanoTime()
