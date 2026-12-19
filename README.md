@@ -38,6 +38,7 @@ Android で物理キーボードをストレスなく使えるようにするこ
 - ローマ字テーブル: 「c + 母音でか行」「cya できゃ」のように、入力と出力の組を自由に足し替えできる
 - キーバインド設定: 状態 (直接入力・入力前・入力中・変換中) ごとに、キーと動作の組を設定できる。Ctrl + 任意のキーにも割り当てられる
 - どちらも TSV のファイルに書き出して、保存・共有できる (UTF-8 / UTF-16 / Shift_JIS を読める)
+- キーバインド設定の書き方は [docs/keybindings.md](docs/keybindings.md) にまとめてある
 
 ### 変換
 
@@ -120,6 +121,7 @@ Android で物理キーボードをストレスなく使えるようにするこ
 | 確定の取り消し (確定の直後) | 既定は無し (キーバインド設定で `UndoCommit` を割り当てる) |
 
 全体は [keymap_default.tsv](app/src/main/assets/keymap_default.tsv)、ローマ字テーブルは [romaji_default.tsv](app/src/main/assets/romaji_default.tsv) にあります。
+キーの割り当ての変え方は [キーバインド設定の書き方](docs/keybindings.md) を見てください。
 
 ## ビルド
 
