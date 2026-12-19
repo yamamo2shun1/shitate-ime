@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/icon.svg" width="128" alt="Shitate IME のアイコン"></p>
+<p align="center"><img src="docs/play/feature-1024x500.png" width="640" alt="Shitate IME: 外付けキーボードを使った日本語入力を、自分仕立てに。"></p>
 
 # Shitate IME
 
@@ -84,7 +84,7 @@ Google Play 用のリリース版 (署名した AAB) の作り方は [docs/relea
 | `docs/release.md` | リリース版 (Google Play 用の AAB) の作り方 |
 | `docs/play-listing.md`、`docs/play/` | Google Play の掲載情報・申告の答えと、掲載に使う画像 |
 | `docs/privacy-policy.md` | プライバシーポリシー (Play とアプリの設定から開く) |
-| `docs/icon.svg` | README に出すアイコン (`icon/icon.svg` に背景を付けたもの) |
+| `docs/icon.svg` | 背景付きのアイコン (`icon/icon.svg` に背景を付けたもの。Play のアイコン `docs/play/icon-512.png` の元) |
 
 ## ライセンス
 

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- README に出すアイコン。icon/icon.svg に、ランチャーアイコンと同じ背景 (#3E3A39) と
+<!-- 背景付きのアイコン (Play のアイコン docs/play/icon-512.png の元)。icon/icon.svg に、ランチャーアイコンと同じ背景 (#3E3A39) と
      縮め方・ずらし方 (app/src/main/res/drawable/ic_launcher_foreground.xml と同じ 0.78 倍・右下へ 10, 14) を付けたもの。
      端末に見えるのは 108dp のうち中央の 72dp なので、同じく 432 のうち中央の 288 (72〜360) だけを出す。
      「あ」は Noto Sans JP Bold の字形 (SIL Open Font License 1.1) -->
