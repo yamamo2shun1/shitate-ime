@@ -21,6 +21,7 @@
     <string name="key_next">次へ</string>
     <string name="key_done">完了</string>
     <string name="ime_candidate">%1$d %2$s</string>
+    <string name="forget_candidate">「%1$s」を忘れる</string>
 
     <!-- 設定の編集画面 -->
     <string name="settings_title">Shitate IME の設定</string>

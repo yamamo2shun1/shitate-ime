@@ -7,7 +7,7 @@ package app.shitate.ime.conversion
  * - 文節を左右に移り ([focusLeft] / [focusRight])、選んでいる文節の候補を選ぶ ([next] / [prev] / [select])
  * - 選んでいる文節を 1 字縮める・伸ばす ([shrink] / [extend]) と、その文節を変換し直し、後ろは文として変換し直す
  * - 先頭から選んでいる文節までを確定し、残りを変換中のまま続ける ([splitAtFocus])
- * - [learning] があれば、覚えた表記を文節の 1 位にし、候補の並びの前に寄せる。
+ * - [learning] があれば、覚えた表記を文節の 1 位にし、候補の並びの前に寄せる。覚えた表記は忘れさせられる ([isLearned] / [forget])。
  *   文節に覚えた表記が無くても、頭の語 (付属語の前まで) に覚えた表記があれば、それに付属語をつけて 1 位にする。
  *   覚えた文節の区切りがあれば、エンジンの区切りをその区切りに直す ([phrasesFor])
  * - [dictionary] (ユーザー辞書) があれば、読みがちょうど一致する登録語を候補の並びの前に寄せる
@@ -112,6 +112,43 @@ class Conversion private constructor(
     fun select(i: Int) {
         loadFocused()
         if (i in focused.candidates.indices) focused.index = i
+    }
+
+    /** 選んでいる文節の候補 [i] が、覚えた表記か (文節の読みか、頭の語の読みで覚えたもの) */
+    fun isLearned(i: Int): Boolean {
+        val l = learning ?: return false
+        val s = focused
+        val surface = s.candidates.getOrNull(i) ?: return false
+        if (l.has(s.reading, surface)) return true
+        val (r, h) = headOf(s, surface) ?: return false
+        return l.has(r, h)
+    }
+
+    /**
+     * 選んでいる文節の候補 [i] を忘れる (文節の読みと、頭の語の読みで覚えた分)。忘れたら候補を並べ直して true。
+     * 選んでいた候補は選んだまま (忘れた候補を選んでいたか、並びから消えたら 1 位を選ぶ)
+     */
+    fun forget(i: Int): Boolean {
+        val l = learning ?: return false
+        loadFocused()
+        val s = focused
+        val surface = s.candidates.getOrNull(i) ?: return false
+        var forgot = l.forget(s.reading, surface)
+        headOf(s, surface)?.let { (r, h) -> if (l.forget(r, h)) forgot = true }
+        if (!forgot) return false
+        val keep = s.current.takeIf { it != surface }
+        val more = order(s.reading, converter.convertSegment(leftOf(focus), s.reading, rightOf(focus)))
+        val list = buildCandidates(s.reading, more.firstOrNull { it.isNotEmpty() } ?: s.reading, more)
+        s.candidates = list
+        s.index = keep?.let { list.indexOf(it) }?.takeIf { it >= 0 } ?: 0
+        return true
+    }
+
+    /** 文節 [s] の候補 [surface] の、頭の語の読みと表記 (付属語の前まで。頭の語が分からなければ null) */
+    private fun headOf(s: Segment, surface: String): Pair<String, String>? {
+        if (s.tail.isEmpty() || s.headLength !in MIN_HEAD until s.reading.length) return null
+        if (surface.length <= s.tail.length || !surface.endsWith(s.tail)) return null
+        return s.reading.substring(0, s.headLength) to surface.dropLast(s.tail.length)
     }
 
     /** 次の [PAGE] 個の頭の候補を選ぶ (最後の組なら最後の候補。最後の候補なら最初) */

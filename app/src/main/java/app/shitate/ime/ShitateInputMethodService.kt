@@ -34,6 +34,7 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ScrollView
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
 import app.shitate.ime.clip.ClipText
@@ -816,7 +817,7 @@ class ShitateInputMethodService : InputMethodService() {
      * 結果が来るまでは前の予測を出しておく (打つたびに帯が消えてちらつかないように)。
      * ローマ字を打ちかけ (読みが変わらない) のときは引き直さず、前の候補を残す
      */
-    private fun requestPredictions() {
+    private fun requestPredictions(force: Boolean = false) {
         val prefix = composer.kana
         if (mode != Mode.KANA || conversion != null || prefix.length < Predictions.MIN_PREFIX || !engine.isReady) {
             if (!predictions.isEmpty) {
@@ -825,7 +826,7 @@ class ShitateInputMethodService : InputMethodService() {
             }
             return
         }
-        if (prefix == predictions.prefix) return
+        if (!force && prefix == predictions.prefix) return
         val ic = currentInputConnection ?: return
         val (left, right) = conversionContext(ic, composer.display.length)
         val keys = composer.keys
@@ -1271,6 +1272,74 @@ class ShitateInputMethodService : InputMethodService() {
         updateViews()
     }
 
+    // ---- 覚えた候補を忘れる ----
+
+    /** 帯・一覧の候補 [i] ([text]) の長押し: 覚えた候補なら「忘れる」を出す (覚えていない候補なら何も出さない) */
+    private fun showForgetMenu(anchor: View, i: Int, text: String) {
+        if (!isLearnedCandidate(i, text)) return
+        PopupMenu(this, anchor).apply {
+            menu.add(getString(R.string.forget_candidate, text))
+            setOnMenuItemClickListener {
+                forgetCandidate(i, text)
+                true
+            }
+            show()
+        }
+    }
+
+    /** 帯の候補 [i] ([text]) が、学習で覚えたものか */
+    private fun isLearnedCandidate(i: Int, text: String): Boolean {
+        val l = learningOrNull() ?: return false
+        conversion?.let { return it.focused.candidates.getOrNull(i) == text && it.isLearned(i) }
+        val english = englishTyping()
+        return if (english != null) l.hasCompletion(EnglishWords.LEARNING_PREFIX + english.lowercase(), text, ignoreCase = true)
+        else predictions.items.getOrNull(i) == text && l.hasCompletion(predictions.prefix, text)
+    }
+
+    /** 打ちかけの英単語 (英字の面か、外付けキーボードの直接入力。無ければ null) */
+    private fun englishTyping(): String? = when {
+        alphaWord.isNotEmpty() -> alphaWord.toString()
+        directWord.isNotEmpty() -> directWord
+        else -> null
+    }
+
+    /** 帯の候補 [i] ([text]) を学習から忘れ、候補を並べ直す */
+    private fun forgetCandidate(i: Int, text: String) {
+        val l = learningOrNull() ?: return
+        val c = conversion
+        if (c != null) {
+            if (c.focused.candidates.getOrNull(i) != text || !c.forget(i)) return
+            learningChanged()
+            showConversion()
+            return
+        }
+        val english = englishTyping()
+        if (english != null) {
+            if (!l.forgetCompletion(EnglishWords.LEARNING_PREFIX + english.lowercase(), text, ignoreCase = true)) return
+            learningChanged()
+            if (alphaWord.isNotEmpty()) {
+                updateAlphaPredictions()
+                updateViews()
+            } else {
+                refreshDirectPredictions()
+            }
+            return
+        }
+        if (!l.forgetCompletion(predictions.prefix, text)) return
+        learningChanged()
+        // いまの帯から除き、候補を選んでいなければ読みで引き直す (エンジン・辞書にもある語なら、その順の位置に戻る)
+        predictions = predictions.without(text)
+        showComposing()
+        if (predictions.selected == null) requestPredictions(force = true)
+    }
+
+    /** 学習の中身を変えた (少し待ってから保存する) */
+    private fun learningChanged() {
+        LearningStore.markDirty()
+        mainHandler.removeCallbacks(saveLearning)
+        mainHandler.postDelayed(saveLearning, SAVE_DELAY_MS)
+    }
+
     /**
      * 候補の一覧を、いまの候補で作り直す (開いているとき)。候補が無くなったら閉じる。
      * 一覧の候補を押したら、帯の候補を押したときと同じに確定して一覧を閉じる
@@ -1293,7 +1362,7 @@ class ShitateInputMethodService : InputMethodService() {
         if (c != null) {
             val seg = c.focused
             seg.candidates.forEachIndexed { i, text ->
-                val chip = candidateChip(i, text, i == seg.index) {
+                val chip = candidateChip(i, text, i == seg.index, { v -> showForgetMenu(v, i, text) }) {
                     candidatesExpanded = false
                     conversion?.select(i)
                     commitSegment()
@@ -1303,7 +1372,7 @@ class ShitateInputMethodService : InputMethodService() {
             }
         } else {
             predictions.items.forEachIndexed { i, text ->
-                val chip = candidateChip(i, text, i == predictions.index) {
+                val chip = candidateChip(i, text, i == predictions.index, { v -> showForgetMenu(v, i, text) }) {
                     candidatesExpanded = false
                     pickPrediction(i)
                 }
@@ -1966,7 +2035,7 @@ class ShitateInputMethodService : InputMethodService() {
             val pad = dp(10)
             var selectedView: View? = null
             predictions.items.forEachIndexed { i, text ->
-                val chip = candidateChip(i, text, i == predictions.index) { pickPrediction(i) }
+                val chip = candidateChip(i, text, i == predictions.index, { v -> showForgetMenu(v, i, text) }) { pickPrediction(i) }
                 row.addView(chip, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { if (i == 0) marginStart = pad })
                 if (i == predictions.index) selectedView = chip
             }
@@ -1980,7 +2049,7 @@ class ShitateInputMethodService : InputMethodService() {
         var selectedView: View? = null
         val seg = c.focused
         seg.candidates.forEachIndexed { i, text ->
-            val chip = candidateChip(i, text, i == seg.index) {
+            val chip = candidateChip(i, text, i == seg.index, { v -> showForgetMenu(v, i, text) }) {
                 conversion?.select(i)
                 commitSegment()
             }
@@ -1991,8 +2060,8 @@ class ShitateInputMethodService : InputMethodService() {
         selectedView?.let { v -> candidateScroll?.post { candidateScroll?.smoothScrollTo(maxOf(0, v.left - pad * 2), 0) } }
     }
 
-    /** 候補の帯の候補 1 つ (番号つき。選んでいれば色を付ける) */
-    private fun candidateChip(i: Int, text: String, selected: Boolean, onClick: () -> Unit): TextView {
+    /** 候補の帯の候補 1 つ (番号つき。選んでいれば色を付ける。[onLongClick] があれば長押しで呼ぶ) */
+    private fun candidateChip(i: Int, text: String, selected: Boolean, onLongClick: ((View) -> Unit)? = null, onClick: () -> Unit): TextView {
         val pad = dp(10)
         return TextView(this).apply {
             setTextColor(colors.text)
@@ -2002,6 +2071,7 @@ class ShitateInputMethodService : InputMethodService() {
             setPadding(pad, pad / 2, pad, pad / 2)
             if (selected) setBackgroundColor(SELECTED_COLOR)
             setOnClickListener { onClick() }
+            if (onLongClick != null) setOnLongClickListener { v -> onLongClick(v); true }
         }
     }
 

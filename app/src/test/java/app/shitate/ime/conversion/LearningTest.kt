@@ -101,4 +101,39 @@ class LearningTest {
         // 回数も戻っている (保存の形で見る)
         assertEquals(true, l.serialize().contains("きしゃ\t1\t1\t記者"))
     }
+
+    // ---- 忘れる ----
+
+    @Test fun forgetRemovesOneSurfaceAndThenTheReading() {
+        val l = Learning()
+        l.record("きしゃ", "汽車", 1)
+        l.record("きしゃ", "記者", 2)
+        assertTrue(l.has("きしゃ", "記者"))
+        assertTrue(l.forget("きしゃ", "記者"))
+        assertEquals("汽車", l.top("きしゃ"))
+        assertFalse(l.forget("きしゃ", "記者"))   // もう覚えていない
+        assertTrue(l.forget("きしゃ", "汽車"))
+        assertFalse(l.contains("きしゃ"))         // 表記が無くなれば読みごと忘れる
+        assertFalse(l.forget("ない", "無い"))
+    }
+
+    @Test fun forgetCompletionRemovesFromReadingsWithThePrefix() {
+        val l = Learning()
+        l.record("がくしゅう", "学習", 1)
+        l.record("がくせい", "学生", 1)
+        l.record("en:hello", "Hello", 1)
+        assertTrue(l.hasCompletion("がく", "学習"))
+        assertFalse(l.hasCompletion("がく", "額"))
+        assertTrue(l.forgetCompletion("がく", "学習"))
+        assertEquals(listOf("学生"), l.completions("がく", 5))
+        assertFalse(l.contains("がくしゅう"))
+        // 英単語は大文字・小文字を区別しないで探せる
+        assertFalse(l.hasCompletion("en:hel", "HELLO"))
+        assertTrue(l.hasCompletion("en:hel", "HELLO", ignoreCase = true))
+        assertTrue(l.forgetCompletion("en:hel", "HELLO", ignoreCase = true))
+        assertFalse(l.contains("en:hello"))
+        // 読みが空なら何もしない
+        assertFalse(l.forgetCompletion("", "学生"))
+        assertTrue(l.contains("がくせい"))
+    }
 }

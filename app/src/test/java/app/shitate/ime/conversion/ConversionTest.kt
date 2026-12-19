@@ -412,4 +412,56 @@ class ConversionTest {
         // 残りは、いまの区切りを始めの区切りとして続ける
         assertEquals(emptyList<Pair<String, String>>(), s.rest!!.boundaryChanges())
     }
+
+    // ---- 覚えた候補を忘れる ----
+
+    @Test fun forgetLearnedCandidateReordersTheSegment() {
+        val l = Learning()
+        l.record("きしゃが", "汽車が", 1)
+        val c = Conversion.start(kisha, "", "きしゃのきしゃが", "", learning = l)
+        c.focusRight()
+        c.loadFocused()
+        assertEquals(listOf("汽車が", "記者が", "きしゃが", "キシャガ"), c.focused.candidates)
+        assertTrue(c.isLearned(0))
+        assertFalse(c.isLearned(1))   // エンジンの候補は忘れられない
+        assertFalse(c.forget(1))
+        assertTrue(c.forget(0))
+        // エンジンの順に戻る。選んでいた候補を忘れたので 1 位を選ぶ
+        assertEquals(listOf("記者が", "汽車が", "きしゃが", "キシャガ"), c.focused.candidates)
+        assertEquals("貴社の記者が", c.text)
+        assertFalse(l.contains("きしゃが"))
+        assertFalse(c.isLearned(1))
+    }
+
+    @Test fun forgetKeepsTheChosenCandidate() {
+        val l = Learning()
+        l.record("きしゃが", "汽車が", 1)
+        val c = Conversion.start(kisha, "", "きしゃのきしゃが", "", learning = l)
+        c.focusRight()
+        c.next()   // 記者が を選ぶ
+        assertEquals("記者が", c.focused.current)
+        assertTrue(c.forget(0))
+        assertEquals("記者が", c.focused.current)
+    }
+
+    @Test fun forgetHeadWordLearnedCandidate() {
+        val engine = FakeConverter(
+            sentences = mapOf("がくしゅうを" to listOf(Phrase("がくしゅうを", "学修を").withHead(5, 2))),
+            words = mapOf("がくしゅうを" to listOf("学修を", "学習を")),
+        )
+        val l = Learning()
+        l.record("がくしゅう", "学習", 1)
+        val c = Conversion.start(engine, "", "がくしゅうを", "", learning = l)
+        assertEquals("学習を", c.text)   // 頭の語の覚えた表記 + 付属語
+        assertTrue(c.isLearned(0))
+        assertTrue(c.forget(0))
+        assertFalse(l.contains("がくしゅう"))
+        assertEquals("学修を", c.text)
+    }
+
+    @Test fun forgetDoesNothingWithoutLearning() {
+        val c = Conversion.start(kisha, "", "きしゃのきしゃが", "")
+        assertFalse(c.isLearned(0))
+        assertFalse(c.forget(0))
+    }
 }

@@ -33,6 +33,13 @@ class Predictions private constructor(val prefix: String, val items: List<String
         if (i in items.indices) index = i
     }
 
+    /** [surface] を除いた予測 (選んでいた候補が残っていれば選んだまま) */
+    fun without(surface: String): Predictions {
+        val p = Predictions(prefix, items.filter { it != surface })
+        selected?.let { s -> p.index = p.items.indexOf(s) }
+        return p
+    }
+
     /** 選ぶのをやめて読みのままに戻す */
     fun clearSelection() {
         index = -1

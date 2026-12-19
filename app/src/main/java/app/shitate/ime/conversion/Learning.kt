@@ -6,6 +6,7 @@ package app.shitate.ime.conversion
  * - 次に同じ読みの文節が出てきたら、いちばん新しく選んだ表記を 1 位にする ([top])
  * - 候補の並びも、覚えた表記を新しい順に前へ寄せる ([order])
  * - 予測では、読みが打った読みで始まる覚えた語を前に出す ([completions])
+ * - 覚えた表記は 1 つずつ忘れさせられる ([forget] / [forgetCompletion])
  *
  * 読みは [maxReadings] 個まで (あふれたら、選んだ回数が少なく長く使っていない読みから捨てる)、
  * 1 つの読みに表記は [MAX_SURFACES] 個まで。保存はタブ区切りの文字列 ([serialize] / [parse])。
@@ -60,6 +61,35 @@ class Learning(private val maxReadings: Int = MAX_READINGS) {
             .mapNotNull { it.value.surfaces.firstOrNull() }
             .distinct()
             .take(max)
+    }
+
+    /** 読み [reading] で [surface] を覚えているか */
+    @Synchronized fun has(reading: String, surface: String): Boolean = map[reading]?.surfaces?.contains(surface) == true
+
+    /** 読み [reading] の覚えた表記から [surface] を忘れる (表記が無くなれば読みごと忘れる)。忘れたら true */
+    @Synchronized fun forget(reading: String, surface: String): Boolean {
+        val e = map[reading] ?: return false
+        if (!e.surfaces.remove(surface)) return false
+        if (e.surfaces.isEmpty()) map.remove(reading)
+        return true
+    }
+
+    /** 読みが [prefix] で始まる覚えた語に、[completions] で出る表記 [surface] があるか ([ignoreCase] なら大文字・小文字を区別しない) */
+    @Synchronized fun hasCompletion(prefix: String, surface: String, ignoreCase: Boolean = false): Boolean =
+        prefix.isNotEmpty() && map.entries.any { (k, e) -> k.startsWith(prefix) && e.surfaces.any { it.equals(surface, ignoreCase) } }
+
+    /** 読みが [prefix] で始まる覚えた語から、表記 [surface] を忘れる ([ignoreCase] なら大文字・小文字を区別しない)。忘れたら true */
+    @Synchronized fun forgetCompletion(prefix: String, surface: String, ignoreCase: Boolean = false): Boolean {
+        if (prefix.isEmpty()) return false
+        var forgot = false
+        val it = map.entries.iterator()
+        while (it.hasNext()) {
+            val (k, e) = it.next()
+            if (!k.startsWith(prefix)) continue
+            if (e.surfaces.removeAll { s -> s.equals(surface, ignoreCase) }) forgot = true
+            if (e.surfaces.isEmpty()) it.remove()
+        }
+        return forgot
     }
 
     @Synchronized fun clear() = map.clear()

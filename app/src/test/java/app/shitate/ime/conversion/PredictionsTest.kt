@@ -46,4 +46,14 @@ class PredictionsTest {
         assertTrue(p.isEmpty)
         assertNull(p.selected)
     }
+
+    @Test fun withoutKeepsTheSelection() {
+        val p = Predictions.build("がく", listOf("学習", "学生", "額"))
+        p.select(2)
+        val q = p.without("学習")
+        assertEquals(listOf("学生", "額"), q.items)
+        assertEquals("額", q.selected)
+        assertNull(p.without("額").selected)   // 選んでいた候補を除いたら、読みのまま
+        assertEquals(listOf("学習", "学生", "額"), p.items)   // 元の予測は変えない
+    }
 }
