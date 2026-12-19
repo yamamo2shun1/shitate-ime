@@ -58,6 +58,7 @@ import app.shitate.ime.keyboard.FlickKeyboardView
 import app.shitate.ime.keyboard.FlowLayout
 import app.shitate.ime.keyboard.KeyboardLayout
 import app.shitate.ime.keyboard.KeyboardPrefs
+import app.shitate.ime.keyboard.KeySound
 import app.shitate.ime.keyboard.LineIconDrawable
 import app.shitate.ime.keyboard.PaletteView
 import app.shitate.ime.keybind.KeyMap
@@ -302,6 +303,10 @@ class ShitateInputMethodService : InputMethodService() {
         super.onStartInput(attribute, restarting)
         // 設定の画面でユーザーの表が保存されていたら読み直す (入力中の文字列は下で捨てるので、ここで差し替えてよい)
         if (UserConfig.stamp(this) != settingsStamp) loadSettings()
+        // 設定で配色・帯の字の大きさを変えていたら、候補の帯を作り直す (外付けキーボードのときも、ここは通る)
+        if (appliedBarAppearance != null && appliedBarAppearance != KeyboardPrefs.barAppearanceKey(this, isNight())) {
+            setCandidatesView(onCreateCandidatesView())
+        }
         syncUserDictionary()
         // 再変換の履歴と確定の控えは、その入力欄の中だけで使う
         if (!restarting) history.clear()
@@ -322,10 +327,9 @@ class ShitateInputMethodService : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        // 設定で配色・高さを変えていたら、画面のキーボードと候補の帯を作り直す
+        // 設定で配色・高さを変えていたら、画面のキーボードを作り直す (候補の帯は onStartInput で作り直している)
         if (appliedAppearance != null && appliedAppearance != KeyboardPrefs.appearanceKey(this, isNight())) {
             setInputView(onCreateInputView())
-            setCandidatesView(onCreateCandidatesView())
         }
         // 画面のキーボードの面: パスワード・数字の欄はかなを使わない (数字の欄は数字の面)。それ以外はモードに合わせる
         val cls = info.inputType and InputType.TYPE_MASK_CLASS
@@ -344,6 +348,7 @@ class ShitateInputMethodService : InputMethodService() {
             showPreview = KeyboardPrefs.preview(this@ShitateInputMethodService)
             vibrate = KeyboardPrefs.vibrate(this@ShitateInputMethodService)
         }
+        keySound.enabled = KeyboardPrefs.sound(this)
         hidePalette()
         // 外付けキーボードをつないだ・外したときに、候補の帯の下の余白と設定のボタンを付け直す
         candidateBar?.requestApplyInsets()
@@ -940,7 +945,8 @@ class ShitateInputMethodService : InputMethodService() {
 
     /** 候補の帯 (物理キーボードのときも出る): モードと、変換前の文字列か候補の並び。画面のキーボードのときは右端に設定のボタン */
     override fun onCreateCandidatesView(): View {
-        appliedAppearance = KeyboardPrefs.appearanceKey(this, isNight())
+        appliedBarAppearance = KeyboardPrefs.barAppearanceKey(this, isNight())
+        barTextScale = KeyboardPrefs.barTextPercent(this) / 100f
         val pad = dp(8)
         // 候補の帯の窓は既定で透明なので、背景を塗る (塗らないと後ろのアプリの画面に文字が重なって読みにくい)
         val bar = LinearLayout(this).apply {
@@ -951,7 +957,7 @@ class ShitateInputMethodService : InputMethodService() {
         }
         modeLabel = TextView(this).apply {
             setTextColor(colors.text)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, barSp(18f))
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, 0, pad, 0)
         }
@@ -970,7 +976,7 @@ class ShitateInputMethodService : InputMethodService() {
         // 押している修飾キーの印 (何も押していなければ隠す)
         modifierLabel = TextView(this).apply {
             setTextColor(colors.text)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, barSp(14f))
             typeface = Typeface.DEFAULT_BOLD
             isSingleLine = true
             setPadding(pad / 2, pad / 4, pad / 2, pad / 4)
@@ -1355,13 +1361,16 @@ class ShitateInputMethodService : InputMethodService() {
             showAllLabels = KeyboardPrefs.allLabels(this@ShitateInputMethodService)
             showPreview = KeyboardPrefs.preview(this@ShitateInputMethodService)
             vibrate = KeyboardPrefs.vibrate(this@ShitateInputMethodService)
+            sound = keySound
         }
         val palette = PaletteView(this, keyboardLayout, paletteListener).apply {
             colors = c
+            sound = keySound
             visibility = View.GONE
         }
         val clip = ClipPanelView(this, clipPanelListener).apply {
             colors = c
+            sound = keySound
             visibility = View.GONE
         }
         flick.bottomInset = dp(KEYBOARD_BOTTOM_GAP)
@@ -1886,8 +1895,20 @@ class ShitateInputMethodService : InputMethodService() {
     private val keyboardColors: FlickKeyboardView.Colors
         get() = KeyboardPrefs.colors(this, isNight())
 
-    /** キーボードと候補の帯を作ったときの見た目 ([KeyboardPrefs.appearanceKey])。設定で変わっていたら作り直す */
+    /** 画面のキーボードを作ったときの見た目 ([KeyboardPrefs.appearanceKey])。設定で変わっていたら作り直す */
     private var appliedAppearance: String? = null
+
+    /** 候補の帯を作ったときの見た目 ([KeyboardPrefs.barAppearanceKey])。設定で変わっていたら作り直す */
+    private var appliedBarAppearance: String? = null
+
+    /** 候補の帯の字の大きさの倍率 ([KeyboardPrefs.barTextPercent]。帯を作るときに決める) */
+    private var barTextScale = 1f
+
+    /** 候補の帯の字の大きさ (sp)。標準の大きさ [sp] に、設定の倍率を掛ける */
+    private fun barSp(sp: Float): Float = sp * barTextScale
+
+    /** 画面のキーボードのキーを押したときの音 */
+    private val keySound by lazy { KeySound(this) }
 
     private fun updateViews() {
         val label = if (mode == Mode.KANA) "あ" else "A"
@@ -1902,7 +1923,7 @@ class ShitateInputMethodService : InputMethodService() {
         clipChoices?.let { items ->
             if (items.isEmpty()) {
                 row.addView(TextView(this).apply {
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, barSp(16f))
                     isSingleLine = true
                     setTextColor(colors.hint)
                     text = getString(R.string.clip_bar_empty)
@@ -1930,7 +1951,7 @@ class ShitateInputMethodService : InputMethodService() {
                 else -> composer.display
             }
             row.addView(TextView(this).apply {
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, barSp(16f))
                 isSingleLine = true
                 setTextColor(if (typing.isEmpty()) colors.hint else colors.text)
                 text = typing.ifEmpty {
@@ -1975,7 +1996,7 @@ class ShitateInputMethodService : InputMethodService() {
         val pad = dp(10)
         return TextView(this).apply {
             setTextColor(colors.text)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, barSp(18f))
             isSingleLine = true
             this.text = getString(R.string.ime_candidate, i + 1, text)
             setPadding(pad, pad / 2, pad, pad / 2)

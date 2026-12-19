@@ -29,7 +29,7 @@ import app.shitate.ime.keyboard.KeyboardTheme
 import java.io.IOException
 
 /**
- * 画面のキーボードの見た目: 配色 ([KeyboardTheme]、カスタムなら 5 色) と高さを選ぶ。
+ * 画面のキーボードの見た目: 配色 ([KeyboardTheme]、カスタムなら 5 色) と高さ、候補の帯の字の大きさを選ぶ。
  * 上に実際のキーボードの見本を出し、選ぶたびに変える。選んだらすぐ保存し、IME は次に入力欄を選んだときから使う。
  * 標準・壁紙の色の見本は、アプリの画面のテーマではなく端末の明るい・暗い表示に合わせる (キーボードと同じ)。
  */
@@ -131,6 +131,33 @@ class KeyboardAppearanceActivity : ThemedActivity() {
         heightValue = value
         ui.note(root, getString(R.string.kb_height_desc))
 
+        // 候補の帯の字の大きさ (外付けキーボードのときの帯にも効く)
+        ui.header(root, getString(R.string.kb_bar_text))
+        val barGroup = ui.group(root)
+        val barValue = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextColor(ui.textSecondary)
+        }
+        ui.row(barGroup, getString(R.string.kb_bar_text_title), trailing = barValue)
+        val barSeek = SeekBar(this).apply {
+            max = (KeyboardPrefs.BAR_TEXT_MAX - KeyboardPrefs.BAR_TEXT_MIN) / KeyboardPrefs.BAR_TEXT_STEP
+            progress = (KeyboardPrefs.barTextPercent(this@KeyboardAppearanceActivity) - KeyboardPrefs.BAR_TEXT_MIN) / KeyboardPrefs.BAR_TEXT_STEP
+            setPadding(ui.dp(SettingsUi.ROW_PAD), ui.dp(4), ui.dp(SettingsUi.ROW_PAD), ui.dp(20))
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar, p: Int, fromUser: Boolean) {
+                    if (fromUser) {
+                        KeyboardPrefs.setBarTextPercent(this@KeyboardAppearanceActivity, KeyboardPrefs.BAR_TEXT_MIN + p * KeyboardPrefs.BAR_TEXT_STEP)
+                        refresh()
+                    }
+                }
+                override fun onStartTrackingTouch(bar: SeekBar) = Unit
+                override fun onStopTrackingTouch(bar: SeekBar) = Unit
+            })
+        }
+        barGroup.addView(barSeek, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        barTextValue = barValue
+        ui.note(root, getString(R.string.kb_bar_text_desc))
+
         // 見本を上に固定し、その下で設定を送る
         val screen = ui.column().apply {
             setPadding(ui.dp(SettingsUi.PAGE_PAD), ui.dp(8), ui.dp(SettingsUi.PAGE_PAD), 0)
@@ -146,6 +173,7 @@ class KeyboardAppearanceActivity : ThemedActivity() {
     }
 
     private var heightValue: TextView? = null
+    private var barTextValue: TextView? = null
 
     /** 見本・カスタムの色・高さの表示を、保存した設定に合わせる */
     private fun refresh() {
@@ -156,6 +184,7 @@ class KeyboardAppearanceActivity : ThemedActivity() {
         val percent = KeyboardPrefs.heightPercent(this)
         preview.heightScale = percent / 100f
         heightValue?.text = getString(R.string.kb_height_value, percent)
+        barTextValue?.text = getString(R.string.kb_height_value, KeyboardPrefs.barTextPercent(this))
 
         val custom = theme == KeyboardTheme.CUSTOM
         for (v in listOf(customHeader, customGroup, customNote)) v.visibility = if (custom) View.VISIBLE else View.GONE

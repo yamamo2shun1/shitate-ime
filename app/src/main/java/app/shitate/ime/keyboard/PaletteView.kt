@@ -42,6 +42,9 @@ class PaletteView(
     var colors: FlickKeyboardView.Colors = FlickKeyboardView.Colors(0, 0, 0, 0, 0, 0, 0, 0)
     var vibrate: Boolean = true
 
+    /** 押したときの音 (鳴らすかは [KeySound.enabled]) */
+    var sound: KeySound? = null
+
     /** 最近使った字 (記号の最初のページに出す) */
     var recent: List<String> = emptyList()
 
@@ -148,7 +151,7 @@ class PaletteView(
             orientation = HORIZONTAL
             setPadding(0, 0, 0, bottomInset)
         }
-        fun button(label: String, selected: Boolean, weight: Float, onClick: () -> Unit) {
+        fun button(label: String, selected: Boolean, weight: Float, kind: KeySound.Kind = KeySound.Kind.STANDARD, onClick: () -> Unit) {
             bottom.addView(TextView(context).apply {
                 text = label
                 gravity = Gravity.CENTER
@@ -157,7 +160,7 @@ class PaletteView(
                 setTextColor(if (selected) colors.accentText else colors.text)
                 background = rounded(if (selected) colors.accent else colors.actionKey)
                 setOnClickListener {
-                    tap(this)
+                    tap(this, kind)
                     onClick()
                 }
             }, LayoutParams(0, dp(48), weight).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
@@ -165,12 +168,13 @@ class PaletteView(
         button("あいう", false, 1.2f) { listener.onBack() }
         button("記号", !emoji, 1f) { if (emoji) show(false) }
         button("絵文字", emoji, 1f) { if (!emoji) show(true) }
-        button("⌫", false, 1f) { listener.onBackspace() }
+        button("⌫", false, 1f, KeySound.Kind.DELETE) { listener.onBackspace() }
         addView(bottom, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }
 
-    private fun tap(v: View) {
+    private fun tap(v: View, kind: KeySound.Kind = KeySound.Kind.STANDARD) {
         if (vibrate) v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        sound?.play(kind)
     }
 
     private fun rounded(color: Int) = GradientDrawable().apply {

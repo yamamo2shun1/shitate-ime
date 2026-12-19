@@ -52,6 +52,9 @@ class ClipPanelView(context: Context, private val listener: Listener) : LinearLa
     var colors: FlickKeyboardView.Colors = FlickKeyboardView.Colors(0, 0, 0, 0, 0, 0, 0, 0)
     var vibrate: Boolean = true
 
+    /** 押したときの音 (鳴らすかは [KeySound.enabled]) */
+    var sound: KeySound? = null
+
     /** クリップボードの履歴 (新しい順) */
     var history: List<ClipHistory.Item> = emptyList()
 
@@ -214,6 +217,7 @@ class ClipPanelView(context: Context, private val listener: Listener) : LinearLa
 
     private fun tap(v: View) {
         if (vibrate) v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        sound?.play()
     }
 
     private fun rounded(color: Int) = GradientDrawable().apply {

@@ -6,8 +6,8 @@ import android.content.res.Resources
 import android.os.Build
 
 /**
- * 画面のキーボードの設定 (アプリの設定 SharedPreferences に保存する): 押していないキーの字の出し方、押したキーの上下左右の字の表示、キーの振動、最近使った記号、
- * 配色 ([KeyboardTheme]) と高さ。
+ * 画面のキーボードの設定 (アプリの設定 SharedPreferences に保存する): 押していないキーの字の出し方、押したキーの上下左右の字の表示、キーの振動と音、最近使った記号、
+ * 配色 ([KeyboardTheme]) と高さ、候補の帯の字の大きさ。
  */
 object KeyboardPrefs {
     private const val PREFS = "app_settings"
@@ -18,12 +18,20 @@ object KeyboardPrefs {
     private const val KEY_THEME = "keyboard_theme"
     private const val KEY_CUSTOM = "keyboard_custom_colors"
     private const val KEY_HEIGHT = "keyboard_height_percent"
+    private const val KEY_SOUND = "keyboard_sound"
+    private const val KEY_BAR_TEXT = "bar_text_percent"
 
     /** キーボードの高さ (標準の高さに対する %) の範囲と刻み */
     const val HEIGHT_MIN = 80
     const val HEIGHT_MAX = 130
     const val HEIGHT_STEP = 5
     const val HEIGHT_DEFAULT = 100
+
+    /** 候補の帯の字の大きさ (標準の大きさに対する %) の範囲と刻み */
+    const val BAR_TEXT_MIN = 80
+    const val BAR_TEXT_MAX = 150
+    const val BAR_TEXT_STEP = 10
+    const val BAR_TEXT_DEFAULT = 100
 
     /** 最近使った記号を覚える数 */
     const val MAX_RECENT = 32
@@ -48,6 +56,21 @@ object KeyboardPrefs {
 
     fun setVibrate(context: Context, on: Boolean) {
         prefs(context).edit().putBoolean(KEY_VIBRATE, on).apply()
+    }
+
+    /** キーを押したときに音を鳴らすか (既定は鳴らさない) */
+    fun sound(context: Context): Boolean = prefs(context).getBoolean(KEY_SOUND, false)
+
+    fun setSound(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SOUND, on).apply()
+    }
+
+    /** 候補の帯の字の大きさ (標準の大きさに対する %。[BAR_TEXT_MIN]〜[BAR_TEXT_MAX])。外付けキーボードのときの帯にも効く */
+    fun barTextPercent(context: Context): Int =
+        prefs(context).getInt(KEY_BAR_TEXT, BAR_TEXT_DEFAULT).coerceIn(BAR_TEXT_MIN, BAR_TEXT_MAX)
+
+    fun setBarTextPercent(context: Context, percent: Int) {
+        prefs(context).edit().putInt(KEY_BAR_TEXT, percent.coerceIn(BAR_TEXT_MIN, BAR_TEXT_MAX)).apply()
     }
 
     /** 最近使った記号 (まだ無ければ [initial]) */
@@ -110,10 +133,17 @@ object KeyboardPrefs {
         KeyboardTheme.CUSTOM -> custom(context)?.let { KeyboardPalette.fromCustom(it) } ?: KeyboardPalette.LIGHT
     }
 
-    /** 見た目を変える設定をまとめた文字列 (変わったら IME がキーボードと候補の帯を作り直す) */
+    /** 画面のキーボードの見た目を変える設定をまとめた文字列 (変わったら IME が画面のキーボードを作り直す) */
     fun appearanceKey(context: Context, night: Boolean = systemNight()): String {
         val c = colors(context, night)
         return listOf(c.background, c.key, c.actionKey, c.pressed, c.text, c.hint, c.accent, c.accentText, heightPercent(context))
+            .joinToString(",")
+    }
+
+    /** 候補の帯の見た目を変える設定をまとめた文字列 (変わったら IME が候補の帯を作り直す) */
+    fun barAppearanceKey(context: Context, night: Boolean = systemNight()): String {
+        val c = colors(context, night)
+        return listOf(c.background, c.key, c.actionKey, c.pressed, c.text, c.hint, c.accent, c.accentText, barTextPercent(context))
             .joinToString(",")
     }
 

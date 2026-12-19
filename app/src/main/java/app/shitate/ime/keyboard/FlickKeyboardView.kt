@@ -89,6 +89,9 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
     var showPreview: Boolean = true
     var vibrate: Boolean = true
 
+    /** キーを押したときの音 (鳴らすかは [KeySound.enabled]) */
+    var sound: KeySound? = null
+
     /** 画面の下に空ける高さ (ナビゲーションバーの分と、その上の余白)。ここを押してもキーにはならない */
     var bottomInset: Int = 0
         set(value) { if (field != value) { field = value; requestLayout() } }
@@ -367,6 +370,14 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
                 // 押し続けると繰り返す。ただしフリックの動作があるとき (変換中の ◀▶ の「縮」「伸」) は、
                 // フリックするつもりで押している間に動いてしまうので繰り返さない
                 val action = actionAt(col, row)
+                sound?.play(
+                    when (action) {
+                        ActionKey.BACKSPACE -> KeySound.Kind.DELETE
+                        ActionKey.ENTER -> KeySound.Kind.RETURN
+                        ActionKey.SPACE -> KeySound.Kind.SPACE
+                        else -> KeySound.Kind.STANDARD
+                    },
+                )
                 if (action in REPEATABLE && labels.hints[action] == null) handler.postDelayed(repeat, REPEAT_DELAY)
                 invalidate()
                 showCross()

@@ -80,7 +80,8 @@
     <string name="menu_keyboard_all_labels">キーに上下左右の字も出す (オフなら真ん中の字だけ)</string>
     <string name="menu_keyboard_preview">押したキーの上下左右の字を出す</string>
     <string name="menu_keyboard_vibrate">キーを押したときに振動する</string>
-    <string name="menu_keyboard_desc">外付けキーボードが無いときに出る 12 キーのキーボードの設定です。振動は端末の設定 (キーボードの振動) にも従います。</string>
+    <string name="menu_keyboard_sound">キーを押したときに音を鳴らす</string>
+    <string name="menu_keyboard_desc">外付けキーボードが無いときに出る 12 キーのキーボードの設定です。振動は端末の設定 (キーボードの振動) にも従います。音はマナーモードのときは鳴らしません。</string>
     <string name="menu_input_style">句読点・記号・スペース</string>
     <string name="menu_input_style_desc">かな入力で打つ句読点の組と、数字・記号・スペースの全角・半角を選びます。</string>
     <string name="menu_user_dict">ユーザー辞書</string>
@@ -150,11 +151,11 @@
     <string name="clip_phrase_added">定型文に登録しました</string>
     <string name="clip_bar_empty">クリップボードの履歴も定型文もありません</string>
 
-    <string name="menu_keyboard_appearance">配色と高さ</string>
-    <string name="menu_keyboard_appearance_desc">画面のキーボードと候補の帯の色、キーボードの高さを選びます。</string>
+    <string name="menu_keyboard_appearance">配色・高さ・字の大きさ</string>
+    <string name="menu_keyboard_appearance_desc">画面のキーボードと候補の帯の色、キーボードの高さ、候補の帯の字の大きさを選びます。</string>
 
     <!-- 画面のキーボードの見た目 -->
-    <string name="kb_appearance_title">配色と高さ</string>
+    <string name="kb_appearance_title">配色・高さ・字の大きさ</string>
     <string name="kb_theme">配色</string>
     <string name="kb_theme_desc">画面のキーボードと候補の帯の色です。標準と壁紙の色は、端末の明るい・暗い表示に合わせます。次に入力欄を選んだときから使われます。</string>
     <string name="kb_theme_standard">標準</string>
@@ -175,6 +176,9 @@
     <string name="kb_height_title">キーボードの高さ</string>
     <string name="kb_height_value">%1$d%%</string>
     <string name="kb_height_desc">標準 (100%) に対する高さです。記号・絵文字の一覧と候補の一覧も同じ高さになります。</string>
+    <string name="kb_bar_text">候補の帯</string>
+    <string name="kb_bar_text_title">字の大きさ</string>
+    <string name="kb_bar_text_desc">標準 (100%) に対する、候補の帯と候補の一覧の字の大きさです。外付けキーボードのときの帯にも効きます。次に入力欄を選んだときから変わります。</string>
     <string name="section_input">入力</string>
     <string name="section_learning">変換の学習</string>
     <string name="section_about">このアプリについて</string>

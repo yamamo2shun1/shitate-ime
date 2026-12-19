@@ -25,8 +25,8 @@ import app.shitate.ime.keyboard.KeyboardPrefs
  * - ローマ字表とキー設定の編集 ([ConfigEditorActivity]) を開く
  * - 句読点・記号・スペース ([InputStyleActivity]) を開く
  * - ユーザー辞書 ([UserDictionaryActivity]) を開く
- * - 画面のキーボードの配色と高さ ([KeyboardAppearanceActivity]) を開く
- * - 画面のキーボードの、押していないキーの上下左右の字・押したキーの上下左右の字の表示とキーの振動 ([KeyboardPrefs]) を切り替える
+ * - 画面のキーボードの配色と高さ、候補の帯の字の大きさ ([KeyboardAppearanceActivity]) を開く
+ * - 画面のキーボードの、押していないキーの上下左右の字・押したキーの上下左右の字の表示とキーの振動・音 ([KeyboardPrefs]) を切り替える
  * - 画面の明るさ ([AppTheme]) を選ぶ
  * - 変換の学習 ([LearningStore]) を使うかを切り替え、覚えた中身を消す
  * - 学習・ユーザー辞書・定型文・ローマ字表とキー設定・設定のバックアップ ([BackupStore]) を書き出す・戻す
@@ -113,6 +113,9 @@ class SettingsActivity : ThemedActivity() {
         }
         ui.switchRow(keyboard, getString(R.string.menu_keyboard_vibrate), checked = KeyboardPrefs.vibrate(this)) {
             KeyboardPrefs.setVibrate(this, it)
+        }
+        ui.switchRow(keyboard, getString(R.string.menu_keyboard_sound), checked = KeyboardPrefs.sound(this)) {
+            KeyboardPrefs.setSound(this, it)
         }
         ui.note(root, getString(R.string.menu_keyboard_desc))
 
