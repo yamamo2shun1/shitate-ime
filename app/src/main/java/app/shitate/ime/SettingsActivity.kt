@@ -30,7 +30,7 @@ import app.shitate.ime.keyboard.KeyboardPrefs
  * - 画面の明るさ ([AppTheme]) を選ぶ
  * - 変換の学習 ([LearningStore]) を使うかを切り替え、覚えた中身を消す
  * - 学習・ユーザー辞書・定型文・ローマ字表とキー設定・設定のバックアップ ([BackupStore]) を書き出す・戻す
- * - ライセンス ([LicenseActivity]) とバージョンを表示する
+ * - ライセンス ([LicenseActivity]) とバージョンを表示し、プライバシーポリシー (GitHub の docs/privacy-policy.md) をブラウザで開く
  *
  * システムの「画面キーボード」の設定 (method.xml の settingsActivity) からも開く。
  */
@@ -153,11 +153,19 @@ class SettingsActivity : ThemedActivity() {
         }
         ui.note(root, getString(R.string.menu_theme_desc))
 
-        // このアプリについて: ライセンスとバージョン
+        // このアプリについて: ライセンス・プライバシーポリシーとバージョン
         ui.header(root, getString(R.string.section_about))
         val about = ui.group(root)
         ui.navRow(about, getString(R.string.menu_licenses), getString(R.string.menu_licenses_desc)) {
             startActivity(Intent(this, LicenseActivity::class.java))
+        }
+        // このアプリはインターネットにつながないので、ポリシーはブラウザで開く
+        ui.navRow(about, getString(R.string.menu_privacy), getString(R.string.menu_privacy_desc)) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY_POLICY_URL)))
+            } catch (e: ActivityNotFoundException) {
+                Toast.makeText(this, R.string.settings_no_browser, Toast.LENGTH_LONG).show()
+            }
         }
         ui.row(about, getString(R.string.menu_version_title), getString(R.string.menu_version, BuildConfig.VERSION_NAME))
 
@@ -310,6 +318,9 @@ class SettingsActivity : ThemedActivity() {
     }
 
     private companion object {
+        /** プライバシーポリシー (Play ストアの掲載情報にも同じ URL を入れる) */
+        const val PRIVACY_POLICY_URL = "https://github.com/yamamo2shun1/shitate-ime/blob/main/docs/privacy-policy.md"
+
         const val REQ_BACKUP_EXPORT = 1
         const val REQ_BACKUP_IMPORT = 2
     }

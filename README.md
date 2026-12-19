@@ -68,7 +68,7 @@ pwsh tools/fetch_engine_assets.ps1
 
 単体テストは `.\gradlew.bat :app:testDebugUnitTest` で走ります。
 
-Google Play 用のリリース版 (署名した AAB) の作り方は [docs/release.md](docs/release.md) にあります。
+Google Play 用のリリース版 (署名した AAB) の作り方は [docs/release.md](docs/release.md) に、Play の掲載情報と申告の答えは [docs/play-listing.md](docs/play-listing.md) にあります。
 
 ## ディレクトリ
 
@@ -82,11 +82,13 @@ Google Play 用のリリース版 (署名した AAB) の作り方は [docs/relea
 | `icon/` | アプリのアイコンの元データ |
 | `docs/license-notices.md` | アプリ内のライセンス表示を保守するルール |
 | `docs/release.md` | リリース版 (Google Play 用の AAB) の作り方 |
+| `docs/play-listing.md`、`docs/play/` | Google Play の掲載情報・申告の答えと、掲載に使う画像 |
+| `docs/privacy-policy.md` | プライバシーポリシー (Play とアプリの設定から開く) |
 | `docs/icon.svg` | README に出すアイコン (`icon/icon.svg` に背景を付けたもの) |
 
 ## ライセンス
 
-Shitate IME 自身のコードは [MIT License](LICENSE) です。
+Shitate IME 自身のコードは [MIT License](LICENSE) です。打った文字などの扱いは [プライバシーポリシー](docs/privacy-policy.md) を見てください (このアプリは打った文字を外へ送りません)。
 
 次のものはそれぞれのライセンスに従います。
 

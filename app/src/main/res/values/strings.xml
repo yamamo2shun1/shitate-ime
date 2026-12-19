@@ -89,6 +89,9 @@
     <string name="menu_user_dict_desc">読みと単語を登録します。変換の候補と予測に出ます。</string>
     <string name="menu_licenses">ライセンス</string>
     <string name="menu_licenses_desc">変換エンジン・辞書・モデルのライセンスと出典を表示します。</string>
+    <string name="menu_privacy">プライバシーポリシー</string>
+    <string name="menu_privacy_desc">このアプリが端末に残す情報と、その扱いをブラウザで開きます。打った文字などを外へ送ることはありません。</string>
+    <string name="settings_no_browser">ブラウザが見つかりません。</string>
     <string name="menu_learning">変換の学習を使う</string>
     <string name="menu_learning_desc">選び直した候補を覚えて、次から変換の 1 位と予測の前に出します。覚えた中身はこの端末の中にだけ保存します。パスワードの欄など、覚えないよう求められた欄では覚えません。</string>
     <string name="menu_learning_reset">学習をリセット</string>
