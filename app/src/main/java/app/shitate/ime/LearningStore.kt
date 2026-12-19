@@ -66,6 +66,13 @@ object LearningStore {
         }
     }
 
+    /** 覚えた中身を [l] に置き換えて保存する (バックアップから戻すとき) */
+    fun replace(context: Context, l: Learning) {
+        cached = l
+        dirty = true
+        save(context)
+    }
+
     /** 覚えた中身をすべて消す (ファイルも消す) */
     fun clear(context: Context) {
         cached?.clear()

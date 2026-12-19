@@ -2,7 +2,9 @@ package app.shitate.ime
 
 import android.app.AlertDialog
 import android.content.ComponentName
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.util.TypedValue
@@ -27,6 +29,7 @@ import app.shitate.ime.keyboard.KeyboardPrefs
  * - 画面のキーボードの、押していないキーの上下左右の字・押したキーの上下左右の字の表示とキーの振動 ([KeyboardPrefs]) を切り替える
  * - 画面の明るさ ([AppTheme]) を選ぶ
  * - 変換の学習 ([LearningStore]) を使うかを切り替え、覚えた中身を消す
+ * - 学習・ユーザー辞書・定型文・ローマ字表とキー設定・設定のバックアップ ([BackupStore]) を書き出す・戻す
  * - ライセンス ([LicenseActivity]) とバージョンを表示する
  *
  * システムの「画面キーボード」の設定 (method.xml の settingsActivity) からも開く。
@@ -131,6 +134,12 @@ class SettingsActivity : ThemedActivity() {
                 .show()
         }
 
+        // バックアップ: 書き出す・戻す (戻すときは、いまの中身を置き換える)
+        ui.header(root, getString(R.string.section_backup))
+        val backup = ui.group(root)
+        ui.row(backup, getString(R.string.menu_backup_export), getString(R.string.menu_backup_export_desc)) { startBackupExport() }
+        ui.row(backup, getString(R.string.menu_backup_import), getString(R.string.menu_backup_import_desc)) { startBackupImport() }
+
         // 画面のテーマ。選んだらすぐ保存し、この画面を作り直して反映する
         ui.header(root, getString(R.string.menu_theme))
         val themes = ui.group(root)
@@ -203,4 +212,102 @@ class SettingsActivity : ThemedActivity() {
         ui.setButtonStyle(primaryAction, filled = !selected)
     }
 
+    // ---- バックアップ ----
+
+    @Deprecated("Activity の結果の受け取り (AndroidX を使わないため)")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) return
+        when (requestCode) {
+            REQ_BACKUP_EXPORT -> finishBackupExport(uri)
+            REQ_BACKUP_IMPORT -> finishBackupImport(uri)
+        }
+    }
+
+    private fun startBackupExport() {
+        val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
+        launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/zip"
+            putExtra(Intent.EXTRA_TITLE, "shitate_backup_$day.zip")
+        }, REQ_BACKUP_EXPORT)
+    }
+
+    private fun finishBackupExport(uri: Uri) {
+        try {
+            // "wt" は上書きのときに前の中身を切り詰める。対応していない保存先では "w" で開く
+            val out = try {
+                contentResolver.openOutputStream(uri, "wt")
+            } catch (e: Exception) {
+                contentResolver.openOutputStream(uri, "w")
+            } ?: throw java.io.IOException(getString(R.string.settings_file_unwritable))
+            out.use { BackupStore.export(this, it) }
+        } catch (e: Exception) {
+            Toast.makeText(this, getString(R.string.settings_export_failed, e.message), Toast.LENGTH_LONG).show()
+            return
+        }
+        Toast.makeText(this, R.string.backup_exported, Toast.LENGTH_LONG).show()
+    }
+
+    private fun startBackupImport() {
+        launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            // zip は端末によって種類 (MIME) の付き方がばらばらなので、すべてのファイルから選べるようにする
+            type = "*/*"
+        }, REQ_BACKUP_IMPORT)
+    }
+
+    /** 読んだバックアップの中身の数を見せ、確かめてから置き換える */
+    private fun finishBackupImport(uri: Uri) {
+        val loaded = try {
+            contentResolver.openInputStream(uri)?.use { BackupStore.load(it) }
+                ?: throw java.io.IOException(getString(R.string.settings_file_unreadable))
+        } catch (e: Exception) {
+            Toast.makeText(this, getString(R.string.settings_import_failed, e.message), Toast.LENGTH_LONG).show()
+            return
+        }
+        val c = loaded.contents
+        fun has(name: String) = getString(if (name in c.files) R.string.backup_present else R.string.backup_absent)
+        val message = getString(
+            R.string.backup_import_confirm,
+            c.appVersion ?: "?",
+            loaded.learning.size,
+            loaded.dictionary.size,
+            loaded.phrases.size,
+            has(app.shitate.ime.backup.Backup.ROMAJI),
+            has(app.shitate.ime.backup.Backup.KEYMAP),
+            c.settings.size,
+        )
+        AlertDialog.Builder(this)
+            .setTitle(R.string.menu_backup_import)
+            .setMessage(message)
+            .setPositiveButton(R.string.backup_import_ok) { _, _ ->
+                try {
+                    BackupStore.restore(this, loaded)
+                } catch (e: Exception) {
+                    Toast.makeText(this, getString(R.string.settings_import_failed, e.message), Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                Toast.makeText(this, R.string.backup_imported, Toast.LENGTH_LONG).show()
+                // 切り替えの状態と画面のテーマを出し直す
+                recreate()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun launch(intent: Intent, request: Int) {
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, request)
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.settings_no_file_picker, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private companion object {
+        const val REQ_BACKUP_EXPORT = 1
+        const val REQ_BACKUP_IMPORT = 2
+    }
 }

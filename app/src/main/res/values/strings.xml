@@ -178,6 +178,17 @@
     <string name="section_input">入力</string>
     <string name="section_learning">変換の学習</string>
     <string name="section_about">このアプリについて</string>
+    <string name="section_backup">バックアップ</string>
+    <string name="menu_backup_export">バックアップを書き出す</string>
+    <string name="menu_backup_export_desc">学習・ユーザー辞書・定型文・ローマ字表とキー設定・設定を 1 つのファイル (zip) にまとめて保存します。クリップボードの履歴は入れません。</string>
+    <string name="menu_backup_import">バックアップから戻す</string>
+    <string name="menu_backup_import_desc">書き出したファイルを選び、いまの中身をそのファイルの中身に置き換えます。</string>
+    <string name="backup_exported">バックアップを書き出しました</string>
+    <string name="backup_imported">バックアップから戻しました</string>
+    <string name="backup_present">あり</string>
+    <string name="backup_absent">なし (既定に戻す)</string>
+    <string name="backup_import_confirm">v%1$s で書き出したバックアップです。\n\n・学習: %2$d 項目\n・ユーザー辞書: %3$d 語\n・定型文: %4$d 件\n・ローマ字表: %5$s\n・キー設定: %6$s\n・設定: %7$d 項目\n\nいまの中身は、このファイルの中身に置き換わります (クリップボードの履歴はそのままです)。元には戻せません。置き換えますか？</string>
+    <string name="backup_import_ok">置き換える</string>
 
     <!-- 句読点・記号・スペース -->
     <string name="style_title">句読点・記号・スペース</string>

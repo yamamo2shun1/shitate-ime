@@ -52,6 +52,12 @@ object PhraseStore {
         return p
     }
 
+    /** 中身を [p] に置き換えて保存する (バックアップから戻すとき)。できなければ例外 */
+    fun replace(context: Context, p: PhraseList) {
+        cached = p
+        save(context)
+    }
+
     /** 保存する。できなければ例外 */
     fun save(context: Context) {
         val p = cached ?: return

@@ -38,6 +38,12 @@ object UserDictionaryStore {
         return d
     }
 
+    /** 中身を [d] に置き換えて保存する (バックアップから戻すとき)。できなければ例外 */
+    fun replace(context: Context, d: UserDictionary) {
+        cached = d
+        save(context)
+    }
+
     /** 保存する (別名で書いてから置き換える)。空ならファイルを消す。できなければ例外 */
     fun save(context: Context) {
         val d = cached ?: return
