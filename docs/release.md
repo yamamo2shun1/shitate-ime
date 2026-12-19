@@ -41,7 +41,11 @@ keyPassword=<鍵ストアのパスワード>
 
 Google Play には、前に上げたものより大きい `versionCode` しか上げられません。
 `app/build.gradle.kts` の `defaultConfig` の `versionCode` (整数) を 1 つ上げ、
-`versionName` (画面に出す版、例: `0.1.0`) も合わせて直します。
+`versionName` (画面に出す版、例: `0.1.0`) も合わせて直します。README の冒頭の版の表記も合わせます。
+
+- 一度 Play Console に上げた `versionCode` は、そのリリースを公開しなくても、二度と使えません。
+  内部テストに上げ直すたびに (中身の小さな直しでも) 1 つ上げます
+- 版の変更は、機能の変更とは別のコミットにします
 
 ## 4. AAB を作る
 
@@ -59,17 +63,47 @@ pwsh tools/fetch_engine_assets.ps1
 
 - ネイティブのシンボルの表 (`debugSymbolLevel = "SYMBOL_TABLE"`) も AAB に入ります。
   Google Play のクラッシュの報告で、エンジンの関数名が見えるようになります
-- 署名を確かめるには:
+- 署名を確かめるには (`-certs` で署名者も出します。`-J-Duser.language=en` は、出力を英語にして
+  文字化けを避けるためのもので、PowerShell では `'` で囲みます):
 
   ```powershell
-  & "C:\Program Files\Android\Android Studio\jbr\bin\jarsigner.exe" -verify -verbose:summary app\build\outputs\bundle\release\app-release.aab
+  & "C:\Program Files\Android\Android Studio\jbr\bin\jarsigner.exe" '-J-Duser.language=en' -verify -verbose:summary -certs app\build\outputs\bundle\release\app-release.aab
   ```
+
+  「jar verified.」と、署名者にアップロード鍵の名前 (`CN=...`) が出れば正しく署名できています
 
 ## 5. Google Play Console に上げる
 
 1. アプリ (パッケージ名 `app.shitate.ime`) の「テストとリリース」から、まず内部テストのトラックを選ぶ
 2. 新しいリリースを作り、`app-release.aab` を上げる。初回は Play アプリ署名の利用に同意する
-3. 内部テストのテスターとして自分を登録し、Play ストアから入れて動きを確かめてから、製品版へ進める
+3. リリースノートを書く。言語ごとにタグで囲む:
+
+   ```
+   <ja-JP>
+   変えたことを 1〜3 行で
+   </ja-JP>
+   ```
+
+4. 「次へ」で出る警告のうち、次の 2 つはこのアプリでは気にしなくてよい (エラーでなければ「保存して公開」へ進める)
+   - 難読化解除ファイル (mapping.txt) が無い: R8 でコードを縮めていない (`isMinifyEnabled = false`) ため
+   - ネイティブのデバッグシンボルについての警告: シンボルの表は AAB に入れている (4. を参照)
+5. 内部テストのテスターのリストに自分の Google アカウント (Play ストアで使うもの) を入れる
+6. 「テスター」の「ウェブで参加」のリンクを端末で開き、「テスターになる」を押す (最初の 1 回だけ)。
+   その後、リンクの先の Play ストアのページから入れる
+7. 動きを確かめてから、製品版へ進める
+
+- 公開した直後は、Play ストアで「アイテムが見つかりません」などのエラーになることがある。
+  数分〜数十分待ってから開き直す
+- 2 回目からは、Play ストアのアプリの更新に出る (出ないときは Play ストアのアプリのページを開き直す)
+
+## 端末に debug 版と Play 版を入れ替えるとき
+
+Play から入れた版は Play アプリ署名の鍵、`assembleDebug` の版は debug の鍵で署名されていて、署名が違います。
+署名が違う版は上から入れられない (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`) ので、入れ替えるには前の版を消します。
+消すと、端末の中の設定・ユーザー辞書・学習も消えます。
+
+- Play 版を入れている端末で試すときは、`versionCode` を上げた AAB を内部テストに上げて、Play から更新するのが早い
+- どうしても入れ替えるときは、先に設定の「バックアップを書き出す」で書き出し、入れ替えた後に「バックアップから戻す」で戻す
 
 ## 端末でリリース版の APK を試すとき
 
