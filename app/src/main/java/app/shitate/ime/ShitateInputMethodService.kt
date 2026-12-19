@@ -702,21 +702,18 @@ class ShitateInputMethodService : InputMethodService() {
     private fun learningOrNull(): Learning? = if (learningOn) LearningStore.get(this) else null
 
     /**
-     * 確定した文節を覚える。選び直した文節 (1 位に出したものと違う) と、もう覚えている読みの文節だけを覚える
-     * (エンジンの 1 位のまま確定した文節は、文脈で変わる 1 位を固定しないように覚えない)
+     * 確定で覚える中身 ([Conversion.learningRecords]): 選び直した文節 (と、もう覚えている読みの文節) の表記、
+     * その頭の語の表記、変えた文節の区切り。覚えないときは空
      */
-    private fun learn(segments: List<Conversion.Segment>) {
-        if (!learnAllowed) return
+    private fun learningRecords(segments: List<Conversion.Segment>, boundaries: List<Pair<String, String>>): List<Pair<String, String>> =
+        if (learnAllowed) Conversion.learningRecords(segments, boundaries, LearningStore.get(this)) else emptyList()
+
+    /** [learningRecords] を覚える */
+    private fun learn(records: List<Pair<String, String>>) {
+        if (!learnAllowed || records.isEmpty()) return
         val l = LearningStore.get(this)
         val day = Learning.today()
-        var changed = false
-        for (s in segments) {
-            if ((s.current != s.initial || l.contains(s.reading)) && Learning.learnable(s.current)) {
-                l.record(s.reading, s.current, day)
-                changed = true
-            }
-        }
-        if (!changed) return
+        for ((reading, surface) in records) l.record(reading, surface, day)
         LearningStore.markDirty()
         mainHandler.removeCallbacks(saveLearning)
         mainHandler.postDelayed(saveLearning, SAVE_DELAY_MS)
@@ -725,8 +722,9 @@ class ShitateInputMethodService : InputMethodService() {
     /** 文節ごとに選んでいる候補をつないで確定する */
     private fun commitConversion() {
         val c = conversion ?: return
-        val undo = CommitUndo(c.text, c, composer.save(), learningSnapshot(c.segments))
-        learn(c.segments)
+        val records = learningRecords(c.segments, c.boundaryChanges())
+        val undo = CommitUndo(c.text, c, composer.save(), learningSnapshot(records))
+        learn(records)
         currentInputConnection?.commitText(c.text, 1)
         history.record(c.segments.map { Reconversion.Piece(it.reading, it.current) })
         lastCommit = undo
@@ -737,8 +735,8 @@ class ShitateInputMethodService : InputMethodService() {
     }
 
     /** 確定で覚える前の学習の中身 (確定を取り消したときに戻す。覚えないときは null) */
-    private fun learningSnapshot(segments: List<Conversion.Segment>): Learning.Snapshot? =
-        if (learnAllowed) LearningStore.get(this).snapshot(segments.map { it.reading }) else null
+    private fun learningSnapshot(records: List<Pair<String, String>>): Learning.Snapshot? =
+        if (learnAllowed) LearningStore.get(this).snapshot(records.map { it.first }) else null
 
     /** 先頭から選んでいる文節までを確定し、残りは変換中のまま続ける (残りが無ければ全体を確定する) */
     private fun commitSegment() {
@@ -750,7 +748,7 @@ class ShitateInputMethodService : InputMethodService() {
             return
         }
         val ic = currentInputConnection ?: return
-        learn(split.segments)
+        learn(learningRecords(split.segments, split.boundaries))
         ic.beginBatchEdit()
         ic.commitText(split.committed, 1)
         history.record(split.segments.map { Reconversion.Piece(it.reading, it.current) })
@@ -811,6 +809,8 @@ class ShitateInputMethodService : InputMethodService() {
         val spanEnd = composer.spanEnd
         val converter = numberConverter
         val worker = engine
+        // 覚えた区切りは裏のスレッドで当てる (Learning は読み書きを順番にするので、裏から読んでよい)
+        val learning = learningOrNull()
         val gen = ++predictionGen
         try {
             predictionExecutor.execute {
@@ -818,11 +818,10 @@ class ShitateInputMethodService : InputMethodService() {
                 if (gen != predictionGen) return@execute
                 val items = worker.completeNow(prefix, MAX_PREDICTIONS)
                 if (gen != predictionGen) return@execute
-                val phrases = converter.convertPhrases(left, prefix, right, keys, spanEnd)
+                val phrases = Conversion.phrasesFor(converter, left, prefix, right, keys, spanEnd, learning)
                 mainHandler.post {
                     // 結果が来るまでに読みが変わった・変換を始めた・確定した: 捨てる
                     if (gen != predictionGen || conversion != null || composer.kana != prefix) return@post
-                    val learning = learningOrNull()
                     val dictionary = UserDictionaryStore.get(this)
                     // 文全体の 1 位 (変換キーを押したときの 1 位と同じ)。読みのまま (ひらがな) なら出さない
                     val sentence = Conversion.previewText(prefix, phrases, learning, dictionary)

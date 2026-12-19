@@ -7,7 +7,9 @@ package app.shitate.ime.conversion
  * - 文節を左右に移り ([focusLeft] / [focusRight])、選んでいる文節の候補を選ぶ ([next] / [prev] / [select])
  * - 選んでいる文節を 1 字縮める・伸ばす ([shrink] / [extend]) と、その文節を変換し直し、後ろは文として変換し直す
  * - 先頭から選んでいる文節までを確定し、残りを変換中のまま続ける ([splitAtFocus])
- * - [learning] があれば、覚えた表記を文節の 1 位にし、候補の並びの前に寄せる
+ * - [learning] があれば、覚えた表記を文節の 1 位にし、候補の並びの前に寄せる。
+ *   文節に覚えた表記が無くても、頭の語 (付属語の前まで) に覚えた表記があれば、それに付属語をつけて 1 位にする。
+ *   覚えた文節の区切りがあれば、エンジンの区切りをその区切りに直す ([phrasesFor])
  * - [dictionary] (ユーザー辞書) があれば、読みがちょうど一致する登録語を候補の並びの前に寄せる
  *   (読み全体が登録語の読みなら、1 つの文節にして登録語を 1 位にする)
  * - [emoji] (絵文字・顔文字の表) があれば、読みがちょうど一致する分をエンジンの候補の後ろに足す
@@ -30,6 +32,8 @@ class Conversion private constructor(
     private val dictionary: UserDictionary? = null,
     /** 絵文字・顔文字の表 (使わなければ null) */
     private val emoji: EmojiTable? = null,
+    /** 変換を始めたときの文節の区切り (読みの頭からの字数。頭と終わりは入れない)。区切りの学習で、変えたところを見る */
+    private val startBounds: Set<Int> = emptySet(),
 ) {
     /** 変換エンジンの窓口 */
     interface Converter {
@@ -40,8 +44,16 @@ class Conversion private constructor(
         fun convertSegment(left: String, reading: String, right: String): List<String>
     }
 
-    /** 文節 1 つ。候補は、フォーカスが来たときにエンジンで引き直して増やす ([loaded]) */
-    class Segment internal constructor(val reading: String, first: String) {
+    /**
+     * 文節 1 つ。候補は、フォーカスが来たときにエンジンで引き直して増やす ([loaded])。
+     * [headLength] / [tail] は、エンジンが文として変換したときの頭の語の読みの長さと付属語の表記 (分からなければ全体と空)
+     */
+    class Segment internal constructor(
+        val reading: String,
+        first: String,
+        internal val headLength: Int = reading.length,
+        internal val tail: String = "",
+    ) {
         /** 文節ができたときに 1 位に出した表記 (確定のときに、選び直したかを見る) */
         val initial: String = first
         var candidates: List<String> = buildCandidates(reading, first, emptyList())
@@ -152,8 +164,24 @@ class Conversion private constructor(
 
     // ---- 文節ごとの確定 ----
 
-    /** [splitAtFocus] の結果: 確定する文字列と、その読みの長さ、変換中のまま残る文節 (残りが無ければ null) */
-    class Split(val committed: String, val readingLength: Int, val rest: Conversion?, val segments: List<Segment>)
+    /**
+     * [splitAtFocus] の結果: 確定する文字列と、その読みの長さ、変換中のまま残る文節 (残りが無ければ null)、
+     * 確定する分にかかる区切りの変更 ([boundaryChanges])
+     */
+    class Split(
+        val committed: String,
+        val readingLength: Int,
+        val rest: Conversion?,
+        val segments: List<Segment>,
+        val boundaries: List<Pair<String, String>> = emptyList(),
+    )
+
+    /**
+     * 変換を始めたときから区切りを変えたところ: (区切り直した範囲の読み, 区切った読みを [Learning.BOUNDARY_SEPARATOR] でつないだもの)。
+     * 範囲は、始めたときといまの両方で区切りになっているところで分ける。範囲の頭が [limit] より前のものだけ
+     */
+    fun boundaryChanges(limit: Int = reading.length): List<Pair<String, String>> =
+        boundaryChanges(reading, startBounds, boundsOf(segs.map { it.reading }), limit)
 
     /**
      * 先頭から選んでいる文節までを確定する分として切り出す。残りの文節は選んでいる候補のまま、
@@ -164,7 +192,9 @@ class Conversion private constructor(
         val committed = head.joinToString("") { it.current }
         val n = head.sumOf { it.reading.length }
         val restSegs = segs.subList(focus + 1, segs.size).toList()
-        if (restSegs.isEmpty()) return Split(committed, n, null, head)
+        // 確定する分にかかる区切りの変更 (後ろの文節にまたがる範囲は、いまの後ろの区切りで覚える)
+        val boundaries = boundaryChanges(limit = n)
+        if (restSegs.isEmpty()) return Split(committed, n, null, head, boundaries)
         // 打ったキーの並びも、確定した読みの分を除いて残りに渡す (分からなければ空)
         val total = segs.sumOf { it.reading.length }
         var restKeys = ""
@@ -176,7 +206,10 @@ class Conversion private constructor(
                 restSpans = IntArray(total - n) { spanEnd[n + it] - cut }
             }
         }
-        return Split(committed, n, Conversion(converter, leftContext + committed, rightContext, restSegs, restKeys, restSpans, learning, dictionary, emoji), head)
+        // 残りは、いまの区切りを始めの区切りとして続ける (ここから変えたところを、次の確定で覚える)
+        val rest = Conversion(converter, leftContext + committed, rightContext, restSegs, restKeys, restSpans, learning, dictionary, emoji,
+            boundsOf(restSegs.map { it.reading }))
+        return Split(committed, n, rest, head, boundaries)
     }
 
     // ---- 文節の移動 ----
@@ -241,7 +274,7 @@ class Conversion private constructor(
     }
 
     private fun phrasesOrWhole(left: String, reading: String, right: String): List<Phrase> =
-        validPhrases(reading, converter.convertPhrases(left, reading, right)) ?: listOf(Phrase(reading, reading))
+        phrasesFor(converter, left, reading, right, learning = learning)
 
     /** 文節 i の左の文脈 (確定済みの文 + 前の文節で選んでいる候補) */
     private fun leftOf(i: Int): String = leftContext + segs.subList(0, i).joinToString("") { it.current }
@@ -265,9 +298,124 @@ class Conversion private constructor(
                 val seg = Segment(reading, learning?.top(reading) ?: word)
                 return Conversion(converter, left, right, listOf(seg), keys, spanEnd, learning, dictionary, emoji)
             }
+            val phrases = phrasesFor(converter, left, reading, right, keys, spanEnd, learning)
+            return Conversion(converter, left, right, phrases.map { segmentOf(it, learning) }, keys, spanEnd, learning, dictionary, emoji,
+                boundsOf(phrases.map { it.reading }))
+        }
+
+        /** 頭の語の学習を使う、頭の語の読みの最短の字数 (1 字の語は、読みが同じ別の語が多すぎるので覚えない) */
+        const val MIN_HEAD = 2
+
+        /**
+         * 読みを文として変換した文節。エンジンが変換できなければ読みのまま (ひらがな) の文節 1 つ。
+         * [learning] に覚えた区切りがあれば、エンジンの区切りをその区切りに直す (直した文節はエンジンで変換し直す)
+         */
+        fun phrasesFor(converter: Converter, left: String, reading: String, right: String,
+                       keys: String = "", spanEnd: IntArray = IntArray(0), learning: Learning? = null): List<Phrase> {
             val phrases = validPhrases(reading, converter.convertPhrases(left, reading, right, keys, spanEnd))
-                ?: listOf(Phrase(reading, reading))
-            return Conversion(converter, left, right, phrases.map { segmentOf(it, learning) }, keys, spanEnd, learning, dictionary, emoji)
+                ?: return listOf(Phrase(reading, reading))
+            return if (learning == null) phrases else applyLearnedBounds(converter, left, right, phrases, learning)
+        }
+
+        /**
+         * エンジンの文節のうち、続いた文節の読みに覚えた区切りがあれば、その区切りに直す (長い範囲から当てる)。
+         * 直した文節は 1 つの文節としてエンジンで変換し直す
+         */
+        private fun applyLearnedBounds(converter: Converter, left: String, right: String, phrases: List<Phrase>, learning: Learning): List<Phrase> {
+            val out = ArrayList<Phrase>()
+            var i = 0
+            while (i < phrases.size) {
+                var next = i + 1
+                var replaced: List<Phrase>? = null
+                for (j in phrases.lastIndex downTo i) {
+                    val span = phrases.subList(i, j + 1)
+                    val spanReading = span.joinToString("") { it.reading }
+                    val parts = learning.top(Learning.BOUNDARY_PREFIX + spanReading)?.split(Learning.BOUNDARY_SEPARATOR) ?: continue
+                    if (parts.any { it.isEmpty() } || parts.joinToString("") != spanReading) continue
+                    next = j + 1
+                    replaced = if (parts == span.map { it.reading }) {
+                        span
+                    } else {
+                        var ctx = left + out.joinToString("") { it.surface }
+                        parts.map { r ->
+                            val p = Phrase(r, converter.convertSegment(ctx, r, right).firstOrNull { it.isNotEmpty() } ?: r)
+                            ctx += p.surface
+                            p
+                        }
+                    }
+                    break
+                }
+                out.addAll(replaced ?: listOf(phrases[i]))
+                i = next
+            }
+            return out
+        }
+
+        /** 文節を作る。1 位は [firstOf] */
+        private fun segmentOf(p: Phrase, learning: Learning?): Segment =
+            Segment(p.reading, firstOf(p, learning), p.headReading, p.tail)
+
+        /** 文節の 1 位: 覚えた表記、無ければ頭の語の覚えた表記 + エンジンの付属語、無ければエンジンの表記 */
+        private fun firstOf(p: Phrase, learning: Learning?): String {
+            if (learning == null) return p.surface
+            learning.top(p.reading)?.let { return it }
+            if (p.headReading in MIN_HEAD until p.reading.length) {
+                learning.top(p.reading.substring(0, p.headReading))?.let { return it + p.tail }
+            }
+            return p.surface
+        }
+
+        /** 文節の読みの並びから、区切りの位置 (読みの頭からの字数。頭と終わりは入れない) */
+        internal fun boundsOf(readings: List<String>): Set<Int> {
+            val out = HashSet<Int>()
+            var pos = 0
+            for (r in readings.dropLast(1)) {
+                pos += r.length
+                out.add(pos)
+            }
+            return out
+        }
+
+        /** [before] の区切りから [after] の区切りへ変えた範囲 ([boundaryChanges] の中身) */
+        internal fun boundaryChanges(reading: String, before: Set<Int>, after: Set<Int>, limit: Int): List<Pair<String, String>> {
+            val stops = ((before intersect after) + 0 + reading.length).filter { it in 0..reading.length }.sorted()
+            val out = ArrayList<Pair<String, String>>()
+            for (k in 0 until stops.lastIndex) {
+                val p = stops[k]
+                val q = stops[k + 1]
+                if (p >= limit) break
+                val inside = (p + 1) until q
+                val a = before.filter { it in inside }.toSet()
+                val b = after.filter { it in inside }.sorted()
+                if (a == b.toSet()) continue
+                val cuts = listOf(p) + b + q
+                val parts = (0 until cuts.lastIndex).map { reading.substring(cuts[it], cuts[it + 1]) }
+                out.add(reading.substring(p, q) to parts.joinToString(Learning.BOUNDARY_SEPARATOR))
+            }
+            return out
+        }
+
+        /**
+         * 確定したときに覚える中身 (学習の読み → 表記):
+         * - 選び直した文節と、もう覚えている読みの文節の表記 (エンジンの 1 位のままの文節は、文脈で変わる 1 位を固定しないように覚えない)
+         * - その文節の頭の語 (付属語の前まで。読みが [MIN_HEAD] 字以上) の表記。付属語が違う文節にも当てるため
+         * - 変えた文節の区切り ([boundaryChanges])
+         * 英数だけの表記と半角カタカナは覚えない ([Learning.learnable])
+         */
+        fun learningRecords(segments: List<Segment>, boundaries: List<Pair<String, String>>, learning: Learning): List<Pair<String, String>> {
+            val out = ArrayList<Pair<String, String>>()
+            for (s in segments) {
+                val whole = (s.current != s.initial || learning.contains(s.reading)) && Learning.learnable(s.current)
+                if (whole) out.add(s.reading to s.current)
+                val hasHead = s.tail.isNotEmpty() && s.headLength in MIN_HEAD until s.reading.length &&
+                    s.current.length > s.tail.length && s.current.endsWith(s.tail)
+                if (!hasHead) continue
+                val headReading = s.reading.substring(0, s.headLength)
+                val head = s.current.dropLast(s.tail.length)
+                if ((whole || learning.contains(headReading)) && Learning.learnable(head)) out.add(headReading to head)
+            }
+            for ((span, parts) in boundaries) out.add(Learning.BOUNDARY_PREFIX + span to parts)
+            return out
         }
 
         /**
@@ -277,12 +425,8 @@ class Conversion private constructor(
         fun previewText(reading: String, phrases: List<Phrase>, learning: Learning? = null, dictionary: UserDictionary? = null): String {
             dictionary?.lookup(reading)?.firstOrNull()?.let { word -> return learning?.top(reading) ?: word }
             val p = validPhrases(reading, phrases) ?: return reading
-            return p.joinToString("") { learning?.top(it.reading) ?: it.surface }
+            return p.joinToString("") { firstOf(it, learning) }
         }
-
-        /** 文節を作る。覚えた表記があればそれを 1 位にする */
-        private fun segmentOf(p: Phrase, learning: Learning?): Segment =
-            Segment(p.reading, learning?.top(p.reading) ?: p.surface)
 
         /**
          * 読み全体を 1 つの文節にして [text] を出した変換の状態を作る (入力中に F6〜F10 の変換キーを押したとき)。

@@ -22,6 +22,21 @@ class PhrasesTest {
         assertEquals(listOf(Phrase("おちゃを。", "お茶を。")), Phrases.group(words, cls))
     }
 
+    @Test fun headWordIsBeforeAttachedWords() {
+        val words = listOf(w("お", "お", 2), w("ちゃ", "茶", 0), w("を", "を", 1), w("。", "。", 0))
+        val p = Phrases.group(words, cls).single()
+        assertEquals(3, p.headReading)   // おちゃ (接頭詞も頭の語に入れる)
+        assertEquals(2, p.headSurface)   // お茶
+        assertEquals("を。", p.tail)
+        val suru = Phrases.group(listOf(w("べんきょう", "勉強", 3), w("する", "する", 4)), cls).single()
+        assertEquals("する", suru.tail)
+        assertEquals(5, suru.headReading)
+        // 付属語が無い文節は全体が頭の語
+        val noun = Phrases.group(listOf(w("ほん", "本", 0)), cls).single()
+        assertEquals("", noun.tail)
+        assertEquals(2, noun.headReading)
+    }
+
     @Test fun suruVerbAttachesToSahenNoun() {
         val words = listOf(w("べんきょう", "勉強", 3), w("する", "する", 4))
         assertEquals(listOf(Phrase("べんきょうする", "勉強する")), Phrases.group(words, cls))

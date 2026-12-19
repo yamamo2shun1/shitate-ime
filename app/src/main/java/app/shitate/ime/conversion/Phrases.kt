@@ -1,7 +1,29 @@
 package app.shitate.ime.conversion
 
 /** 文節 1 つ (読みと表記) */
-data class Phrase(val reading: String, val surface: String)
+data class Phrase(val reading: String, val surface: String) {
+    /**
+     * 頭の語 (自立語。接頭詞がつけばそれも) の読みと表記の長さ。後ろが付属語 (助詞・助動詞など)。
+     * 付属語が無い・分からないときは全体。学習で、付属語が違う文節にも頭の語の表記を当てるのに使う
+     * (比べるとき (equals) には入れない)
+     */
+    var headReading: Int = reading.length
+        private set
+    var headSurface: Int = surface.length
+        private set
+
+    /** 頭の語の読み・表記の長さを決める。長さが合わなければ全体のまま */
+    fun withHead(headReading: Int, headSurface: Int): Phrase {
+        if (headReading in 1..reading.length && headSurface in 1..surface.length) {
+            this.headReading = headReading
+            this.headSurface = headSurface
+        }
+        return this
+    }
+
+    /** 付属語の表記 (無ければ空) */
+    val tail: String get() = surface.substring(headSurface)
+}
 
 /**
  * エンジンの 1 位の候補の語を文節 (自立語 + 付属語) にまとめる。
@@ -40,6 +62,8 @@ object Phrases {
     fun group(words: List<Word>, posClass: (Int) -> Char): List<Phrase> {
         val readings = ArrayList<StringBuilder>()
         val surfaces = ArrayList<StringBuilder>()
+        val headReadings = ArrayList<Int>()   // 文節の頭の語の読みの長さ (付属語の前まで)
+        val headSurfaces = ArrayList<Int>()
         var inTail = false   // いまの文節の付属語の部分に入った
         words.forEachIndexed { i, w ->
             var attach = false
@@ -52,14 +76,23 @@ object Phrases {
             if ((attach || head) && readings.isNotEmpty()) {
                 readings.last().append(w.reading)
                 surfaces.last().append(w.surface)
-                if (!head) inTail = true
+                if (head) {
+                    headReadings[headReadings.lastIndex] += w.reading.length
+                    headSurfaces[headSurfaces.lastIndex] += w.surface.length
+                } else {
+                    inTail = true
+                }
             } else {
                 readings.add(StringBuilder(w.reading))
                 surfaces.add(StringBuilder(w.surface))
+                headReadings.add(w.reading.length)
+                headSurfaces.add(w.surface.length)
                 inTail = false
             }
         }
-        return readings.indices.map { Phrase(readings[it].toString(), surfaces[it].toString()) }
+        return readings.indices.map {
+            Phrase(readings[it].toString(), surfaces[it].toString()).withHead(headReadings[it], headSurfaces[it])
+        }
     }
 
     /** 品詞の表から分類を引く関数を作る (表の外・-1 は自立語) */

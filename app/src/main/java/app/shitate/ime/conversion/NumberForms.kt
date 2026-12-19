@@ -127,7 +127,7 @@ class FullWidthNumberConverter(private val inner: Conversion.Converter) : Conver
         return phrases.map { p ->
             val r = reading.substring(pos, pos + p.reading.length)
             pos += p.reading.length
-            Phrase(r, if (NumberForms.hasFullDigits(r)) NumberForms.toFull(p.surface) else p.surface)
+            Phrase(r, if (NumberForms.hasFullDigits(r)) NumberForms.toFull(p.surface) else p.surface).withHead(p.headReading, p.headSurface)
         }
     }
 

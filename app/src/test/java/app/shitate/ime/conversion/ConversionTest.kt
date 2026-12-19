@@ -308,4 +308,108 @@ class ConversionTest {
         c.next(); c.next(); c.prevPage(); assertEquals(20, c.focused.index)   // 組の途中ならその組の頭
         c.prevPage(); assertEquals(10, c.focused.index)
     }
+
+    // ---- 頭の語の学習 ----
+
+    private val gakushu = FakeConverter(
+        sentences = mapOf(
+            "がくしゅうについて" to listOf(Phrase("がくしゅうについて", "学修について").withHead(5, 2)),
+            "がくしゅうを" to listOf(Phrase("がくしゅうを", "学修を").withHead(5, 2)),
+            "きがする" to listOf(Phrase("きが", "気が").withHead(1, 1), Phrase("する", "する")),
+        ),
+        words = mapOf(
+            "がくしゅうについて" to listOf("学修について", "学習について"),
+            "きが" to listOf("気が", "木が"),
+        ),
+    )
+
+    @Test fun headWordIsLearnedAndUsedWithOtherParticles() {
+        val l = Learning()
+        val c = Conversion.start(gakushu, "", "がくしゅうについて", "", learning = l)
+        c.next()   // 学習について を選ぶ
+        assertEquals("学習について", c.text)
+        val records = Conversion.learningRecords(c.segments, c.boundaryChanges(), l)
+        assertEquals(listOf("がくしゅうについて" to "学習について", "がくしゅう" to "学習"), records)
+        records.forEach { (r, s) -> l.record(r, s, 1) }
+        // 付属語が違う文節でも、頭の語の覚えた表記にエンジンの付属語をつけて 1 位にする
+        val c2 = Conversion.start(gakushu, "", "がくしゅうを", "", learning = l)
+        assertEquals("学習を", c2.text)
+        // 入力中の文全体の候補も同じ
+        assertEquals("学習を", Conversion.previewText("がくしゅうを", gakushu.convertPhrases("", "がくしゅうを", ""), l))
+        // そのまま確定すると、頭の語の覚えた中身を新しくする (文節の読みは覚えていないので覚えない)
+        assertEquals(listOf("がくしゅう" to "学習"), Conversion.learningRecords(c2.segments, c2.boundaryChanges(), l))
+    }
+
+    @Test fun oneCharHeadWordIsNotLearned() {
+        val l = Learning()
+        val c = Conversion.start(gakushu, "", "きがする", "", learning = l)
+        c.next()   // 木が
+        assertEquals(listOf("きが" to "木が"), Conversion.learningRecords(c.segments, c.boundaryChanges(), l))
+    }
+
+    @Test fun engineTopIsNotLearned() {
+        val l = Learning()
+        val c = Conversion.start(gakushu, "", "がくしゅうについて", "", learning = l)
+        assertEquals(emptyList<Pair<String, String>>(), Conversion.learningRecords(c.segments, c.boundaryChanges(), l))
+    }
+
+    // ---- 文節の区切りの学習 ----
+
+    private val haisha = FakeConverter(
+        sentences = mapOf(
+            "きょうはいしゃにいく" to listOf(Phrase("きょうはい", "今日はい"), Phrase("しゃにいく", "社に行く")),
+            "いしゃにいく" to listOf(Phrase("いしゃに", "医者に"), Phrase("いく", "行く")),
+        ),
+        words = mapOf(
+            "きょうは" to listOf("今日は"),
+            "いしゃに" to listOf("医者に"),
+            "いく" to listOf("行く"),
+            "きょうはい" to listOf("今日はい"),
+        ),
+    )
+
+    @Test fun changedBoundariesAreLearnedAndApplied() {
+        val l = Learning()
+        val c = Conversion.start(haisha, "", "きょうはいしゃにいく", "", learning = l)
+        assertEquals(listOf("きょうはい", "しゃにいく"), c.segments.map { it.reading })
+        c.shrink()   // きょうは | いしゃに | いく
+        assertEquals("今日は医者に行く", c.text)
+        val changes = c.boundaryChanges()
+        assertEquals(listOf("きょうはいしゃにいく" to "きょうは|いしゃに|いく"), changes)
+        Conversion.learningRecords(c.segments, changes, l).forEach { (r, s) -> l.record(r, s, 1) }
+        // 次は、覚えた区切りで変換する
+        val c2 = Conversion.start(haisha, "", "きょうはいしゃにいく", "", learning = l)
+        assertEquals(listOf("きょうは", "いしゃに", "いく"), c2.segments.map { it.reading })
+        assertEquals("今日は医者に行く", c2.text)
+        // 覚えた区切りのまま確定しても、区切りは変えていないので覚え直さない
+        assertEquals(emptyList<Pair<String, String>>(), c2.boundaryChanges())
+        // 入力中の文全体の候補も、覚えた区切りで作る
+        val phrases = Conversion.phrasesFor(haisha, "", "きょうはいしゃにいく", "", learning = l)
+        assertEquals("今日は医者に行く", Conversion.previewText("きょうはいしゃにいく", phrases, l))
+        // 学習を使わなければ、エンジンの区切りのまま
+        assertEquals(listOf("きょうはい", "しゃにいく"), Conversion.start(haisha, "", "きょうはいしゃにいく", "").segments.map { it.reading })
+    }
+
+    @Test fun boundaryChangesAreSplitAtSharedBoundaries() {
+        // 始め: あい|うえ|おか|きく  いま: あ|いうえ|おか|き|く
+        val reading = "あいうえおかきく"
+        val before = setOf(2, 4, 6)
+        val after = setOf(1, 4, 6, 7)
+        assertEquals(
+            listOf("あいうえ" to "あ|いうえ", "きく" to "き|く"),
+            Conversion.boundaryChanges(reading, before, after, reading.length),
+        )
+        // 確定する分 (頭から 4 字) にかかる範囲だけ
+        assertEquals(listOf("あいうえ" to "あ|いうえ"), Conversion.boundaryChanges(reading, before, after, 4))
+        assertEquals(emptyList<Pair<String, String>>(), Conversion.boundaryChanges(reading, before, before, reading.length))
+    }
+
+    @Test fun splitAtFocusCarriesBoundaryChanges() {
+        val c = Conversion.start(haisha, "", "きょうはいしゃにいく", "")
+        c.shrink()   // きょうは | いしゃに | いく
+        val s = c.splitAtFocus()
+        assertEquals(listOf("きょうはいしゃにいく" to "きょうは|いしゃに|いく"), s.boundaries)
+        // 残りは、いまの区切りを始めの区切りとして続ける
+        assertEquals(emptyList<Pair<String, String>>(), s.rest!!.boundaryChanges())
+    }
 }

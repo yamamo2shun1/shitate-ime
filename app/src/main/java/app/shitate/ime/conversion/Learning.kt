@@ -9,6 +9,8 @@ package app.shitate.ime.conversion
  *
  * 読みは [maxReadings] 個まで (あふれたら、選んだ回数が少なく長く使っていない読みから捨てる)、
  * 1 つの読みに表記は [MAX_SURFACES] 個まで。保存はタブ区切りの文字列 ([serialize] / [parse])。
+ * 文節の区切りも、[BOUNDARY_PREFIX] をつけた読みに、区切った読みを [BOUNDARY_SEPARATOR] でつないで覚える。
+ * 入力中の候補を裏のスレッドで作るときにも読むので、読み書きはこの中で順番にする (synchronized)。
  * Android に依存しない (単体テストで確かめる)。
  */
 class Learning(private val maxReadings: Int = MAX_READINGS) {
@@ -16,25 +18,25 @@ class Learning(private val maxReadings: Int = MAX_READINGS) {
 
     private val map = HashMap<String, Entry>()
 
-    val size: Int get() = map.size
+    val size: Int @Synchronized get() = map.size
 
     /** 覚えている読みか */
-    fun contains(reading: String): Boolean = map.containsKey(reading)
+    @Synchronized fun contains(reading: String): Boolean = map.containsKey(reading)
 
     /** いちばん新しく選んだ表記 (覚えていなければ null) */
-    fun top(reading: String): String? = map[reading]?.surfaces?.firstOrNull()
+    @Synchronized fun top(reading: String): String? = map[reading]?.surfaces?.firstOrNull()
 
     /** 覚えた表記 (新しい順) */
-    fun surfaces(reading: String): List<String> = map[reading]?.surfaces?.toList().orEmpty()
+    @Synchronized fun surfaces(reading: String): List<String> = map[reading]?.surfaces?.toList().orEmpty()
 
     /** 候補の並びの前に、覚えた表記を新しい順に寄せる (重なりは除く) */
-    fun order(reading: String, candidates: List<String>): List<String> {
+    @Synchronized fun order(reading: String, candidates: List<String>): List<String> {
         val learned = map[reading]?.surfaces ?: return candidates
         return (learned + candidates).distinct()
     }
 
     /** 確定した文節を覚える。表記にタブ・改行があるもの、読みか表記が空のものは覚えない */
-    fun record(reading: String, surface: String, day: Int) {
+    @Synchronized fun record(reading: String, surface: String, day: Int) {
         if (reading.isEmpty() || surface.isEmpty() || reading.any { it == '\t' || it == '\n' } || surface.any { it == '\t' || it == '\n' }) return
         val e = map[reading]
         if (e == null) {
@@ -50,7 +52,7 @@ class Learning(private val maxReadings: Int = MAX_READINGS) {
     }
 
     /** 読みが [prefix] で始まり、それより長い覚えた語の表記 (最近選んだ順に最大 [max] 個) */
-    fun completions(prefix: String, max: Int): List<String> {
+    @Synchronized fun completions(prefix: String, max: Int): List<String> {
         if (prefix.isEmpty() || max <= 0) return emptyList()
         return map.entries
             .filter { it.key.length > prefix.length && it.key.startsWith(prefix) }
@@ -60,15 +62,15 @@ class Learning(private val maxReadings: Int = MAX_READINGS) {
             .take(max)
     }
 
-    fun clear() = map.clear()
+    @Synchronized fun clear() = map.clear()
 
     /** [record] の前の、読みごとの覚えた中身 (確定を取り消したときに [restore] で戻す。覚えていなかった読みは null) */
     class Snapshot internal constructor(internal val entries: Map<String, Triple<List<String>, Int, Int>?>)
 
-    fun snapshot(readings: Collection<String>): Snapshot =
+    @Synchronized fun snapshot(readings: Collection<String>): Snapshot =
         Snapshot(readings.associateWith { r -> map[r]?.let { Triple(it.surfaces.toList(), it.count, it.day) } })
 
-    fun restore(s: Snapshot) {
+    @Synchronized fun restore(s: Snapshot) {
         for ((r, v) in s.entries) {
             if (v == null) map.remove(r) else map[r] = Entry(ArrayList(v.first), v.second, v.third)
         }
@@ -81,7 +83,7 @@ class Learning(private val maxReadings: Int = MAX_READINGS) {
     }
 
     /** 保存する形: 1 行目は見出し、以降は 読み <TAB> 回数 <TAB> 日 <TAB> 表記 (新しい順) … */
-    fun serialize(): String = buildString {
+    @Synchronized fun serialize(): String = buildString {
         append(HEADER).append('\n')
         for ((reading, e) in map) {
             append(reading).append('\t').append(e.count).append('\t').append(e.day)
@@ -93,6 +95,10 @@ class Learning(private val maxReadings: Int = MAX_READINGS) {
     companion object {
         const val MAX_READINGS = 10_000
         const val MAX_SURFACES = 5
+
+        /** 文節の区切りを覚えるときの読みの頭 (かなの読みと分ける) と、区切った読みのつなぎ */
+        const val BOUNDARY_PREFIX = "|"
+        const val BOUNDARY_SEPARATOR = "|"
         private const val HEADER = "# Shitate IME learning v1"
 
         /** [serialize] の形を読む。読めない行は飛ばす */
