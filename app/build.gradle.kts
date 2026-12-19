@@ -23,8 +23,8 @@ android {
         applicationId = "app.shitate.ime"
         minSdk = 26
         targetSdk = 36
-        versionCode = 15
-        versionName = "0.9.0"
+        versionCode = 16
+        versionName = "1.0.0"
         ndk {
             // 実機 (arm64) とエミュレータ (x86_64)
             abiFilters += listOf("arm64-v8a", "x86_64")
