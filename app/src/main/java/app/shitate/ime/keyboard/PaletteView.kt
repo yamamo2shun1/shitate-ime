@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -79,13 +80,21 @@ class PaletteView(
         val tabs = LinearLayout(context).apply { orientation = HORIZONTAL }
         pages().forEachIndexed { i, p ->
             tabs.addView(TextView(context).apply {
-                text = p.title
+                val color = if (i == page) colors.accentText else colors.text
                 gravity = Gravity.CENTER
-                setTextColor(if (i == page) colors.accentText else colors.text)
+                setTextColor(color)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
                 minWidth = dp(48)
                 setPadding(dp(10), 0, dp(10), 0)
-                if (i == page) background = rounded(colors.accent)
+                if (!emoji && p.items.isEmpty()) {
+                    // 最近使った字のページは、見出しの字 (🕐) のかわりに線の時計を描く (帯の 📋・⚙ と同じ線の印にそろえる)
+                    contentDescription = "最近使った字"
+                    val clock = LineIconDrawable(LineIconDrawable.Kind.CLOCK, color, dp(ICON_SIZE), dp(ICON_STROKE).toFloat())
+                    background = if (i == page) LayerDrawable(arrayOf(rounded(colors.accent), clock)) else clock
+                } else {
+                    text = p.title
+                    if (i == page) background = rounded(colors.accent)
+                }
                 setOnClickListener {
                     tap(this)
                     page = i
@@ -174,5 +183,9 @@ class PaletteView(
     private companion object {
         /** 1 段に並べる字の数 */
         const val COLUMNS = 8
+
+        /** 見出しの線の時計の大きさと線の太さ (dp。帯の 📋・⚙ と同じ) */
+        const val ICON_SIZE = 20
+        const val ICON_STROKE = 2
     }
 }

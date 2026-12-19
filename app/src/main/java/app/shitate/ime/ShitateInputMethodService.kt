@@ -58,6 +58,7 @@ import app.shitate.ime.keyboard.FlickKeyboardView
 import app.shitate.ime.keyboard.FlowLayout
 import app.shitate.ime.keyboard.KeyboardLayout
 import app.shitate.ime.keyboard.KeyboardPrefs
+import app.shitate.ime.keyboard.LineIconDrawable
 import app.shitate.ime.keyboard.PaletteView
 import app.shitate.ime.keybind.KeyMap
 import app.shitate.ime.keybind.KeyStroke
@@ -1079,80 +1080,6 @@ class ShitateInputMethodService : InputMethodService() {
     }
 
     /** 真ん中に塗りつぶしの三角 (幅 [w]、高さ [h]) を描く。[up] なら上向き (▴)、でなければ下向き (▾) */
-    /** 帯のボタンの線の印 (真ん中に [size] 四方で描く)。クリップボード (📋 のかわり) と歯車 (設定) */
-    private class LineIconDrawable(private val kind: Kind, color: Int, private val size: Int, stroke: Float) : Drawable() {
-        enum class Kind { CLIPBOARD, GEAR }
-
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = color
-            style = Paint.Style.STROKE
-            strokeWidth = stroke
-            strokeJoin = Paint.Join.ROUND
-            strokeCap = Paint.Cap.ROUND
-        }
-        private val path = Path()
-
-        override fun draw(canvas: Canvas) {
-            val cx = bounds.exactCenterX()
-            val cy = bounds.exactCenterY()
-            val s = size.toFloat()
-            path.reset()
-            when (kind) {
-                Kind.CLIPBOARD -> {
-                    // 板 (角丸) と、上のはさみ、中の 2 本の線
-                    val w = s * 0.72f
-                    val h = s * 0.86f
-                    val l = cx - w / 2
-                    val t = cy - h / 2 + s * 0.06f
-                    val r = s * 0.1f
-                    path.addRoundRect(l, t, l + w, t + h, r, r, Path.Direction.CW)
-                    val cw = w * 0.5f
-                    val ch = s * 0.16f
-                    path.addRoundRect(cx - cw / 2, t - ch / 2, cx + cw / 2, t + ch / 2, ch / 3, ch / 3, Path.Direction.CW)
-                    canvas.drawPath(path, paint)
-                    val x0 = l + w * 0.25f
-                    val x1 = l + w * 0.75f
-                    canvas.drawLine(x0, t + h * 0.42f, x1, t + h * 0.42f, paint)
-                    canvas.drawLine(x0, t + h * 0.66f, x1, t + h * 0.66f, paint)
-                }
-                Kind.GEAR -> {
-                    // 歯が 8 つの歯車の輪郭と、真ん中の穴
-                    val outer = s * 0.48f
-                    val inner = s * 0.36f
-                    val teeth = 8
-                    val step = (2 * Math.PI / teeth)
-                    for (i in 0 until teeth) {
-                        val a = i * step
-                        // 歯の先 (outer) を step の 40%、根元 (inner) を残りにする
-                        val pts = listOf(
-                            a - step * 0.30 to inner, a - step * 0.16 to outer,
-                            a + step * 0.16 to outer, a + step * 0.30 to inner,
-                        )
-                        for ((j, pt) in pts.withIndex()) {
-                            val x = cx + (pt.second * Math.cos(pt.first)).toFloat()
-                            val y = cy + (pt.second * Math.sin(pt.first)).toFloat()
-                            if (i == 0 && j == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                        }
-                    }
-                    path.close()
-                    canvas.drawPath(path, paint)
-                    canvas.drawCircle(cx, cy, s * 0.15f, paint)
-                }
-            }
-        }
-
-        override fun setAlpha(alpha: Int) {
-            paint.alpha = alpha
-        }
-
-        override fun setColorFilter(colorFilter: ColorFilter?) {
-            paint.colorFilter = colorFilter
-        }
-
-        @Deprecated("Deprecated in Java")
-        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
-    }
-
     private class TriangleDrawable(color: Int, private val up: Boolean, private val w: Int, private val h: Int) : Drawable() {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
         private val path = Path()
