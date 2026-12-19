@@ -19,6 +19,7 @@ import java.util.concurrent.Executors
  * 動作確認用の画面 (設定画面ができるまでの仮のもの)。
  * - IME を有効にする・選ぶボタンと、物理キーで打って試す欄
  * - 変換エンジン: 左の文脈と読みを入れて「変換」を押すと、候補・語の区切り・時間を表示する
+ *   (開発用なので debug 版だけ。Play に出すリリース版では出さず、エンジンも開かない)
  */
 class EngineTestActivity : ThemedActivity() {
     // エンジンは 1 つのスレッドから使う
@@ -63,6 +64,12 @@ class EngineTestActivity : ThemedActivity() {
         // 物理キーで打って試す欄
         ui.header(root, "打って試す")
         ui.add(ui.group(root), field("ここで外付けキーボードで打って試す"))
+
+        // ここから下 (変換エンジンを試す欄) は開発用なので、リリース版では出さない
+        if (!BuildConfig.DEBUG) {
+            setContentView(scroll)
+            return
+        }
 
         // 変換エンジン: 左の文脈と読みを入れて変換する
         ui.header(root, "変換エンジン")
