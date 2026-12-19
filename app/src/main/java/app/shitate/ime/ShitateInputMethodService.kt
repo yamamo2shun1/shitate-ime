@@ -175,6 +175,10 @@ class ShitateInputMethodService : InputMethodService() {
 
     /** 候補の帯の下に空ける高さ (ナビゲーションバーの分。画面のキーボードを出しているときは 0) */
     private var barBottomInset = 0
+    /** IME の窓の下端に重なるナビゲーションバーの高さ (帯に届いた最後の値) */
+    private var navBottom = 0
+    /** 帯の下の余白と設定のボタンの幅を、画面のキーボードを出している形で付けたか (まだ付けていなければ null) */
+    private var barSoftApplied: Boolean? = null
     private var inputView: View? = null
 
     // ---- 画面のキーボード ----
@@ -396,6 +400,16 @@ class ShitateInputMethodService : InputMethodService() {
 
     override fun onEvaluateFullscreenMode(): Boolean = false
 
+    /**
+     * 入力欄が IME を出すよう求めたときに、窓を出すか。既定では、外付けキーボードがあって画面のキーボードを出さないときは出さない。
+     * それだと、画面のキーボードを出したまま外付けキーボードをつないだときに窓ごと閉じ、候補の帯も消えるので、
+     * 外付けキーボードのときも窓を出す (画面のキーボードは出さず、帯だけを出す。パスワードなどの欄では帯を出さないので既定のまま)
+     */
+    override fun onShowInputRequested(flags: Int, configChange: Boolean): Boolean {
+        if (!onEvaluateInputViewShown() && !passthrough) return true
+        return super.onShowInputRequested(flags, configChange)
+    }
+
     override fun onComputeInsets(outInsets: Insets) {
         super.onComputeInsets(outInsets)
         // 候補の帯を出しているときは、アプリの画面を帯の上端までにする (画面のキーボードのときも、帯だけのときも)。
@@ -404,6 +418,9 @@ class ShitateInputMethodService : InputMethodService() {
         // (isInputViewShown は物理キーボードで入力の画面が出ていないときも true を返すので、画面そのものを見る)
         val bar = candidateBar ?: return
         if (!bar.isShown) return
+        // 画面のキーボードを出した・閉じた (外付けキーボードをつないだ・外した) ときに、帯の下の余白と設定のボタンを付け直す
+        // (画面のキーボードが出たかどうかを知らせる呼び出しは無いので、窓を並べ直すたびに呼ばれるここで見る)
+        if (softKeyboardShown() != barSoftApplied) bar.post { applyBarForKeyboard() }
         val loc = IntArray(2)
         bar.getLocationInWindow(loc)
         // アプリの画面を帯の上端までにする (既定のままだと帯がアプリの下端のボタンなどに重なる)。
@@ -974,27 +991,19 @@ class ShitateInputMethodService : InputMethodService() {
             background = LineIconDrawable(LineIconDrawable.Kind.CLIPBOARD, colors.text, dp(ICON_SIZE), dp(ICON_STROKE) / 1f)
             setOnClickListener { toggleClip() }
         }
-        bar.addView(clipButton, LinearLayout.LayoutParams(dp(48), MATCH_PARENT))
-        bar.addView(settingsButton, LinearLayout.LayoutParams(dp(56), MATCH_PARENT))
-        // 設定のボタンを、真下の画面のキーボードの ⌫ の列と同じ幅にして、⌫ の真上に置く
-        // (帯とキーボードは同じ幅。画面の端から離し、⌫ と横にずれて押し間違えないように)
-        bar.addOnLayoutChangeListener { v, l, _, r, _, ol, _, or, _ ->
-            if (r - l == or - ol) return@addOnLayoutChangeListener
-            val button = settingsButton ?: return@addOnLayoutChangeListener
-            val w = FlickKeyboardView.sideColumnWidth(r - l)
-            if (button.layoutParams.width != w) {
-                button.layoutParams = button.layoutParams.apply { width = w }
-                v.post { button.requestLayout() }
-            }
+        bar.addView(clipButton, LinearLayout.LayoutParams(dp(BAR_BUTTON_WIDTH), MATCH_PARENT))
+        bar.addView(settingsButton, LinearLayout.LayoutParams(dp(BAR_BUTTON_WIDTH), MATCH_PARENT))
+        // 帯の幅が変わったら、設定のボタンの幅を合わせ直す ([applySettingsButtonWidth])
+        bar.addOnLayoutChangeListener { _, l, _, r, _, ol, _, or, _ ->
+            if (r - l != or - ol) applySettingsButtonWidth()
         }
         // IME の窓の下端にはシステムのナビゲーションバー (戻る・入力方法の切り替えのボタン) が重なるので、その分だけ上げる。
         // ジェスチャーナビゲーションでは navigationBars がジェスチャーの帯の高さしか返さず、
         // IME が描くボタンの帯 (候補をタップしようとして押してしまう) は tappableElement の方に入る
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             bar.setOnApplyWindowInsetsListener { v, insets ->
-                // 画面のキーボードを出しているときは、キーボードの方が下端の分を空ける
-                barBottomInset = if (onEvaluateInputViewShown()) 0 else navigationBottom(insets)
-                applyBarPadding()
+                navBottom = navigationBottom(insets)
+                applyBarForKeyboard()
                 insets
             }
         }
@@ -1004,13 +1013,53 @@ class ShitateInputMethodService : InputMethodService() {
         return bar
     }
 
+    /**
+     * 画面のキーボードを、いま実際に出しているか。外付けキーボードを外した直後は、画面のキーボードを使える
+     * ([onEvaluateInputViewShown] が true) が、入力欄をタップするまで帯だけを出していることがあるので、出ているかも見る
+     */
+    private fun softKeyboardShown(): Boolean = onEvaluateInputViewShown() && isInputViewShown
+
+    /**
+     * 帯の下の余白と設定のボタンの幅を、画面のキーボードを出しているかに合わせる。
+     * 画面のキーボードを出しているときは、キーボードの方が下端 (ナビゲーションバー) の分を空ける。
+     * 出していないときは、帯の下にナビゲーションバーの分を空け、帯が戻る・入力方法の切り替えのボタンに重ならないようにする
+     */
+    private fun applyBarForKeyboard() {
+        val soft = softKeyboardShown()
+        barSoftApplied = soft
+        barBottomInset = if (soft) 0 else navBottom
+        applySettingsButtonWidth()
+        applyBarPadding()
+    }
+
+    /**
+     * 設定のボタンの幅。画面のキーボードを出しているときは、真下の ⌫ の列と同じ幅にして ⌫ の真上に置く
+     * (帯とキーボードは同じ幅。画面の端から離し、⌫ と横にずれて押し間違えないように)。
+     * 外付けキーボードのときは下に ⌫ が無いので、📋 と同じ幅に詰める
+     */
+    private fun applySettingsButtonWidth() {
+        val bar = candidateBar ?: return
+        val button = settingsButton ?: return
+        val w = if (softKeyboardShown()) {
+            if (bar.width == 0) return   // 幅が決まったら、帯の幅の変化で呼び直される
+            FlickKeyboardView.sideColumnWidth(bar.width)
+        } else {
+            dp(BAR_BUTTON_WIDTH)
+        }
+        if (button.layoutParams.width != w) {
+            button.layoutParams = button.layoutParams.apply { width = w }
+            bar.post { button.requestLayout() }
+        }
+    }
+
     /** 帯の右端の 📋 と ⚙ / ▾ を、いまの状態に合わせる (外付けキーボードのときは ▾ を出さない) */
     private fun updateSettingsButton() {
         // 📋 は何も打っていないときだけ (パスワードなどの欄では出さない)
         clipButton?.visibility = if (canShowClip()) View.VISIBLE else View.GONE
         val button = settingsButton ?: return
-        val soft = onEvaluateInputViewShown()
+        val soft = softKeyboardShown()
         button.visibility = if (soft || !hasCandidates()) View.VISIBLE else View.GONE
+        applyBarForKeyboard()
         val candidates = soft && hasCandidates()
         // ▾ / ▴ は文字だと下に寄るので、三角を描いてボタンの真ん中 (隣の候補の文字と同じ高さ) に置く
         button.text = ""
@@ -2049,6 +2098,9 @@ class ShitateInputMethodService : InputMethodService() {
         /** 帯のクリップボードと設定の線の印の大きさと線の太さ (dp) */
         const val ICON_SIZE = 20
         const val ICON_STROKE = 2
+
+        /** 帯のクリップボードのボタンと、外付けキーボードのときの設定のボタンの幅 (dp) */
+        const val BAR_BUTTON_WIDTH = 48
 
         /** 直接入力の英単語の予測で、カーソルの前を読む字の数 (これより長い英単語には予測を出さない) */
         const val DIRECT_WORD_CONTEXT = 48
