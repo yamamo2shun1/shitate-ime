@@ -2,11 +2,11 @@
 
 # Shitate IME
 
-Androidで物理キーボードをストレスなく使えるようにすることを最優先に考えた日本語入力（IME）です。  
+Android で物理キーボードをストレスなく使えるようにすることを最優先に考えた日本語入力 (IME) です。  
 ローマ字テーブルとキーバインド設定を自由に細かく設定することが可能で、日本語入力環境を自分専用に仕立て上げることが可能です。  
 かな漢字変換には [shunti IME](https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next) の変換エンジンを使っています。
 
-現在、Google Playでのリリースに向けて現在、開発中です (v0.7.1)。
+現在、Google Play でのリリースに向けて開発中です (v0.7.1)。
 
 ## できること
 
