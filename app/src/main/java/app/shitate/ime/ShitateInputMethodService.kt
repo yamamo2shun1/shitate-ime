@@ -3,6 +3,7 @@ package app.shitate.ime
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.Configuration
+import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.Paint
@@ -10,6 +11,7 @@ import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
 import android.inputmethodservice.InputMethodService.Insets
 import android.os.Build
@@ -30,6 +32,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ScrollView
@@ -58,6 +61,8 @@ import app.shitate.ime.keyboard.FlickDirection
 import app.shitate.ime.keyboard.FlickKeyboardView
 import app.shitate.ime.keyboard.FlowLayout
 import app.shitate.ime.keyboard.KeyboardLayout
+import app.shitate.ime.keyboard.KeyboardFit
+import app.shitate.ime.keyboard.KeyboardFrame
 import app.shitate.ime.keyboard.KeyboardPrefs
 import app.shitate.ime.keyboard.KeySound
 import app.shitate.ime.keyboard.LineIconDrawable
@@ -165,6 +170,14 @@ class ShitateInputMethodService : InputMethodService() {
 
     /** 候補の帯の 📋 (入力前に、クリップボードの履歴と定型文を出す) */
     private var clipButton: TextView? = null
+
+    /** 広い画面で、キーボードの横の空いた側に出す欄 ([sideMode]): モード・読み・📋・⚙ の行と、候補を折り返して並べるところ */
+    private var sideModeLabel: TextView? = null
+    private var sideModifierLabel: TextView? = null
+    private var sideLead: TextView? = null
+    private var sideClipButton: View? = null
+    private var sideScroll: ScrollView? = null
+    private var sideFlow: FlowLayout? = null
 
     /**
      * 候補の帯に並べているクリップボードの履歴と定型文 (外付けキーボードの帯の 📋・キー設定の ShowClipboard)。
@@ -322,7 +335,8 @@ class ShitateInputMethodService : InputMethodService() {
         learnAllowed = learningOn && !passthrough &&
             (attribute.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) == 0
         // 物理キーボードのときは入力の画面 (ソフトキーボード) が出ないので、候補の帯でモード・変換前の文字列・候補を見せる
-        setCandidatesViewShown(!passthrough)
+        // (広い画面で画面のキーボードを出すときは、帯の代わりに横の欄に出す)
+        applyCandidatesShown(force = true)
         updateViews()
     }
 
@@ -332,6 +346,9 @@ class ShitateInputMethodService : InputMethodService() {
         if (appliedAppearance != null && appliedAppearance != KeyboardPrefs.appearanceKey(this, isNight())) {
             setInputView(onCreateInputView())
         }
+        applyCandidatesShown()
+        // 全画面入力の上の部分も、いまの配色で塗り直す (設定で配色を変えた・端末の明るさが変わったとき)
+        applyExtractColors()
         // 画面のキーボードの面: パスワード・数字の欄はかなを使わない (数字の欄は数字の面)。それ以外はモードに合わせる
         val cls = info.inputType and InputType.TYPE_MASK_CLASS
         // ほかの IME を使っていた間にコピーした最後の 1 件を履歴に拾う (パスワードなどの欄では読まない)
@@ -405,7 +422,69 @@ class ShitateInputMethodService : InputMethodService() {
         }
     }
 
-    override fun onEvaluateFullscreenMode(): Boolean = false
+    /**
+     * 全画面入力 (上に、打っている欄の中身を大きく出す) にするか。高さの足りない横画面 (スマートフォン) で画面のキーボードを出すときだけ
+     * (アプリの欄がキーボードに隠れないように。Gboard と同じ)。Android の既定と同じく、横画面で、欄が全画面入力を断っていないとき。
+     * 外付けキーボードのとき (帯だけ) や、縦画面・高さのある広い画面 (折りたたみを開いたとき) では使わない
+     */
+    override fun onEvaluateFullscreenMode(): Boolean =
+        onEvaluateInputViewShown() && resources.configuration.screenHeightDp < FULLSCREEN_MAX_HEIGHT_DP &&
+            super.onEvaluateFullscreenMode()
+
+    /** 全画面入力の上の部分 (欄の写しと「次へ」などのボタン)。[applyExtractColors] で塗る */
+    private var extractView: View? = null
+
+    override fun onCreateExtractTextView(): View {
+        val v = super.onCreateExtractTextView()
+        extractView = v
+        applyExtractColors()
+        return v
+    }
+
+    /**
+     * 全画面入力の上の部分を、画面のキーボードの配色で塗る (塗らないと Android の既定の明るい色になる)。
+     * 背景はキーボードの背景、字・カーソル・下線・選んだところはキーボードの字と差し色、「次へ」などのボタンは動作のキーの色
+     */
+    private fun applyExtractColors() {
+        val v = extractView ?: return
+        val c = keyboardColors
+        v.setBackgroundColor(c.background)
+        (v.parent as? View)?.setBackgroundColor(c.background)
+        (v.findViewById<View>(android.R.id.inputExtractEditText) as? EditText)?.apply {
+            setTextColor(c.text)
+            setHintTextColor(c.hint)
+            backgroundTintList = ColorStateList.valueOf(c.accent)
+            highlightColor = (c.accent and 0x00FFFFFF) or 0x66000000
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                textCursorDrawable = GradientDrawable().apply {
+                    setColor(c.accent)
+                    setSize(dp(2), 0)
+                }
+            }
+        }
+        v.findViewById<View>(android.R.id.inputExtractAction)?.let { b ->
+            b.backgroundTintList = ColorStateList.valueOf(c.actionKey)
+            (b as? TextView)?.setTextColor(c.text)
+        }
+    }
+
+    /**
+     * 広い画面で画面のキーボードを出しているか。このときはキーボードの幅を抑えて片側に寄せ、上の候補の帯の代わりに
+     * 反対の側の空いたところ (横の欄) にモード・読み・候補・📋・⚙ を出す ([KeyboardFrame])
+     */
+    private fun sideMode(): Boolean =
+        onEvaluateInputViewShown() && resources.configuration.screenWidthDp >= KeyboardFit.WIDE_MIN_DP
+
+    /** いま候補の帯を出しているか ([applyCandidatesShown] で決めた値。まだ決めていなければ null) */
+    private var candidatesShown: Boolean? = null
+
+    /** 候補の帯を出すか隠すかを合わせる: 手を加えない欄と、横の欄を出しているときは隠す */
+    private fun applyCandidatesShown(force: Boolean = false) {
+        val want = !passthrough && !sideMode()
+        if (!force && want == candidatesShown) return
+        candidatesShown = want
+        setCandidatesViewShown(want)
+    }
 
     /**
      * 入力欄が IME を出すよう求めたときに、窓を出すか。既定では、外付けキーボードがあって画面のキーボードを出さないときは出さない。
@@ -419,6 +498,10 @@ class ShitateInputMethodService : InputMethodService() {
 
     override fun onComputeInsets(outInsets: Insets) {
         super.onComputeInsets(outInsets)
+        // 外付けキーボードをつないだ・外した、画面を回したときに、候補の帯と横の欄のどちらを出すかを合わせ直す
+        if (candidatesShown != null && (!passthrough && !sideMode()) != candidatesShown) mainHandler.post { applyCandidatesShown() }
+        // 全画面入力のときは既定のまま (上の打っている欄と「次へ」などのボタンもタッチできるように)
+        if (isFullscreenMode) return
         // 候補の帯を出しているときは、アプリの画面を帯の上端までにする (画面のキーボードのときも、帯だけのときも)。
         // 候補の帯だけを出しているとき (物理キーボード) は、帯の全体をタッチできるようにし、アプリの画面を帯の上までにする。
         // 既定のままだと、IME が描くナビゲーションバーの帯しかタッチを受けず、候補をタップできない
@@ -543,9 +626,10 @@ class ShitateInputMethodService : InputMethodService() {
     }
 
     private fun updateModifierLabel() {
-        val label = modifierLabel ?: return
-        label.text = modifiers.labels.joinToString(" ")
-        label.visibility = if (modifiers.isEmpty) View.GONE else View.VISIBLE
+        for (label in listOfNotNull(modifierLabel, sideModifierLabel)) {
+            label.text = modifiers.labels.joinToString(" ")
+            label.visibility = if (modifiers.isEmpty) View.GONE else View.VISIBLE
+        }
     }
 
     private fun currentState(): ImeState = when {
@@ -1050,7 +1134,7 @@ class ShitateInputMethodService : InputMethodService() {
         val button = settingsButton ?: return
         val w = if (softKeyboardShown()) {
             if (bar.width == 0) return   // 幅が決まったら、帯の幅の変化で呼び直される
-            FlickKeyboardView.sideColumnWidth(bar.width)
+            FlickKeyboardView.sideColumnWidth(KeyboardFit.contentWidth(bar.width, resources.displayMetrics.density))
         } else {
             dp(BAR_BUTTON_WIDTH)
         }
@@ -1064,6 +1148,7 @@ class ShitateInputMethodService : InputMethodService() {
     private fun updateSettingsButton() {
         // 📋 は何も打っていないときだけ (パスワードなどの欄では出さない)
         clipButton?.visibility = if (canShowClip()) View.VISIBLE else View.GONE
+        sideClipButton?.visibility = if (canShowClip()) View.VISIBLE else View.INVISIBLE
         val button = settingsButton ?: return
         val soft = softKeyboardShown()
         button.visibility = if (soft || !hasCandidates()) View.VISIBLE else View.GONE
@@ -1347,7 +1432,7 @@ class ShitateInputMethodService : InputMethodService() {
     private fun updateCandidateList() {
         val list = candidateList ?: return
         val flow = candidateFlow ?: return
-        if (!hasCandidates() || !onEvaluateInputViewShown()) candidatesExpanded = false
+        if (!hasCandidates() || !onEvaluateInputViewShown() || sideMode()) candidatesExpanded = false
         if (!candidatesExpanded) {
             if (list.visibility != View.GONE) {
                 list.visibility = View.GONE
@@ -1426,7 +1511,9 @@ class ShitateInputMethodService : InputMethodService() {
         appliedAppearance = KeyboardPrefs.appearanceKey(this, isNight())
         val flick = FlickKeyboardView(this, flickListener).apply {
             colors = c
-            heightScale = KeyboardPrefs.heightPercent(this@ShitateInputMethodService) / 100f
+            // 設定の高さに、縦の空きが少ない画面 (スマートフォンの横画面) で低くする分を掛ける
+            heightScale = KeyboardPrefs.heightPercent(this@ShitateInputMethodService) / 100f *
+                KeyboardFit.heightFit(resources.configuration.screenHeightDp, FlickKeyboardView.STANDARD_ROWS_HEIGHT_DP)
             showAllLabels = KeyboardPrefs.allLabels(this@ShitateInputMethodService)
             showPreview = KeyboardPrefs.preview(this@ShitateInputMethodService)
             vibrate = KeyboardPrefs.vibrate(this@ShitateInputMethodService)
@@ -1445,7 +1532,11 @@ class ShitateInputMethodService : InputMethodService() {
         flick.bottomInset = dp(KEYBOARD_BOTTOM_GAP)
         palette.bottomInset = dp(KEYBOARD_BOTTOM_GAP)
         clip.bottomInset = dp(KEYBOARD_BOTTOM_GAP)
-        val root = FrameLayout(this).apply { setBackgroundColor(c.background) }
+        // 広い画面 (横画面・折りたたみを開いたとき) では、キーボードの幅を抑えて設定の側に寄せる
+        val root = KeyboardFrame(this).apply {
+            setBackgroundColor(c.background)
+            side = KeyboardPrefs.side(this@ShitateInputMethodService)
+        }
         root.addView(flick, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(palette, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(clip, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
@@ -1459,6 +1550,10 @@ class ShitateInputMethodService : InputMethodService() {
             addView(flow, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
         root.addView(list, FrameLayout.LayoutParams(MATCH_PARENT, 0))
+        // 広い画面で、キーボードの横の空いた側に出す欄 (狭い画面では枠が隠す)
+        val side = createSidePanel()
+        root.addView(side, FrameLayout.LayoutParams(0, 0))
+        root.sidePanel = side
         // IME の窓の下端に重なるナビゲーションバーの分だけ、キーボードの下を空ける (候補の帯と同じ理由)。
         // さらに余白を足し、一番下の段のキー (↵ など) とナビゲーションバーの入力方法の切り替えボタンを離す
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -1468,6 +1563,7 @@ class ShitateInputMethodService : InputMethodService() {
                 palette.bottomInset = bottom
                 clip.bottomInset = bottom
                 flow.setPadding(0, 0, 0, bottom)
+                side.setPadding(side.paddingLeft, side.paddingTop, side.paddingRight, bottom)
                 insets
             }
         }
@@ -1477,6 +1573,7 @@ class ShitateInputMethodService : InputMethodService() {
         candidateList = list
         candidateFlow = flow
         flow.setPadding(0, 0, 0, dp(KEYBOARD_BOTTOM_GAP))
+        side.setPadding(side.paddingLeft, side.paddingTop, side.paddingRight, dp(KEYBOARD_BOTTOM_GAP))
         inputView = root
         refreshKeyboard()
         return root
@@ -1982,82 +2079,167 @@ class ShitateInputMethodService : InputMethodService() {
     private fun updateViews() {
         val label = if (mode == Mode.KANA) "あ" else "A"
         modeLabel?.text = label
+        sideModeLabel?.text = label
         updateModifierLabel()
         refreshKeyboard()
         updateSettingsButton()
         updateCandidateList()
-        val row = candidateRow ?: return
-        row.removeAllViews()
-        // クリップボードの履歴と定型文を並べている (番号つき。選んでいるものに色を付け、タップで入れる)
+        val content = barContent()
+        candidateRow?.let { renderBar(it, content) }
+        renderSide(content)
+    }
+
+    /** 帯・横の欄の候補 1 つ ([onLongClick] があれば長押しで呼ぶ) */
+    private class BarChip(val text: String, val selected: Boolean, val onLongClick: ((View) -> Unit)?, val onClick: () -> Unit)
+
+    /** 帯・横の欄に並べる中身: 先頭の字 ([lead]。打ちかけの読みか案内。[leadHint] なら案内の色) と、番号つきの候補 */
+    private class BarContent(val lead: String?, val leadHint: Boolean, val chips: List<BarChip>)
+
+    /**
+     * いまの帯の中身: クリップボードの履歴と定型文 (タップで入れる)、変換中なら選んでいる文節の候補 (タップでその文節までを確定)、
+     * 入力中なら打ちかけ (かなの読み、または英単語) と予測 (タップで確定)。何も打っていなければ案内
+     */
+    private fun barContent(): BarContent {
         clipChoices?.let { items ->
-            if (items.isEmpty()) {
-                row.addView(TextView(this).apply {
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, barSp(16f))
-                    isSingleLine = true
-                    setTextColor(colors.hint)
-                    text = getString(R.string.clip_bar_empty)
-                })
-                candidateScroll?.scrollTo(0, 0)
-                return
-            }
-            var selectedView: View? = null
-            items.forEachIndexed { i, text ->
-                val chip = candidateChip(i, ClipText.preview(text, CLIP_PREVIEW_CHARS), i == clipIndex) { pickClip(text) }
-                row.addView(chip, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-                if (i == clipIndex) selectedView = chip
-            }
-            val sel = selectedView
-            if (sel == null) candidateScroll?.scrollTo(0, 0)
-            else candidateScroll?.post { candidateScroll?.smoothScrollTo(maxOf(0, sel.left - dp(20)), 0) }
-            return
+            if (items.isEmpty()) return BarContent(getString(R.string.clip_bar_empty), true, emptyList())
+            return BarContent(null, false, items.mapIndexed { i, text ->
+                BarChip(ClipText.preview(text, CLIP_PREVIEW_CHARS), i == clipIndex, null) { pickClip(text) }
+            })
         }
         val c = conversion
         if (c == null) {
-            // 打ちかけ (かなの読み、または英字の面の英単語)。無ければ案内
             val typing = when {
                 alphaWord.isNotEmpty() -> alphaWord.toString()
                 directWord.isNotEmpty() -> directWord
                 else -> composer.display
             }
-            row.addView(TextView(this).apply {
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, barSp(16f))
-                isSingleLine = true
-                setTextColor(if (typing.isEmpty()) colors.hint else colors.text)
-                text = typing.ifEmpty {
-                    getString(if (mode == Mode.KANA) R.string.ime_hint_kana else R.string.ime_hint_direct)
-                }
+            if (typing.isEmpty()) {
+                return BarContent(getString(if (mode == Mode.KANA) R.string.ime_hint_kana else R.string.ime_hint_direct), true, emptyList())
+            }
+            return BarContent(typing, false, predictions.items.mapIndexed { i, text ->
+                BarChip(text, i == predictions.index, { v -> showForgetMenu(v, i, text) }) { pickPrediction(i) }
             })
-            if (typing.isEmpty() || predictions.isEmpty) {
-                candidateScroll?.scrollTo(0, 0)
-                return
-            }
-            // 読みの後ろに予測の候補を番号つきで並べる。タップでその候補を確定する
-            val pad = dp(10)
-            var selectedView: View? = null
-            predictions.items.forEachIndexed { i, text ->
-                val chip = candidateChip(i, text, i == predictions.index, { v -> showForgetMenu(v, i, text) }) { pickPrediction(i) }
-                row.addView(chip, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { if (i == 0) marginStart = pad })
-                if (i == predictions.index) selectedView = chip
-            }
-            val sel = selectedView
-            if (sel == null) candidateScroll?.scrollTo(0, 0)
-            else candidateScroll?.post { candidateScroll?.smoothScrollTo(maxOf(0, sel.left - pad * 2), 0) }
-            return
         }
-        // 選んでいる文節の候補を番号つきで並べる。選んでいる候補に色を付け、タップでその候補を選んで、その文節までを確定する
-        val pad = dp(10)
-        var selectedView: View? = null
         val seg = c.focused
-        seg.candidates.forEachIndexed { i, text ->
-            val chip = candidateChip(i, text, i == seg.index, { v -> showForgetMenu(v, i, text) }) {
+        return BarContent(null, false, seg.candidates.mapIndexed { i, text ->
+            BarChip(text, i == seg.index, { v -> showForgetMenu(v, i, text) }) {
                 conversion?.select(i)
                 commitSegment()
             }
-            row.addView(chip, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-            if (i == seg.index) selectedView = chip
+        })
+    }
+
+    /** 候補の帯に [content] を横に並べ、選んでいる候補が見えるように帯を送る */
+    private fun renderBar(row: LinearLayout, content: BarContent) {
+        row.removeAllViews()
+        val pad = dp(10)
+        content.lead?.let { row.addView(leadText(it, content.leadHint)) }
+        var selectedView: View? = null
+        content.chips.forEachIndexed { i, chip ->
+            val v = candidateChip(i, chip.text, chip.selected, chip.onLongClick, chip.onClick)
+            row.addView(v, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { if (i == 0 && content.lead != null) marginStart = pad })
+            if (chip.selected) selectedView = v
         }
-        // 選んでいる候補が見えるように帯を送る
-        selectedView?.let { v -> candidateScroll?.post { candidateScroll?.smoothScrollTo(maxOf(0, v.left - pad * 2), 0) } }
+        val scroll = candidateScroll ?: return
+        val sel = selectedView
+        if (sel == null) scroll.scrollTo(0, 0) else scroll.post { scroll.smoothScrollTo(maxOf(0, sel.left - pad * 2), 0) }
+    }
+
+    /** 横の欄に [content] を出す: 先頭の字は上の行に、候補は折り返して並べ、選んでいる候補が見えるように送る */
+    private fun renderSide(content: BarContent) {
+        val flow = sideFlow ?: return
+        sideLead?.apply {
+            text = content.lead.orEmpty()
+            setTextColor(if (content.leadHint) colors.hint else colors.text)
+        }
+        flow.removeAllViews()
+        var selectedView: View? = null
+        content.chips.forEachIndexed { i, chip ->
+            val v = candidateChip(i, chip.text, chip.selected, chip.onLongClick, chip.onClick).apply {
+                minHeight = dp(SIDE_CHIP_HEIGHT)
+                gravity = Gravity.CENTER
+            }
+            flow.addView(v)
+            if (chip.selected) selectedView = v
+        }
+        val scroll = sideScroll ?: return
+        val sel = selectedView
+        scroll.post { scroll.scrollTo(0, if (sel == null) 0 else maxOf(0, sel.top - dp(8))) }
+    }
+
+    /** 帯の先頭の字 (打ちかけの読みか案内) */
+    private fun leadText(text: String, hint: Boolean): TextView = TextView(this).apply {
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, barSp(16f))
+        isSingleLine = true
+        setTextColor(if (hint) colors.hint else colors.text)
+        this.text = text
+    }
+
+    /**
+     * 横の欄を作る ([sideMode] のとき、キーボードの横の空いた側に出す): 上の行にモード・押している修飾キー・打ちかけの読み・📋・⚙、
+     * その下に候補を折り返して並べる (多ければ縦に送る)
+     */
+    private fun createSidePanel(): LinearLayout {
+        barTextScale = KeyboardPrefs.barTextPercent(this) / 100f
+        val pad = dp(8)
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(BAR_BUTTON_WIDTH)
+        }
+        val mode = TextView(this).apply {
+            setTextColor(colors.text)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, barSp(18f))
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, pad, 0)
+        }
+        val modifier = TextView(this).apply {
+            setTextColor(colors.text)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, barSp(14f))
+            typeface = Typeface.DEFAULT_BOLD
+            isSingleLine = true
+            setPadding(pad / 2, pad / 4, pad / 2, pad / 4)
+            setBackgroundColor(SELECTED_COLOR)
+            visibility = View.GONE
+        }
+        val lead = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, barSp(16f))
+            isSingleLine = true
+            ellipsize = android.text.TextUtils.TruncateAt.START
+        }
+        val clip = TextView(this).apply {
+            contentDescription = getString(R.string.clip_button)
+            background = LineIconDrawable(LineIconDrawable.Kind.CLIPBOARD, colors.text, dp(ICON_SIZE), dp(ICON_STROKE) / 1f)
+            setOnClickListener { toggleClip() }
+        }
+        val gear = TextView(this).apply {
+            contentDescription = getString(R.string.key_settings)
+            background = LineIconDrawable(LineIconDrawable.Kind.GEAR, colors.text, dp(ICON_SIZE), dp(ICON_STROKE) / 1f)
+            setOnClickListener { openSettings() }
+        }
+        header.addView(mode, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        header.addView(modifier, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = pad })
+        header.addView(lead, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        header.addView(clip, LinearLayout.LayoutParams(dp(BAR_BUTTON_WIDTH), dp(BAR_BUTTON_WIDTH)))
+        header.addView(gear, LinearLayout.LayoutParams(dp(BAR_BUTTON_WIDTH), dp(BAR_BUTTON_WIDTH)))
+        val flow = FlowLayout(this)
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(flow, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+        sideModeLabel = mode
+        sideModifierLabel = modifier
+        sideLead = lead
+        sideClipButton = clip
+        sideScroll = scroll
+        sideFlow = flow
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, 0, pad, 0)
+            visibility = View.GONE
+            addView(header, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        }
     }
 
     /** 候補の帯の候補 1 つ (番号つき。選んでいれば色を付ける。[onLongClick] があれば長押しで呼ぶ) */
@@ -2119,6 +2301,12 @@ class ShitateInputMethodService : InputMethodService() {
 
         /** 帯のクリップボードのボタンと、外付けキーボードのときの設定のボタンの幅 (dp) */
         const val BAR_BUTTON_WIDTH = 48
+
+        /** 画面の高さがこれより低い横画面では、画面のキーボードを全画面入力で出す (dp) */
+        const val FULLSCREEN_MAX_HEIGHT_DP = 480
+
+        /** 横の欄の候補の高さ (dp。指で押しやすく) */
+        const val SIDE_CHIP_HEIGHT = 44
 
         /** 直接入力の英単語の予測で、カーソルの前を読む字の数 (これより長い英単語には予測を出さない) */
         const val DIRECT_WORD_CONTEXT = 48

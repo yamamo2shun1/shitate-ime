@@ -25,11 +25,12 @@ import app.shitate.ime.keyboard.FlickKeyboardView
 import app.shitate.ime.keyboard.KeyboardLayout
 import app.shitate.ime.keyboard.KeyboardPalette
 import app.shitate.ime.keyboard.KeyboardPrefs
+import app.shitate.ime.keyboard.KeyboardSide
 import app.shitate.ime.keyboard.KeyboardTheme
 import java.io.IOException
 
 /**
- * 画面のキーボードの見た目: 配色 ([KeyboardTheme]、カスタムなら 5 色) と高さ、候補の帯の字の大きさを選ぶ。
+ * 画面のキーボードの見た目: 配色 ([KeyboardTheme]、カスタムなら 5 色) と高さ、広い画面での置き場所 ([KeyboardSide])、候補の帯の字の大きさを選ぶ。
  * 上に実際のキーボードの見本を出し、選ぶたびに変える。選んだらすぐ保存し、IME は次に入力欄を選んだときから使う。
  * 標準・壁紙の色の見本は、アプリの画面のテーマではなく端末の明るい・暗い表示に合わせる (キーボードと同じ)。
  */
@@ -130,6 +131,14 @@ class KeyboardAppearanceActivity : ThemedActivity() {
         heightGroup.addView(seek, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         heightValue = value
         ui.note(root, getString(R.string.kb_height_desc))
+
+        // 広い画面での置き場所
+        ui.header(root, getString(R.string.kb_side))
+        val sides = KeyboardSide.entries
+        ui.choiceRows(ui.group(root), sides.map { getString(sideLabel(it)) }, sides.indexOf(KeyboardPrefs.side(this))) { i ->
+            KeyboardPrefs.setSide(this, sides[i])
+        }
+        ui.note(root, getString(R.string.kb_side_desc))
 
         // 候補の帯の字の大きさ (外付けキーボードのときの帯にも効く)
         ui.header(root, getString(R.string.kb_bar_text))
@@ -282,6 +291,11 @@ class KeyboardAppearanceActivity : ThemedActivity() {
             return true
         }
         return super.onOptionsItemSelected(item)
+    }
+
+    private fun sideLabel(s: KeyboardSide): Int = when (s) {
+        KeyboardSide.RIGHT -> R.string.kb_side_right
+        KeyboardSide.LEFT -> R.string.kb_side_left
     }
 
     private fun themeLabel(t: KeyboardTheme): Int = when (t) {

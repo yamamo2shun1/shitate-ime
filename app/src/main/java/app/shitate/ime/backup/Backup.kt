@@ -48,6 +48,7 @@ object Backup {
         "keyboard_theme" to Type.STRING,
         "keyboard_custom_colors" to Type.STRING,
         "keyboard_height_percent" to Type.INT,
+        "keyboard_side" to Type.STRING,
         "keyboard_all_labels" to Type.BOOL,
         "keyboard_preview" to Type.BOOL,
         "keyboard_vibrate" to Type.BOOL,

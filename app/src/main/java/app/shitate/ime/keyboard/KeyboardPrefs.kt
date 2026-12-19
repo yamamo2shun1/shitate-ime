@@ -7,7 +7,7 @@ import android.os.Build
 
 /**
  * 画面のキーボードの設定 (アプリの設定 SharedPreferences に保存する): 押していないキーの字の出し方、押したキーの上下左右の字の表示、キーの振動と音、最近使った記号、
- * 配色 ([KeyboardTheme]) と高さ、候補の帯の字の大きさ。
+ * 配色 ([KeyboardTheme]) と高さ、候補の帯の字の大きさ、広い画面での置き場所 ([KeyboardSide])。
  */
 object KeyboardPrefs {
     private const val PREFS = "app_settings"
@@ -20,6 +20,7 @@ object KeyboardPrefs {
     private const val KEY_HEIGHT = "keyboard_height_percent"
     private const val KEY_SOUND = "keyboard_sound"
     private const val KEY_BAR_TEXT = "bar_text_percent"
+    private const val KEY_SIDE = "keyboard_side"
 
     /** キーボードの高さ (標準の高さに対する %) の範囲と刻み */
     const val HEIGHT_MIN = 80
@@ -71,6 +72,13 @@ object KeyboardPrefs {
 
     fun setBarTextPercent(context: Context, percent: Int) {
         prefs(context).edit().putInt(KEY_BAR_TEXT, percent.coerceIn(BAR_TEXT_MIN, BAR_TEXT_MAX)).apply()
+    }
+
+    /** 広い画面で画面のキーボードを寄せる側 (既定は右) */
+    fun side(context: Context): KeyboardSide = KeyboardSide.fromKey(prefs(context).getString(KEY_SIDE, null))
+
+    fun setSide(context: Context, side: KeyboardSide) {
+        prefs(context).edit().putString(KEY_SIDE, side.key).apply()
     }
 
     /** 最近使った記号 (まだ無ければ [initial]) */
@@ -136,7 +144,7 @@ object KeyboardPrefs {
     /** 画面のキーボードの見た目を変える設定をまとめた文字列 (変わったら IME が画面のキーボードを作り直す) */
     fun appearanceKey(context: Context, night: Boolean = systemNight()): String {
         val c = colors(context, night)
-        return listOf(c.background, c.key, c.actionKey, c.pressed, c.text, c.hint, c.accent, c.accentText, heightPercent(context))
+        return listOf(c.background, c.key, c.actionKey, c.pressed, c.text, c.hint, c.accent, c.accentText, heightPercent(context), side(context).key)
             .joinToString(",")
     }
 

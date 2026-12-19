@@ -48,6 +48,7 @@ class BackupTest {
         val settings = mapOf(
             "keyboard_height_percent" to 110,
             "bar_text_percent" to 130,
+            "keyboard_side" to "left",
             "keyboard_sound" to true,
             "learning" to false,
             "keyboard_recent_symbols" to "a\tb\\c\nd",   // タブ・\・改行も戻る

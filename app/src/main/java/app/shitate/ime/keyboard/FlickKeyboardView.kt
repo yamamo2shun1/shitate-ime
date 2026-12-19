@@ -98,7 +98,7 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
 
     private val density = resources.displayMetrics.density
     /** 1 段の標準の高さ (Gboard のキーと同じくらい。低いと上下のキーを押し間違えやすい) */
-    private val baseRowHeight = 66 * density
+    private val baseRowHeight = ROW_DP * density
     private var rowHeight = baseRowHeight.toInt()
 
     /** キーボードの高さの倍率 (設定の「キーボードの高さ」。1 が標準) */
@@ -436,6 +436,10 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
 
     companion object {
         private const val ROWS = 4
+        private const val ROW_DP = 66
+
+        /** 標準の高さ (倍率 1) のときの、段の高さの合計 (dp。ナビゲーションバーの分の余白は入れない) */
+        const val STANDARD_ROWS_HEIGHT_DP = (ROW_DP * ROWS).toFloat()
 
         /** 列の幅の比 (左右の列 : 真ん中の列) */
         private const val SIDE = 1.0f
