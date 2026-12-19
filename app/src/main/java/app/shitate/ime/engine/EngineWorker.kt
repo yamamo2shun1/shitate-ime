@@ -1,8 +1,6 @@
 package app.shitate.ime.engine
 
 import android.content.res.AssetManager
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
 import app.shitate.ime.conversion.Conversion
 import app.shitate.ime.conversion.Phrase
@@ -61,8 +59,6 @@ class EngineWorker(private val assets: AssetManager) : Conversion.Converter {
             e.convert(left.takeLast(LEFT_CONTEXT), reading, max = MAX_CANDIDATES).candidates
         }
 
-    private val mainHandler = Handler(Looper.getMainLooper())
-
     /** 最後にエンジンに入れたユーザー辞書の語 (同じなら入れ直さない)。専用スレッドからだけ触る */
     private var sentForms: List<UserDictionary.Form>? = null
 
@@ -86,25 +82,8 @@ class EngineWorker(private val assets: AssetManager) : Conversion.Converter {
         }
     }
 
-    /**
-     * 予測: 読みが [prefix] で始まる辞書の語 (よく使う順) を引き、結果をメインスレッドで [onResult] に渡す (待たずに戻る)。
-     * まだ開けていないときは空を渡す
-     */
-    fun complete(prefix: String, max: Int, onResult: (List<String>) -> Unit) {
-        try {
-            executor.execute {
-                val r = try {
-                    engine?.complete(prefix, max).orEmpty()
-                } catch (t: Exception) {
-                    Log.w(TAG, "予測できませんでした: $t")
-                    emptyList()
-                }
-                mainHandler.post { onResult(r) }
-            }
-        } catch (_: RejectedExecutionException) {
-            // 閉じた後 (IME の終わり) は何もしない
-        }
-    }
+    /** 予測: 読みが [prefix] で始まる辞書の語 (よく使う順) を引いて結果を待つ (メインスレッド以外から呼ぶ)。まだ開けていないときは空 */
+    fun completeNow(prefix: String, max: Int): List<String> = call(emptyList()) { e -> e.complete(prefix, max) }
 
     /** 専用のスレッドで [block] を動かして結果を待つ。まだ開けていない・時間切れのときは [default] */
     private fun <T> call(default: T, timeoutMs: Long = 2000, block: (KkcEngine) -> T): T {

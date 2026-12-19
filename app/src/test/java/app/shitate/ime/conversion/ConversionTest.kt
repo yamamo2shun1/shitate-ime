@@ -37,6 +37,24 @@ class ConversionTest {
         ),
     )
 
+    @Test fun previewTextMatchesStart() {
+        val phrases = kisha.convertPhrases("", "きしゃのきしゃが", "", "", IntArray(0))
+        assertEquals("貴社の記者が", Conversion.previewText("きしゃのきしゃが", phrases))
+        // 覚えた表記は文節ごとに当てる (変換を始めたときの 1 位と同じ)
+        val l = Learning()
+        l.record("きしゃが", "汽車が", 1)
+        assertEquals("貴社の汽車が", Conversion.previewText("きしゃのきしゃが", phrases, l))
+        assertEquals(Conversion.start(kisha, "", "きしゃのきしゃが", "", learning = l).text,
+            Conversion.previewText("きしゃのきしゃが", phrases, l))
+        // 読み全体がユーザー辞書の語なら、その語
+        val d = UserDictionary()
+        d.add("きしゃのきしゃが", "キシャノキシャガ", UserDictionary.Pos.NOUN)
+        assertEquals("キシャノキシャガ", Conversion.previewText("きしゃのきしゃが", phrases, dictionary = d))
+        // エンジンが変換できない・文節が読みと合わない: 読みのまま
+        assertEquals("きしゃのきしゃが", Conversion.previewText("きしゃのきしゃが", emptyList()))
+        assertEquals("きしゃのきしゃが", Conversion.previewText("きしゃのきしゃが", listOf(Phrase("きしゃ", "記者"))))
+    }
+
     @Test fun learnedTopReplacesFirst() {
         val l = Learning()
         l.record("きしゃが", "汽車が", 1)

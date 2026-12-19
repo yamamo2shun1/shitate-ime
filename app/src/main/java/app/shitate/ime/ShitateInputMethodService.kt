@@ -29,6 +29,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ScrollView
@@ -66,6 +67,8 @@ import app.shitate.ime.romaji.KanaVariants
 import app.shitate.ime.romaji.RomajiComposer
 import app.shitate.ime.romaji.RomajiTable
 import java.io.IOException
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 /**
  * Shitate IME の本体。
@@ -100,6 +103,13 @@ class ShitateInputMethodService : InputMethodService() {
 
     /** 変換に使う窓口: 全角の数字の読みは半角にしてエンジンに渡し、候補の数字を全角に戻す */
     private val numberConverter: Conversion.Converter by lazy { FullWidthNumberConverter(engine) }
+
+    /**
+     * 入力中の予測と文全体の 1 位を引くスレッド (エンジンの結果を待つので、メインスレッドでは引かない)。
+     * 打つたびに頼むので、[predictionGen] が変わった (もっと新しい読みを頼んだ) 頼みは引かずに捨てる
+     */
+    private val predictionExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "predictions") }
+    @Volatile private var predictionGen = 0
     private var mode = Mode.KANA
 
     /** 変換中の状態 (変換していなければ null) */
@@ -256,6 +266,7 @@ class ShitateInputMethodService : InputMethodService() {
         clipListener?.let { getSystemService(ClipboardManager::class.java)?.removePrimaryClipChangedListener(it) }
         mainHandler.removeCallbacks(saveLearning)
         LearningStore.save(this)
+        predictionExecutor.shutdownNow()
         engine.close()
         super.onDestroy()
     }
@@ -613,6 +624,14 @@ class ShitateInputMethodService : InputMethodService() {
 
     // ---- 変換 ----
 
+    /** 変換の左右の文脈: カーソルの前 (入力欄に出ている変換前の文字列 [shownLength] 字を除く) と後ろの文 */
+    private fun conversionContext(ic: InputConnection, shownLength: Int): Pair<String, String> {
+        val before = ic.getTextBeforeCursor(LEFT_CONTEXT + shownLength, 0)?.toString().orEmpty()
+        val left = before.dropLast(shownLength).takeLast(LEFT_CONTEXT)
+        val right = ic.getTextAfterCursor(RIGHT_CONTEXT, 0)?.toString().orEmpty()
+        return left to right
+    }
+
     /** 変換前の文字列を変換エンジンで変換して文節に分け、1 位の候補を入力欄に出す */
     private fun startConversion(form: CharForm? = null) {
         val ic = currentInputConnection ?: return
@@ -624,9 +643,7 @@ class ShitateInputMethodService : InputMethodService() {
             updateComposing()
             return
         }
-        val before = ic.getTextBeforeCursor(LEFT_CONTEXT + shownLength, 0)?.toString().orEmpty()
-        val left = before.dropLast(shownLength).takeLast(LEFT_CONTEXT)
-        val right = ic.getTextAfterCursor(RIGHT_CONTEXT, 0)?.toString().orEmpty()
+        val (left, right) = conversionContext(ic, shownLength)
         conversion = if (form == null) {
             Conversion.start(numberConverter, left, reading, right, composer.keys, composer.spanEnd, learningOrNull(),
                 UserDictionaryStore.get(this), emojiTable)
@@ -773,8 +790,10 @@ class ShitateInputMethodService : InputMethodService() {
     }
 
     /**
-     * 読みで始まる語を引く (待たずに戻り、結果が来たら帯に並べる)。
-     * 結果が来るまでは前の予測を出しておく (打つたびに帯が消えてちらつかないように)
+     * 読みで始まる語と、読み全体を文として変換した 1 位を引く (待たずに戻り、結果が来たら帯に並べる)。
+     * 帯は 文全体の 1 位、覚えた語、ユーザー辞書の語、辞書の語 の順。
+     * 結果が来るまでは前の予測を出しておく (打つたびに帯が消えてちらつかないように)。
+     * ローマ字を打ちかけ (読みが変わらない) のときは引き直さず、前の候補を残す
      */
     private fun requestPredictions() {
         val prefix = composer.kana
@@ -786,14 +805,36 @@ class ShitateInputMethodService : InputMethodService() {
             return
         }
         if (prefix == predictions.prefix) return
-        engine.complete(prefix, MAX_PREDICTIONS) { items ->
-            // 結果が来るまでに読みが変わった・変換を始めた・確定した: 捨てる
-            if (conversion != null || composer.kana != prefix) return@complete
-            // 覚えた語、ユーザー辞書の語の順に前に出す (読みが打った読みで始まるもの)
-            val learned = learningOrNull()?.completions(prefix, MAX_LEARNED_PREDICTIONS).orEmpty()
-            val user = UserDictionaryStore.get(this).completions(prefix, MAX_USER_PREDICTIONS)
-            predictions = Predictions.build(prefix, learned + user + items, MAX_PREDICTIONS)
-            updateViews()
+        val ic = currentInputConnection ?: return
+        val (left, right) = conversionContext(ic, composer.display.length)
+        val keys = composer.keys
+        val spanEnd = composer.spanEnd
+        val converter = numberConverter
+        val worker = engine
+        val gen = ++predictionGen
+        try {
+            predictionExecutor.execute {
+                // もっと新しい読みを頼んでいたら引かない (速く打ったときに古い頼みが溜まらないように)
+                if (gen != predictionGen) return@execute
+                val items = worker.completeNow(prefix, MAX_PREDICTIONS)
+                if (gen != predictionGen) return@execute
+                val phrases = converter.convertPhrases(left, prefix, right, keys, spanEnd)
+                mainHandler.post {
+                    // 結果が来るまでに読みが変わった・変換を始めた・確定した: 捨てる
+                    if (gen != predictionGen || conversion != null || composer.kana != prefix) return@post
+                    val learning = learningOrNull()
+                    val dictionary = UserDictionaryStore.get(this)
+                    // 文全体の 1 位 (変換キーを押したときの 1 位と同じ)。読みのまま (ひらがな) なら出さない
+                    val sentence = Conversion.previewText(prefix, phrases, learning, dictionary)
+                    // 覚えた語、ユーザー辞書の語の順に前に出す (読みが打った読みで始まるもの)
+                    val learned = learning?.completions(prefix, MAX_LEARNED_PREDICTIONS).orEmpty()
+                    val user = dictionary.completions(prefix, MAX_USER_PREDICTIONS)
+                    predictions = Predictions.build(prefix, listOf(sentence) + learned + user + items, MAX_PREDICTIONS)
+                    updateViews()
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            // 閉じた後 (IME の終わり) は何もしない
         }
     }
 

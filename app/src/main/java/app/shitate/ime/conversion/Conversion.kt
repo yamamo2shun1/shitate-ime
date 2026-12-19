@@ -270,6 +270,16 @@ class Conversion private constructor(
             return Conversion(converter, left, right, phrases.map { segmentOf(it, learning) }, keys, spanEnd, learning, dictionary, emoji)
         }
 
+        /**
+         * 入力中に帯の先頭に出す、文全体の 1 位。変換を始めたとき ([start]) の 1 位と同じ決め方で、
+         * エンジンが文として変換した文節 [phrases] から作る (エンジンを待たずに、メインスレッドで覚えた表記などを当てる)
+         */
+        fun previewText(reading: String, phrases: List<Phrase>, learning: Learning? = null, dictionary: UserDictionary? = null): String {
+            dictionary?.lookup(reading)?.firstOrNull()?.let { word -> return learning?.top(reading) ?: word }
+            val p = validPhrases(reading, phrases) ?: return reading
+            return p.joinToString("") { learning?.top(it.reading) ?: it.surface }
+        }
+
         /** 文節を作る。覚えた表記があればそれを 1 位にする */
         private fun segmentOf(p: Phrase, learning: Learning?): Segment =
             Segment(p.reading, learning?.top(p.reading) ?: p.surface)
