@@ -1,0 +1,48 @@
+# push と pull request のたびに、debug 版のビルドと単体テストを流す。
+# 辞書とモデル (engine-assets/、約 110MB) は取得しない: 単体テストには要らず、APK は辞書なしのまま作る
+# (ビルドは警告を出すだけで止めない。app/build.gradle.kts の checkEngineAssets)。
+# リリース版 (AAB) は署名の鍵が要るので、ここでは作らない (docs/release.md の手順で手元で作る)。
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # Gradle の取得物とビルドの結果を次の実行に持ち越す (gradlew の jar の検証もする)
+      - uses: gradle/actions/setup-gradle@v4
+
+      # NDK と CMake は、app/build.gradle.kts の ndkVersion・cmake の version を Android Gradle Plugin が入れる
+      # (gradlew はリポジトリで実行の印が付いていないので bash で動かす)
+      - name: ビルドと単体テスト
+        run: bash ./gradlew :app:assembleDebug :app:testDebugUnitTest --console=plain
+
+      - name: 単体テストの結果を残す
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
+          retention-days: 7
