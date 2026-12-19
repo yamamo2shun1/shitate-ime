@@ -60,7 +60,7 @@ https://github.com/yamamo2shun1/shitate-ime
 | 項目 | ファイル | 備考 |
 | --- | --- | --- |
 | アプリのアイコン (512×512、32 ビット PNG) | [play/icon-512.png](play/icon-512.png) | 角は Play が丸めるので四角のまま |
-| フィーチャー グラフィック (1024×500) | [play/feature-1024x500.png](play/feature-1024x500.png) | |
+| フィーチャー グラフィック (1024×500) | [play/feature-1024x500.png](play/feature-1024x500.png) | 元の HTML は [play/feature-1024x500.html](play/feature-1024x500.html) |
 | スマートフォンのスクリーンショット (2〜8 枚) | [play/screenshots-captioned/](play/screenshots-captioned/) | 見出し付きの方を、番号の順に上げる |
 
 スクリーンショット (1080×2160、24 ビット PNG)。[play/screenshots/](play/screenshots/) が端末で撮ったままの画面で、
@@ -74,6 +74,13 @@ https://github.com/yamamo2shun1/shitate-ime
 6. `06-user-dictionary.png`: ユーザー辞書
 7. `07-phrases.png`: 定型文
 8. `08-input-style.png`: 句読点・記号・スペース
+
+フィーチャー グラフィックは [play/feature-1024x500.html](play/feature-1024x500.html) (アイコンの SVG とアプリ名・一言) を、
+Edge のヘッドレスで 1024×500 の PNG に書き出したもの。文を変えたときは、リポジトリのルートで書き出し直す:
+
+```
+& "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --headless --disable-gpu --hide-scrollbars --force-device-scale-factor=1 --window-size=1024,500 --screenshot="$PWD\docs\play\feature-1024x500.png" "file:///$($PWD -replace '\\','/')/docs/play/feature-1024x500.html"
+```
 
 撮り直すときは、縦持ちで撮り、個人の情報が写らない欄で打つ。Play は長い辺が短い辺の 2 倍までなので、
 1080×2364 の端末なら上のステータスバー (上から 190 px) と下の 14 px を切り取って 1080×2160 にする。
