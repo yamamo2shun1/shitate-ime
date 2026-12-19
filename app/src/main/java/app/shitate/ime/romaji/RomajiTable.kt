@@ -1,7 +1,7 @@
 package app.shitate.ime.romaji
 
 /**
- * ローマ字表。1 行 1 項目の TSV (Google 日本語入力のローマ字テーブルと同じ形):
+ * ローマ字テーブル。1 行 1 項目の TSV (Google 日本語入力のローマ字テーブルと同じ形):
  *
  *     入力 <TAB> 出力 [<TAB> 次の入力に残す文字]
  *

@@ -9,7 +9,7 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /**
- * 学習・ユーザー辞書・定型文・ローマ字表とキー設定・設定の値を 1 つの zip にまとめる形 (Android に依存しないので単体テストできる)。
+ * 学習・ユーザー辞書・定型文・ローマ字テーブルとキーバインド設定・設定の値を 1 つの zip にまとめる形 (Android に依存しないので単体テストできる)。
  *
  * zip の中身:
  * - [MANIFEST]: 「Shitate IME backup」の 1 行目と、形の版 (format)・書き出したアプリの版 (app)

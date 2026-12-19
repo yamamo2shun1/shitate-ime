@@ -41,7 +41,7 @@ class KeyMapTest {
     @Test fun lookupByState() {
         val space = KeyStroke(KeyEvent.KEYCODE_SPACE)
         assertEquals(KeyAction.CONVERT, keyMap.lookup(ImeState.COMPOSITION, space))
-        // 入力前の Space はキー設定に無い (アプリに空白として渡す)
+        // 入力前の Space はキーバインド設定に無い (アプリに空白として渡す)
         assertNull(keyMap.lookup(ImeState.PRECOMPOSITION, space))
         val toggle = KeyStroke(KeyEvent.KEYCODE_SPACE, ctrl = true)
         for (s in ImeState.entries) assertEquals(KeyAction.TOGGLE_MODE, keyMap.lookup(s, toggle))

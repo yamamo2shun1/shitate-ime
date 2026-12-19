@@ -1,6 +1,6 @@
 package app.shitate.ime.keybind
 
-/** IME の状態。キー設定はこの状態ごとに引く (同じ Space でも、入力中なら変換、入力前なら空白) */
+/** IME の状態。キーバインド設定はこの状態ごとに引く (同じ Space でも、入力中なら変換、入力前なら空白) */
 enum class ImeState {
     /** 直接入力 (英字のまま) */
     DIRECT,
@@ -78,7 +78,7 @@ enum class KeyAction {
 }
 
 /**
- * キー設定。1 行 1 項目の TSV:
+ * キーバインド設定。1 行 1 項目の TSV:
  *
  *     状態 <TAB> キー <TAB> 動作
  *

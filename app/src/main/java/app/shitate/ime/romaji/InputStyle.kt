@@ -3,8 +3,8 @@ package app.shitate.ime.romaji
 /**
  * かな入力で打つ句読点・数字・記号・スペースの形 (設定の「句読点・記号・スペース」で選ぶ)。
  *
- * - [punctuation]: ローマ字表が出す「、」「。」を、選んだ組の字にする
- * - [fullWidthDigits] / [fullWidthSymbols]: ローマ字表に無い数字・記号を全角にする (表にある ! ? などは表のとおり)。
+ * - [punctuation]: ローマ字テーブルが出す「、」「。」を、選んだ組の字にする
+ * - [fullWidthDigits] / [fullWidthSymbols]: ローマ字テーブルに無い数字・記号を全角にする (表にある ! ? などは表のとおり)。
  *   数字に続けて打った , . は句読点にせず、数字と同じ幅の , . (全角なら ，．) にする ([numberSeparator])
  * - [fullWidthSpace]: 入力前の Space で全角のスペースを入れる (Shift+Space はその反対)
  *
@@ -31,7 +31,7 @@ data class InputStyle(
         }
     }
 
-    /** ローマ字表が出した文字列の「、」「。」を、選んだ句読点にする */
+    /** ローマ字テーブルが出した文字列の「、」「。」を、選んだ句読点にする */
     fun punctuate(output: String): String {
         if (punctuation == Punctuation.TOUTEN_KUTEN) return output
         return output.map {
@@ -43,7 +43,7 @@ data class InputStyle(
         }.joinToString("")
     }
 
-    /** ローマ字表に無い 1 字の形: 数字・記号 (英字以外の ASCII) を、選んでいれば全角にする */
+    /** ローマ字テーブルに無い 1 字の形: 数字・記号 (英字以外の ASCII) を、選んでいれば全角にする */
     fun literal(c: Char): Char = when {
         c in '0'..'9' -> if (fullWidthDigits) toFullWidth(c) else c
         c in '!'..'~' && !c.isLetter() -> if (fullWidthSymbols) toFullWidth(c) else c

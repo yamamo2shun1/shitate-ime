@@ -3,7 +3,7 @@ package app.shitate.ime.keybind
 import android.view.KeyEvent
 
 /**
- * キーと修飾キーの組み合わせ (「Ctrl+Space」など)。キー設定の表の 1 項目の左側。
+ * キーと修飾キーの組み合わせ (「Ctrl+Space」など)。キーバインド設定の表の 1 項目の左側。
  *
  * 名前との変換 ([parse] / [toString]) は Android の実行時に頼らない (KeyEvent の定数だけを使う) ので、単体テストで確かめられる。
  */

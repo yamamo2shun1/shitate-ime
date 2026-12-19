@@ -81,7 +81,7 @@ import java.util.concurrent.RejectedExecutionException
 /**
  * Shitate IME の本体。
  *
- * - 物理キーボードのキーを [onKeyDown] で受け、キー設定 ([KeyMap]) とローマ字表 ([RomajiTable]) で処理する
+ * - 物理キーボードのキーを [onKeyDown] で受け、キーバインド設定 ([KeyMap]) とローマ字テーブル ([RomajiTable]) で処理する
  * - 変換前の文字列は入力欄に下線つきで出し (setComposingText)、Enter などで確定する
  * - 入力中は読みで始まる語 (予測) を候補の帯に並べ、Tab / ↓ で選んで Enter かタップで確定する
  * - F6〜F10 で読み (変換中は選んでいる文節) をひらがな・カタカナ・半角カタカナ・全角英数・半角英数にする
@@ -97,7 +97,7 @@ import java.util.concurrent.RejectedExecutionException
  *   ← → で文節を移り、Shift+← → で選んでいる文節を縮める・伸ばす。選んでいる文節の候補を候補の帯に並べ、
  *   Space / Shift+Space で選び、Enter か候補のタップで確定する
  *
- * ローマ字表とキー設定は assets の既定のもの (romaji_default.tsv / keymap_default.tsv) に、
+ * ローマ字テーブルとキーバインド設定は assets の既定のもの (romaji_default.tsv / keymap_default.tsv) に、
  * アプリの内部領域 (filesDir) に romaji_user.tsv / keymap_user.tsv があればその項目を上書きで足す。
  * ユーザーの表は設定の画面 ([ConfigEditorActivity]) で編集でき、保存されると次の入力欄から読み直す。
  */
@@ -180,7 +180,7 @@ class ShitateInputMethodService : InputMethodService() {
     private var sideFlow: FlowLayout? = null
 
     /**
-     * 候補の帯に並べているクリップボードの履歴と定型文 (外付けキーボードの帯の 📋・キー設定の ShowClipboard)。
+     * 候補の帯に並べているクリップボードの履歴と定型文 (外付けキーボードの帯の 📋・キーバインド設定の ShowClipboard)。
      * 出していなければ null。矢印・Tab で選び、Enter・数字で入れ、Esc・⌫ でやめる
      */
     private var clipChoices: List<String>? = null
@@ -294,15 +294,15 @@ class ShitateInputMethodService : InputMethodService() {
     /** 読み込んだときのユーザーの表の印 ([UserConfig.stamp])。変わっていたら読み直す */
     private var settingsStamp = ""
 
-    /** ローマ字表とキー設定を読む (既定の表に、ユーザーの表があればその項目を上書きで足す) */
+    /** ローマ字テーブルとキーバインド設定を読む (既定の表に、ユーザーの表があればその項目を上書きで足す) */
     private fun loadSettings() {
         settingsStamp = UserConfig.stamp(this)
         val table = loadTable(ConfigKind.ROMAJI, RomajiTable::parse) { a, b -> a.overriddenBy(b) }
         keyMap = loadTable(ConfigKind.KEYMAP, KeyMap::parse) { a, b -> a.overriddenBy(b) }
-        if (table.errors.isNotEmpty()) Log.w(TAG, "ローマ字表の読めない行: ${table.errors}")
-        if (keyMap.errors.isNotEmpty()) Log.w(TAG, "キー設定の読めない行: ${keyMap.errors}")
+        if (table.errors.isNotEmpty()) Log.w(TAG, "ローマ字テーブルの読めない行: ${table.errors}")
+        if (keyMap.errors.isNotEmpty()) Log.w(TAG, "キーバインド設定の読めない行: ${keyMap.errors}")
         composer = RomajiComposer(table)
-        Log.i(TAG, "ローマ字表 ${table.size} 項目、キー設定 ${keyMap.size} 項目")
+        Log.i(TAG, "ローマ字テーブル ${table.size} 項目、キーバインド設定 ${keyMap.size} 項目")
     }
 
     private fun <T> loadTable(kind: ConfigKind, parse: (String) -> T, merge: (T, T) -> T): T {
@@ -585,7 +585,7 @@ class ShitateInputMethodService : InputMethodService() {
             }
         }
         if (state == ImeState.COMPOSITION || state == ImeState.CONVERSION) {
-            // 入力中・変換中は、キー設定に無いキーもアプリに渡さない (変換前の文字列が崩れないように)
+            // 入力中・変換中は、キーバインド設定に無いキーもアプリに渡さない (変換前の文字列が崩れないように)
             consumedKeys.add(keyCode)
             return true
         }

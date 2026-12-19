@@ -6,7 +6,7 @@ import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
 
 /**
- * ローマ字表・キー設定をファイルに書き出す・ファイルから読み込むときの文字コードと改行の扱い
+ * ローマ字テーブル・キーバインド設定をファイルに書き出す・ファイルから読み込むときの文字コードと改行の扱い
  * (Android に依存しないので単体テストできる)。
  *
  * 書き出しは UTF-8 (BOM なし)・改行は LF。
@@ -15,7 +15,7 @@ import java.nio.charset.CodingErrorAction
  */
 object ConfigFile {
 
-    /** 読み込めるファイルの大きさの上限 (既定のローマ字表は約 3KB なので十分に大きい) */
+    /** 読み込めるファイルの大きさの上限 (既定のローマ字テーブルは約 3KB なので十分に大きい) */
     const val MAX_BYTES = 1_000_000
 
     fun encode(text: String): ByteArray {

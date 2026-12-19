@@ -22,14 +22,14 @@ import app.shitate.ime.keyboard.KeyboardPrefs
  *
  * - Android の設定の「画面キーボード」を開く (Shitate IME を有効にする)
  * - キーボード (入力方法) を切り替える
- * - ローマ字表とキー設定の編集 ([ConfigEditorActivity]) を開く
+ * - ローマ字テーブルとキーバインド設定の編集 ([ConfigEditorActivity]) を開く
  * - 句読点・記号・スペース ([InputStyleActivity]) を開く
  * - ユーザー辞書 ([UserDictionaryActivity]) を開く
  * - 画面のキーボードの配色と高さ・広い画面での置き場所、候補の帯の字の大きさ ([KeyboardAppearanceActivity]) を開く
  * - 画面のキーボードの、押していないキーの上下左右の字・押したキーの上下左右の字の表示とキーの振動・音 ([KeyboardPrefs]) を切り替える
  * - 画面の明るさ ([AppTheme]) を選ぶ
  * - 変換の学習 ([LearningStore]) を使うかを切り替え、覚えた中身を消す
- * - 学習・ユーザー辞書・定型文・ローマ字表とキー設定・設定のバックアップ ([BackupStore]) を書き出す・戻す
+ * - 学習・ユーザー辞書・定型文・ローマ字テーブルとキーバインド設定・設定のバックアップ ([BackupStore]) を書き出す・戻す
  * - ライセンス ([LicenseActivity]) とバージョンを表示し、プライバシーポリシー (GitHub の docs/privacy-policy.md) をブラウザで開く
  *
  * システムの「画面キーボード」の設定 (method.xml の settingsActivity) からも開く。
@@ -65,7 +65,7 @@ class SettingsActivity : ThemedActivity() {
         card.addView(primaryAction, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         card.addView(secondaryAction, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = ui.dp(8) })
 
-        // 入力: ローマ字表とキー設定・句読点など・ユーザー辞書
+        // 入力: ローマ字テーブルとキーバインド設定・句読点など・ユーザー辞書
         ui.header(root, getString(R.string.section_input))
         val input = ui.group(root)
         ui.navRow(input, getString(R.string.menu_edit_config), getString(R.string.menu_edit_config_desc)) {

@@ -27,7 +27,7 @@
             android:exported="true"
             android:label="@string/settings_title" />
 
-        <!-- ローマ字表とキー設定の編集 -->
+        <!-- ローマ字テーブルとキーバインド設定の編集 -->
         <activity
             android:name=".ConfigEditorActivity"
             android:exported="false"

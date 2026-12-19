@@ -26,9 +26,9 @@
     <!-- 設定の編集画面 -->
     <string name="settings_title">Shitate IME の設定</string>
     <string name="settings_open">Shitate IME の設定を開く</string>
-    <string name="settings_editor_title">ローマ字表とキー設定</string>
-    <string name="settings_romaji">ローマ字表</string>
-    <string name="settings_keymap">キー設定</string>
+    <string name="settings_editor_title">入力のカスタマイズ</string>
+    <string name="settings_romaji">ローマ字テーブル</string>
+    <string name="settings_keymap">キーバインド設定</string>
     <string name="settings_help_romaji">1 行に 1 つ: 入力 [Tab] 出力 [Tab] 次の入力に残す文字 (省略可)\n既定の表に上書きで足します (同じ入力はここが勝ちます)。# で始まる行はコメントです。タブは → で表示します。\n例: ci[Tab]き　/　kk[Tab]っ[Tab]k</string>
     <string name="settings_help_keymap">1 行に 1 つ: 状態 [Tab] キー [Tab] 動作\n状態: Direct / Precomposition / Composition / Conversion\n動作: Commit / CommitSegment / Convert / NextCandidate / PrevCandidate / NextCandidatePage / PrevCandidatePage / FocusLeft / FocusRight / ShrinkSegment / ExtendSegment / ToHiragana / ToKatakana / ToHalfKatakana / ToFullAlnum / ToHalfAlnum / ToHalf / Backspace / Cancel / ToggleMode / KanaMode / DirectMode / Reconvert / UndoCommit / ShowClipboard / None\nキーは Ctrl+Space のように修飾キーと + でつなぎます。既定の設定に上書きで足します。タブは → で表示します。\n例: Composition[Tab]Ctrl+Backspace[Tab]ToggleMode</string>
     <string name="settings_editor_hint">(空のときは既定の表だけを使います)</string>
@@ -75,7 +75,7 @@
     <string name="menu_keyboard_settings_desc">Android の設定の「画面キーボード」を開きます。Shitate IME を有効にするときに使います。</string>
     <string name="menu_switch_keyboard">キーボードを切り替える</string>
     <string name="menu_switch_keyboard_desc">使うキーボード (入力方法) を選びます。</string>
-    <string name="menu_edit_config">ローマ字表とキー設定を編集</string>
+    <string name="menu_edit_config">ローマ字テーブルとキーバインド設定を編集</string>
     <string name="menu_edit_config_desc">ローマ字の割り当てと、キーに割り当てる動作を書き換えます。</string>
     <string name="menu_keyboard">画面のキーボード</string>
     <string name="menu_keyboard_all_labels">キーに上下左右の字も出す (オフなら真ん中の字だけ)</string>
@@ -192,14 +192,14 @@
     <string name="section_about">このアプリについて</string>
     <string name="section_backup">バックアップ</string>
     <string name="menu_backup_export">バックアップを書き出す</string>
-    <string name="menu_backup_export_desc">学習・ユーザー辞書・定型文・ローマ字表とキー設定・設定を 1 つのファイル (zip) にまとめて保存します。クリップボードの履歴は入れません。</string>
+    <string name="menu_backup_export_desc">学習・ユーザー辞書・定型文・ローマ字テーブルとキーバインド設定・設定を 1 つのファイル (zip) にまとめて保存します。クリップボードの履歴は入れません。</string>
     <string name="menu_backup_import">バックアップから戻す</string>
     <string name="menu_backup_import_desc">書き出したファイルを選び、いまの中身をそのファイルの中身に置き換えます。</string>
     <string name="backup_exported">バックアップを書き出しました</string>
     <string name="backup_imported">バックアップから戻しました</string>
     <string name="backup_present">あり</string>
     <string name="backup_absent">なし (既定に戻す)</string>
-    <string name="backup_import_confirm">v%1$s で書き出したバックアップです。\n\n・学習: %2$d 項目\n・ユーザー辞書: %3$d 語\n・定型文: %4$d 件\n・ローマ字表: %5$s\n・キー設定: %6$s\n・設定: %7$d 項目\n\nいまの中身は、このファイルの中身に置き換わります (クリップボードの履歴はそのままです)。元には戻せません。置き換えますか？</string>
+    <string name="backup_import_confirm">v%1$s で書き出したバックアップです。\n\n・学習: %2$d 項目\n・ユーザー辞書: %3$d 語\n・定型文: %4$d 件\n・ローマ字テーブル: %5$s\n・キーバインド設定: %6$s\n・設定: %7$d 項目\n\nいまの中身は、このファイルの中身に置き換わります (クリップボードの履歴はそのままです)。元には戻せません。置き換えますか？</string>
     <string name="backup_import_ok">置き換える</string>
 
     <!-- 句読点・記号・スペース -->
@@ -207,11 +207,11 @@
     <string name="style_half">半角</string>
     <string name="style_full">全角</string>
     <string name="style_punctuation">句読点</string>
-    <string name="style_punctuation_desc">ローマ字表で「、」「。」を出すキー (既定は , と .) で入る字です。</string>
+    <string name="style_punctuation_desc">ローマ字テーブルで「、」「。」を出すキー (既定は , と .) で入る字です。</string>
     <string name="style_digits">数字</string>
     <string name="style_digits_desc">かな入力で打つ数字です。数字に続けて打つ , . は句読点にならず、数字と同じ幅の , . (全角なら ，．) になります (3.14、1,000 など)。</string>
     <string name="style_symbols">記号</string>
-    <string name="style_symbols_desc">かな入力で打つ、ローマ字表に無い記号 (( ) @ # など) です。ローマ字表にある記号 (! ? [ ] など) は表のとおりに入ります。</string>
+    <string name="style_symbols_desc">かな入力で打つ、ローマ字テーブルに無い記号 (( ) @ # など) です。ローマ字テーブルにある記号 (! ? [ ] など) はテーブルのとおりに入ります。</string>
     <string name="style_space">スペース</string>
     <string name="style_space_desc">かな入力で、入力前に Space を押したときに入るスペースです。Shift+Space ではその反対が入ります (再変換するものが無いとき)。直接入力では常に半角です。</string>
     <string name="style_note">選んだ形は、次に入力欄を選んだときから使われます。</string>

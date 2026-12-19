@@ -1,4 +1,4 @@
-# Shitate IME の既定のキー設定。
+# Shitate IME の既定のキーバインド設定。
 # 1 行 1 項目: 状態 <TAB> キー <TAB> 動作。# で始まる行と空行は読み飛ばす。
 #   状態: Direct (直接入力) / Precomposition (かな入力・入力前) / Composition (かな入力・入力中) / Conversion (変換中)
 #   キー: Ctrl+Space のように修飾キー (Ctrl / Alt / Shift / Meta) と + でつなぐ
