@@ -1,5 +1,6 @@
 # site/ のページを GitHub Pages (https://shitate.jumbleq.io/) に出す。
 # 画像は docs/ にあるものを、出すときに site/img/ へ写す (リポジトリには 1 つだけ置く)。
+# site/favicon.ico は docs/play/icon-512.png を 16・32・48px に縮めて 1 つにしたもの (アイコンを変えたら作り直す)。
 # リポジトリの Settings → Pages の Source を「GitHub Actions」にしておく。独自ドメイン (shitate.jumbleq.io) も
 # そこで設定する (Actions で出すときは CNAME のファイルは要らない)。
 name: Pages
@@ -11,6 +12,7 @@ on:
       - site/**
       - docs/icon.svg
       - docs/play/feature-1024x500.png
+      - docs/play/icon-512.png
       - docs/play/screenshots-captioned/**
       - .github/workflows/pages.yml
   workflow_dispatch:
@@ -37,6 +39,7 @@ jobs:
           mkdir -p _site/img/screenshots
           cp docs/icon.svg _site/img/icon.svg
           cp docs/play/feature-1024x500.png _site/img/feature.png
+          cp docs/play/icon-512.png _site/img/apple-touch-icon.png
           cp docs/play/screenshots-captioned/*.png _site/img/screenshots/
 
       - uses: actions/configure-pages@v5
