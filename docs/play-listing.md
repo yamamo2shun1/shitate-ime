@@ -1,6 +1,6 @@
 # Google Play の掲載情報と「アプリのコンテンツ」の答え
 
-Play Console に入れる文と、申告の答えをまとめたもの。アプリの中身 (権限・保存するもの・送るもの) を変えたら、ここと [privacy-policy.md](privacy-policy.md) も直す。
+Play Console に入れる文と、申告の答えをまとめたもの。アプリの中身 (権限・保存するもの・送るもの) を変えたら、ここと [privacy-policy.md](privacy-policy.md)、サイトの [site/privacy.html](../site/privacy.html) も直す。
 
 ## メインのストアの掲載情報 (日本語 ja-JP を既定の言語にする)
 

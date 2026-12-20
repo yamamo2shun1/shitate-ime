@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ローマ字テーブルの書き方 | Shitate IME</title>
+<meta name="description" content="Shitate IME のローマ字テーブルの書き方。入力と出力の組を足し替えて、自分の打ち方に合わせた表を作れます。">
+<link rel="icon" href="img/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- docs/romaji-table.md を HTML にしたもの。docs/romaji-table.md を直したら、ここも同じに直す。 -->
+<header class="site-head"><div class="wrap">
+<a class="brand" href="./"><img src="img/icon.svg" alt="" width="34" height="34">Shitate IME</a>
+<nav><a href="romaji-table.html" aria-current="page">ローマ字テーブル</a><a href="keybindings.html">キーバインド設定</a><a href="privacy.html">プライバシー</a><a href="https://github.com/yamamo2shun1/shitate-ime">GitHub</a></nav>
+</div></header>
+<main class="wrap doc">
+<h1>ローマ字テーブルの書き方</h1>
+<p>Shitate IME では、ローマ字のつづりと、それで出るかなの組を、自分で足したり変えたりできます。「c + 母音でか行」「cya できゃ」のように、自分の打ち方に合わせた表を作れます。このページでは、ローマ字テーブルの書き方を説明します。</p>
+<p>ローマ字テーブルは、外付けキーボードでかな入力するときに使います。画面のキーボードのかなのフリックは、ローマ字テーブルを通りません。</p>
+<h2 id="しくみ">しくみ</h2>
+<ul><li>ローマ字テーブルには「既定の表」と「ユーザーの表」があります。<ul><li>既定の表: アプリに入っている表です (<a href="https://github.com/yamamo2shun1/shitate-ime/blob/main/app/src/main/assets/romaji_default.tsv">romaji_default.tsv</a>)。書き換えられません。</li><li>ユーザーの表: 自分で書く表です。最初は空です。</li></ul></li><li>IME は、既定の表にユーザーの表を上書きして使います。同じ入力の行があれば、ユーザーの表が勝ちます。</li><li>そのため、ユーザーの表には、変えたいところと足したいところだけを書けば足ります。</li><li>ユーザーの表を空にして保存すると、既定の表だけに戻ります。</li></ul>
+<h2 id="編集のしかた">編集のしかた</h2>
+<ol><li>アプリの設定で「ローマ字テーブルとキーバインド設定を編集」を開きます。</li><li>上のタブで「ローマ字テーブル」を選びます。</li><li>編集欄に、1 行に 1 つずつ書きます (書き方は次の節)。</li><li>「保存」を押します。次に入力欄を選んだときから使われます。</li></ol>
+<p>編集の画面のボタンは、キーバインド設定と同じです (<a href="keybindings.html#編集のしかた">キーバインド設定の書き方</a>)。「既定の表」で既定の表を出し、長押しで選んでコピーして、ユーザーの表に貼って書き換えることもできます。編集欄の下には、項目の数と、読めない行が出ます。読めない行は使われません。</p>
+<h2 id="1-行の書き方">1 行の書き方</h2>
+<p>1 行に 1 つ、「入力」「出力」と、要るときだけ「次の入力に残す文字」をタブで区切って書きます。Google 日本語入力のローマ字テーブルと同じ形です。</p>
+<pre><code>入力&lt;TAB&gt;出力
+入力&lt;TAB&gt;出力&lt;TAB&gt;次の入力に残す文字</code></pre>
+<div class="table"><table><thead><tr><th>列</th><th>書くもの</th></tr></thead><tbody><tr><td>入力</td><td>打つキーの並び (<code>ka</code>、<code>cya</code>、<code>z/</code> など)</td></tr><tr><td>出力</td><td>出す文字 (<code>か</code>、<code>ちゃ</code>、<code>・</code> など)。2 字以上でもかまいません</td></tr><tr><td>次の入力に残す文字 (省略可)</td><td>出力を出したあと、次の入力の頭に残すキー。「っ」を出す行などで使います</td></tr></tbody></table></div>
+<p>例:</p>
+<pre><code>ca	か
+cya	ちゃ
+kk	っ	k</code></pre>
+<p><code>kk	っ	k</code> は、<code>kk</code> で「っ」を出し、<code>k</code> を次の入力の頭に残します。続けて <code>a</code> を打つと <code>ka</code> になり、<code>kka</code> で「っか」になります。</p>
+<ul><li><code>#</code> で始まる行はコメントです。空の行と一緒に読み飛ばします。</li><li>同じ入力の行が 2 つあれば、後の行が勝ちます。</li><li>入力は小文字で書きます。打つときは、英字の大文字も小文字として表を引きます (<code>KA</code> と打っても <code>ka</code> の行を使います)。</li><li>入力には、英字のほかに数字や記号も使えます (<code>z/</code>、<code>[</code> など)。</li></ul>
+<p>次の行は読めない行になり、使われません:</p>
+<ul><li>タブで区切った「入力」と「出力」が無い行</li><li>列が 4 つ以上ある行</li><li>入力が空の行</li><li>出力も、次の入力に残す文字も空の行</li><li>次の入力に残す文字が、入力と同じ行 (入力が進まなくなるため)</li></ul>
+<h2 id="かなになるまでの流れ">かなになるまでの流れ</h2>
+<p>打ったキーは、次のようにかなになります。</p>
+<ol><li>打ったキーを、まだかなになっていないキーの後ろにつなげます (<code>k</code> のあとに <code>y</code> で <code>ky</code>)。</li><li>それで始まる、もっと長い入力が表にあれば、続きを待ちます。ぴったり合う行があっても待ちます (<code>n</code> のあとは、<code>na</code> などがあるので待ちます)。</li><li>もっと長い入力が無く、ぴったり合う行があれば、その出力を出します。</li><li>どちらも無ければ、それまで待っていたキーを先にかなにしてから (<code>n</code> なら「ん」)、いま打ったキーを打ち直します。待っていたキーに合う行が無ければ、キーのまま出します。</li><li>表に無い 1 字のキーは、そのまま出します。</li></ol>
+<p>変換するときや確定するときに、まだかなになっていないキーがあれば、かなにしきります (最後の <code>n</code> は「ん」になります)。</p>
+<p>そのため、たとえば <code>nn</code> と <code>n</code> の両方の行があると、<code>nn</code> は「ん」1 つになり、<code>n</code> のあとに子音を打つと「ん」になります。</p>
+<h2 id="句読点・数字・記号との関係">句読点・数字・記号との関係</h2>
+<ul><li>出力の「、」「。」は、設定の「句読点・記号・スペース」で選んだ句読点の組 (、。／，．など) に置き換えます。</li><li>表に無い数字・記号は、設定で全角を選んでいれば全角で出します。表にある記号 (既定の表の <code>!</code> → ！ など) は、表のとおりに出します。</li><li>数字のすぐあとに打った <code>,</code> と <code>.</code> は、表を引かずに、数字と同じ幅の <code>,</code> <code>.</code> (全角なら <code>，</code> <code>．</code>) にします (<code>3.14</code>、<code>1,000</code> と打てるように)。</li></ul>
+<h2 id="キーバインド設定との関係">キーバインド設定との関係</h2>
+<ul><li>ローマ字テーブルで使うのは、Ctrl・Alt・Meta を押していない、文字を打つキーです (Shift を押して打つ記号も使えます)。</li><li>Space・Enter・Backspace・矢印などは、キーバインド設定の側で扱います。</li><li>同じキーがキーバインド設定にもあれば、キーバインド設定が勝ちます。</li></ul>
+<h2 id="例">例</h2>
+<h3 id="c-+-母音でか行にする">c + 母音でか行にする</h3>
+<p>既定の表では、<code>ci</code> は「し」、<code>ce</code> は「せ」です。か行にしたいときは、ユーザーの表に書きます。</p>
+<pre><code>ca	か
+ci	き
+cu	く
+ce	け
+co	こ</code></pre>
+<h3 id="よく打つ言葉を短いつづりで出す">よく打つ言葉を短いつづりで出す</h3>
+<p>出力は 2 字以上でもかまいません。既定の表に無い入力を選びます (<code>zo</code> は既定の表で「ぞ」なので、使うと「ぞ」が打てなくなります)。</p>
+<pre><code>@y	よろしくお願いします</code></pre>
+<p>出た文字列は読みに入るので、そのまま Enter で確定します。</p>
+<h3 id="「n」1-つで「ん」にしない">「n」1 つで「ん」にしない</h3>
+<p>既定の表には <code>n	ん</code> があり、<code>n</code> のあとに子音を打つと「ん」になります。これをやめて、「ん」は <code>nn</code> だけで出したいときは、<code>n</code> を <code>n</code> のまま出す行を書きます。</p>
+<pre><code>n	n</code></pre>
+<h3 id="記号を足す">記号を足す</h3>
+<pre><code>z1	①
+z2	②</code></pre>
+<h2 id="ファイルでの保存と共有">ファイルでの保存と共有</h2>
+<ul><li>編集の画面のタイトルの右の「書き出し」で、編集欄の中身をファイル (TSV) に書き出せます。保存していない変更も含めて書き出します。</li><li>「読み込み」で、ファイルの中身を編集欄に入れます。「保存」を押すまで、設定は変わりません。</li><li>書き出すファイルは UTF-8 です。読み込みでは UTF-8・UTF-16 (BOM 付き)・Shift_JIS を読めます (Windows のメモ帳などで作った表も読めます)。</li><li>同じ形なので、Google 日本語入力などで使っているローマ字テーブルを、そのまま読み込んで使えることもあります。</li><li>設定のバックアップ (zip) と Android の自動バックアップにも、ユーザーの表が入ります。</li></ul>
+</main>
+<footer class="site-foot"><div class="wrap">
+<p><a href="./">Shitate IME</a> · <a href="privacy.html">プライバシーポリシー</a> · <a href="https://github.com/yamamo2shun1/shitate-ime">ソースコード (GitHub)</a> · <a href="https://github.com/yamamo2shun1/shitate-ime/issues">問い合わせ (Issues)</a></p>
+<p>© 2026 Shunichi Yamamoto</p>
+</div></footer>
+</body>
+</html>
