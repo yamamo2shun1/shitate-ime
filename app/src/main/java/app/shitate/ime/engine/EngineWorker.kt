@@ -2,6 +2,7 @@ package app.shitate.ime.engine
 
 import android.content.res.AssetManager
 import android.util.Log
+import app.shitate.ime.BuildConfig
 import app.shitate.ime.conversion.Conversion
 import app.shitate.ime.conversion.Phrase
 import app.shitate.ime.conversion.Phrases
@@ -48,7 +49,8 @@ class EngineWorker(private val assets: AssetManager) : Conversion.Converter {
             val seg = r.segments
             val words = Phrases.words(reading, top, seg.ends, seg.lens, seg.lids, seg.rids)
             val phrases = if (words == null) listOf(Phrase(reading, top)) else Phrases.group(words, posClass)
-            Log.d(TAG, "変換 $reading -> ${phrases.joinToString("|") { it.surface }} (%.1f ms)".format((System.nanoTime() - t0) / 1e6))
+            // 読みと変換の結果 (打った内容) はログに出さない。デバッグ版でだけ、かかった時間を出す
+            if (BuildConfig.DEBUG) Log.d(TAG, "変換 (%.1f ms)".format((System.nanoTime() - t0) / 1e6))
             phrases
         }
 
