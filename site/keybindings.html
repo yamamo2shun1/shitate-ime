@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>キーバインド設定の書き方 | Shitate IME</title>
+<meta name="description" content="Shitate IME のキーバインド設定の書き方。外付けキーボードのどのキーで何をするかを、状態ごとに決められます。">
+<link rel="icon" href="img/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- docs/keybindings.md を HTML にしたもの。docs/keybindings.md を直したら、ここも同じに直す。 -->
+<header class="site-head"><div class="wrap">
+<a class="brand" href="./"><img src="img/icon.svg" alt="" width="34" height="34">Shitate IME</a>
+<nav><a href="romaji-table.html">ローマ字テーブル</a><a href="keybindings.html" aria-current="page">キーバインド設定</a><a href="privacy.html">プライバシー</a><a href="https://github.com/yamamo2shun1/shitate-ime">GitHub</a></nav>
+</div></header>
+<main class="wrap doc">
+<h1>キーバインド設定の書き方</h1>
+<p>Shitate IME では、外付けキーボードのどのキーで何をするかを、自分で決められます。このページでは、キーバインド設定の書き方を説明します。</p>
+<h2 id="しくみ">しくみ</h2>
+<ul><li>キーバインド設定には「既定の表」と「ユーザーの表」があります。<ul><li>既定の表: アプリに入っている表です (<a href="https://github.com/yamamo2shun1/shitate-ime/blob/main/app/src/main/assets/keymap_default.tsv">keymap_default.tsv</a>)。書き換えられません。</li><li>ユーザーの表: 自分で書く表です。最初は空です。</li></ul></li><li>IME は、既定の表にユーザーの表を上書きして使います。同じ状態・同じキーの行があれば、ユーザーの表が勝ちます。</li><li>そのため、ユーザーの表には、変えたいところと足したいところだけを書けば足ります。</li><li>ユーザーの表を空にして保存すると、既定の表だけに戻ります。</li></ul>
+<h2 id="編集のしかた">編集のしかた</h2>
+<ol><li>アプリの設定で「ローマ字テーブルとキーバインド設定を編集」を開きます。</li><li>上のタブで「キーバインド設定」を選びます。</li><li>編集欄に、1 行に 1 つずつ書きます (書き方は次の節)。</li><li>「保存」を押します。次に入力欄を選んだときから使われます。</li></ol>
+<p>編集の画面のボタン:</p>
+<div class="table"><table><thead><tr><th>ボタン</th><th>すること</th></tr></thead><tbody><tr><td>Tab</td><td>カーソルの位置にタブを入れます (画面のキーボードではタブを打ちにくいため)。編集欄では、タブは → で表示されます</td></tr><tr><td>既定の表</td><td>既定の表を出します。長押しで選んでコピーし、ユーザーの表に貼って書き換えられます</td></tr><tr><td>取り消し</td><td>保存していない変更を取り消して、保存してある中身に戻します</td></tr><tr><td>保存</td><td>ユーザーの表を保存します</td></tr><tr><td>読み込み・書き出し (タイトルの右)</td><td>ユーザーの表をファイル (TSV) と行き来します。<a href="#ファイルでの保存と共有">ファイルでの保存と共有</a> を見てください</td></tr></tbody></table></div>
+<p>編集欄の下には、項目の数と、読めない行が出ます。読めない行は使われません。</p>
+<h2 id="1-行の書き方">1 行の書き方</h2>
+<p>1 行に 1 つ、「状態」「キー」「動作」の 3 つをタブで区切って書きます。</p>
+<pre><code>状態&lt;TAB&gt;キー&lt;TAB&gt;動作</code></pre>
+<p>例 (かな入力の入力中に、Ctrl+Backspace でかな入力と直接入力を切り替える):</p>
+<pre><code>Composition	Ctrl+Backspace	ToggleMode</code></pre>
+<ul><li><code>#</code> で始まる行はコメントです。空の行と一緒に読み飛ばします。</li><li>状態・キー・動作の名前は、大文字と小文字を区別しません。動作は <code>ToggleMode</code>・<code>toggle_mode</code>・<code>TOGGLE_MODE</code> のどれでも読みます。</li><li>同じ状態・同じキーの行が 2 つあれば、後の行が勝ちます。</li></ul>
+<h2 id="状態">状態</h2>
+<p>同じキーでも、そのときの状態ごとに別の動作を割り当てられます (たとえば Space は、入力中なら変換、変換中なら次の候補)。</p>
+<div class="table"><table><thead><tr><th>名前</th><th>いつ</th></tr></thead><tbody><tr><td><code>Direct</code></td><td>直接入力 (英字のまま打っているとき)</td></tr><tr><td><code>Precomposition</code></td><td>かな入力で、まだ何も打っていないとき (入力前)</td></tr><tr><td><code>Composition</code></td><td>かな入力で、変換前の文字列があるとき (入力中)</td></tr><tr><td><code>Conversion</code></td><td>変換して、候補を選んでいるとき (変換中)</td></tr></tbody></table></div>
+<p>どの状態でも同じにしたいキーは、4 つの状態のそれぞれに 1 行ずつ書きます。</p>
+<h2 id="キーの書き方">キーの書き方</h2>
+<p>修飾キーとキーの名前を <code>+</code> でつなぎます。キーの名前は最後に書きます。</p>
+<pre><code>Ctrl+Space
+Ctrl+Shift+V
+Shift+Left
+F7</code></pre>
+<h3 id="修飾キー">修飾キー</h3>
+<div class="table"><table><thead><tr><th>書き方</th><th>キー</th></tr></thead><tbody><tr><td><code>Ctrl</code> (<code>Control</code> でも可)</td><td>Ctrl</td></tr><tr><td><code>Alt</code></td><td>Alt</td></tr><tr><td><code>Shift</code></td><td>Shift</td></tr><tr><td><code>Meta</code> (<code>Win</code>・<code>Cmd</code>・<code>Super</code> でも可)</td><td>Windows キー・Command キーなど</td></tr></tbody></table></div>
+<ul><li>修飾キーは、書いたものだけを押しているときに合います。<code>Tab</code> と <code>Shift+Tab</code> は別のキーとして扱います。<code>Ctrl+Space</code> は、Ctrl と Shift を押しながら Space を押したときには合いません。</li><li>左右の修飾キーは区別しません。</li><li>Caps Lock は見ません。</li></ul>
+<h3 id="キーの名前">キーの名前</h3>
+<div class="table"><table><thead><tr><th>種類</th><th>書き方</th></tr></thead><tbody><tr><td>英字・数字</td><td><code>A</code>〜<code>Z</code>、<code>0</code>〜<code>9</code></td></tr><tr><td>ファンクションキー</td><td><code>F1</code>〜<code>F12</code></td></tr><tr><td>空白・改行・削除</td><td><code>Space</code>、<code>Enter</code>、<code>NumpadEnter</code> (テンキーの Enter)、<code>Backspace</code>、<code>Delete</code>、<code>Tab</code>、<code>Escape</code></td></tr><tr><td>矢印・移動</td><td><code>Left</code>、<code>Right</code>、<code>Up</code>、<code>Down</code>、<code>Home</code>、<code>End</code>、<code>PageUp</code>、<code>PageDown</code>、<code>Insert</code></td></tr><tr><td>記号</td><td><code>Grave</code> (<code>`</code>)、<code>Minus</code> (-)、<code>Comma</code> (,)、<code>Period</code> (.)、<code>Slash</code> (/)、<code>Semicolon</code> (;)</td></tr><tr><td>日本語キーボード</td><td><code>Henkan</code> (変換)、<code>Muhenkan</code> (無変換)、<code>Eisu</code> (英数)、<code>Kana</code> (かな)、<code>KatakanaHiragana</code> (カタカナ/ひらがな)、<code>ZenkakuHankaku</code> (半角/全角)、<code>Yen</code> (¥)、<code>Ro</code> (ろ)、<code>LanguageSwitch</code></td></tr></tbody></table></div>
+<p>ここに無いキー (<code>=</code>、<code>[</code>、<code>&#x27;</code> など) は、今は割り当てられません。</p>
+<h2 id="動作">動作</h2>
+<div class="table"><table><thead><tr><th>名前</th><th>すること</th><th>使う状態</th></tr></thead><tbody><tr><td><code>Commit</code></td><td>確定します (入力中は変換前の文字列、変換中は選んでいる候補)。直接入力では、選んでいる英単語の予測を入れます</td><td>入力中・変換中・直接入力</td></tr><tr><td><code>CommitSegment</code></td><td>先頭から選んでいる文節までを確定します (残りは変換中のまま)</td><td>変換中</td></tr><tr><td><code>Convert</code></td><td>変換します (変換中なら次の候補)</td><td>入力中・変換中</td></tr><tr><td><code>NextCandidate</code> / <code>PrevCandidate</code></td><td>次の候補・前の候補を選びます (変換中は選んでいる文節の候補、入力中は予測の候補、直接入力は英単語の予測)</td><td>入力中・変換中・直接入力</td></tr><tr><td><code>NextCandidatePage</code> / <code>PrevCandidatePage</code></td><td>候補を 10 個先の組・10 個前の組の頭へ送ります</td><td>変換中</td></tr><tr><td><code>FocusLeft</code> / <code>FocusRight</code></td><td>左の文節・右の文節へ移ります</td><td>変換中</td></tr><tr><td><code>ShrinkSegment</code> / <code>ExtendSegment</code></td><td>選んでいる文節を 1 字縮めます・伸ばします</td><td>変換中</td></tr><tr><td><code>ToHiragana</code></td><td>ひらがなにします (入力中は読み全体、変換中は選んでいる文節。以下の字の種類も同じ)</td><td>入力中・変換中</td></tr><tr><td><code>ToKatakana</code></td><td>全角カタカナにします</td><td>入力中・変換中</td></tr><tr><td><code>ToHalfKatakana</code></td><td>半角カタカナにします</td><td>入力中・変換中</td></tr><tr><td><code>ToFullAlnum</code> / <code>ToHalfAlnum</code></td><td>打ったキーのまま、全角英数・半角英数にします。続けて押すと、大文字・頭だけ大文字に変わっていきます</td><td>入力中・変換中</td></tr><tr><td><code>ToHalf</code></td><td>いま出している字を半角にします (全角英数なら半角英数、ひらがな・カタカナなどなら半角カタカナ)</td><td>入力中・変換中</td></tr><tr><td><code>Backspace</code></td><td>1 字消します (予測を選んでいれば読みに戻り、変換中は変換をやめて読みに戻ります)</td><td>入力中・変換中</td></tr><tr><td><code>Cancel</code></td><td>取り消します (入力中は変換前の文字列を消し、変換中は変換をやめて読みに戻ります)</td><td>入力中・変換中</td></tr><tr><td><code>ToggleMode</code></td><td>かな入力と直接入力を切り替えます (入力中・変換中なら確定してから)</td><td>どの状態でも</td></tr><tr><td><code>KanaMode</code> / <code>DirectMode</code></td><td>かな入力にします・直接入力にします</td><td>どの状態でも</td></tr><tr><td><code>Reconvert</code></td><td>再変換します。選んでいる文字列を、選んでいなければカーソルの前の直前に確定した文字列を変換し直します</td><td>入力前</td></tr><tr><td><code>UndoCommit</code></td><td>確定を取り消します。確定の直後に押すと、確定した文字列を消して変換中 (かなのまま確定したときは入力中) に戻ります</td><td>入力前</td></tr><tr><td><code>ShowClipboard</code></td><td>クリップボードの履歴と定型文を候補の帯に並べます (矢印・Tab で選び、Enter か数字で入れ、Esc でやめる)</td><td>入力前・直接入力</td></tr><tr><td><code>None</code></td><td>何もしません。キーはアプリにも渡しません</td><td>どの状態でも</td></tr></tbody></table></div>
+<p>「使う状態」以外の状態に割り当てても、たいていは何もしません (キーはアプリにも渡しません)。</p>
+<p>次の場合は、何もしない代わりにキーをアプリに渡します:</p>
+<ul><li><code>Reconvert</code>: 選んでいる文字列も、直前に確定した文字列も無いとき</li><li><code>UndoCommit</code>: 確定の直後でないとき</li><li>直接入力の <code>Commit</code>・<code>NextCandidate</code>・<code>PrevCandidate</code>: 英単語の予測が出ていない (<code>Commit</code> は、選んでいない) とき</li></ul>
+<h2 id="表に無いキー">表に無いキー</h2>
+<p>キーバインド設定に無いキーは、次のように扱います。</p>
+<ul><li>かな入力で、Ctrl・Alt・Meta を押していない文字のキー: ローマ字テーブルに沿って打ちます。変換中なら、選んでいる候補を確定してから打ちます</li><li>入力中・変換中のそのほかのキー: 何もしません (変換前の文字列が崩れないように、アプリにも渡しません)</li><li>直接入力・入力前のそのほかのキー: アプリにそのまま渡します</li></ul>
+<p>パスワードの欄・数字だけの欄・端末アプリなどでは、キーバインド設定を使わず、キーをそのままアプリに渡します。</p>
+<h2 id="例">例</h2>
+<h3 id="確定の取り消しを-Ctrl+Backspace-に割り当てる">確定の取り消しを Ctrl+Backspace に割り当てる</h3>
+<p><code>UndoCommit</code> には既定のキーがありません。使うときは、入力前の状態に割り当てます。</p>
+<pre><code>Precomposition	Ctrl+Backspace	UndoCommit</code></pre>
+<h3 id="Emacs-のように-Ctrl+N-/-Ctrl+P-で候補を選ぶ">Emacs のように Ctrl+N / Ctrl+P で候補を選ぶ</h3>
+<pre><code>Composition	Ctrl+N	NextCandidate
+Composition	Ctrl+P	PrevCandidate
+Conversion	Ctrl+N	NextCandidate
+Conversion	Ctrl+P	PrevCandidate</code></pre>
+<h3 id="変換中の-F10-の代わりに、Ctrl+T-で半角英数にする">変換中の F10 の代わりに、Ctrl+T で半角英数にする</h3>
+<pre><code>Conversion	Ctrl+T	ToHalfAlnum</code></pre>
+<h3 id="既定の割り当てを止める">既定の割り当てを止める</h3>
+<p>既定の表にある割り当てを止めたいときは、同じ状態・同じキーに <code>None</code> を書きます。たとえば、入力前の Shift+Space の再変換を止めます。</p>
+<pre><code>Precomposition	Shift+Space	None</code></pre>
+<p><code>None</code> はキーをアプリにも渡しません。既定の割り当てを外して、キーをアプリに渡すようにする書き方は、今はありません。</p>
+<h2 id="ファイルでの保存と共有">ファイルでの保存と共有</h2>
+<ul><li>編集の画面のタイトルの右の「書き出し」で、編集欄の中身をファイル (TSV) に書き出せます。保存していない変更も含めて書き出します。</li><li>「読み込み」で、ファイルの中身を編集欄に入れます。「保存」を押すまで、設定は変わりません。</li><li>書き出すファイルは UTF-8 です。読み込みでは UTF-8・UTF-16 (BOM 付き)・Shift_JIS を読めます (Windows のメモ帳などで作った表も読めます)。</li><li>ほかの端末や、ほかの人と同じ設定を使いたいときに便利です。</li><li>設定のバックアップ (zip) と Android の自動バックアップにも、ユーザーの表が入ります。</li></ul>
+</main>
+<footer class="site-foot"><div class="wrap">
+<p><a href="./">Shitate IME</a> · <a href="privacy.html">プライバシーポリシー</a> · <a href="https://github.com/yamamo2shun1/shitate-ime">ソースコード (GitHub)</a> · <a href="https://github.com/yamamo2shun1/shitate-ime/issues">問い合わせ (Issues)</a></p>
+<p>© 2026 Shunichi Yamamoto</p>
+</div></footer>
+</body>
+</html>
