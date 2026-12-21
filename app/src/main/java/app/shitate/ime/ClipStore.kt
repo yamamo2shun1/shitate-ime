@@ -103,12 +103,14 @@ object ClipHistoryStore {
         if (!on) clear(context) else ignoreCopiesUntilNow(context)
     }
 
-    /** いままでにコピーしたものを、[captureCurrent] で拾わないようにする */
+    /** いままでにコピーしたものを、[captureCurrent] でも [watch] でも拾わないようにする */
     fun ignoreCopiesUntilNow(context: Context) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
-        if (now > prefs.getLong(KEY_IGNORE_UP_TO, 0L)) prefs.edit().putLong(KEY_IGNORE_UP_TO, now).apply()
+        if (now > ignoreUpTo(context)) context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong(KEY_IGNORE_UP_TO, now).apply()
     }
+
+    private fun ignoreUpTo(context: Context): Long =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_IGNORE_UP_TO, 0L)
 
     /** 履歴 (1 時間たったものは消してから返す) */
     fun get(context: Context): ClipHistory {
@@ -153,7 +155,9 @@ object ClipHistoryStore {
 
     /**
      * クリップボードのコピーを聞き始める。止めるときは返した聞き手を [ClipboardManager.removePrimaryClipChangedListener] に渡す。
-     * [skip] が true を返すあいだ (パスワードなどの欄に入力しているとき) のコピーは残さない
+     * [skip] が true を返すあいだ (パスワードなどの欄に入力しているとき) のコピーは残さない。
+     * 同じコピーの知らせが後からもう一度届くことがある (Android 12 以降の文の分類が済んだときなど) ので、
+     * 履歴を消す前などにコピーしたもの ([KEY_IGNORE_UP_TO]) は、ここでも足さない
      */
     fun watch(context: Context, skip: () -> Boolean): ClipboardManager.OnPrimaryClipChangedListener? {
         val cm = context.getSystemService(ClipboardManager::class.java) ?: return null
@@ -164,16 +168,16 @@ object ClipHistoryStore {
                 ignoreCopiesUntilNow(context)
                 return@OnPrimaryClipChangedListener
             }
-            val text = try {
+            val (text, time) = try {
                 val clip = cm.primaryClip ?: return@OnPrimaryClipChangedListener
                 if (isSensitive(clip.description)) return@OnPrimaryClipChangedListener
-                clip.getItemAt(0)?.text?.toString()
+                (clip.getItemAt(0)?.text?.toString() ?: return@OnPrimaryClipChangedListener) to (clip.description?.timestamp ?: 0L)
             } catch (e: Exception) {
                 // 選ばれていない IME などで読めないときは残さない
                 Log.w(TAG, "クリップボードを読めませんでした: $e")
-                null
-            } ?: return@OnPrimaryClipChangedListener
-            if (get(context).add(text, System.currentTimeMillis())) save(context)
+                return@OnPrimaryClipChangedListener
+            }
+            if (get(context).add(text, System.currentTimeMillis(), time, ignoreUpTo(context))) save(context)
         }
         cm.addPrimaryClipChangedListener(listener)
         return listener
@@ -197,8 +201,7 @@ object ClipHistoryStore {
             return
         }
         if (time <= 0L) return
-        val ignoreUpTo = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_IGNORE_UP_TO, 0L)
-        if (get(context).addIfMissing(text, time, System.currentTimeMillis(), ignoreUpTo)) save(context)
+        if (get(context).addIfMissing(text, time, System.currentTimeMillis(), ignoreUpTo(context))) save(context)
     }
 
     private fun isSensitive(d: ClipDescription?): Boolean {

@@ -140,8 +140,12 @@ class ClipHistory(items: List<Item> = emptyList()) {
     val items: List<Item> get() = list
     val size: Int get() = list.size
 
-    /** コピーした文を足す。空・長すぎるものは足さない。足したら true */
-    fun add(text: String, now: Long): Boolean {
+    /**
+     * コピーした文を足す。空・長すぎるもの、[copiedAt] (コピーした時刻。分からなければ 0) が
+     * [ignoreUpTo] まで (消した・残さなかったコピーの通知が遅れて届いたとき) のものは足さない。足したら true
+     */
+    fun add(text: String, now: Long, copiedAt: Long = 0L, ignoreUpTo: Long = 0L): Boolean {
+        if (copiedAt in 1..ignoreUpTo) return false
         if (text.isBlank() || text.length > MAX_LENGTH) return false
         val i = list.indexOfFirst { it.text == text }
         val pinned = i >= 0 && list[i].pinned

@@ -88,6 +88,18 @@ class ClipListsTest {
         assertEquals(10000L, h.items[0].time)
     }
 
+    @Test fun historyAddIgnoresLateNoticeOfClearedCopy() {
+        val h = ClipHistory()
+        // 履歴を消した時刻 (5000) までにコピーしたものの知らせが遅れて届いても足さない
+        assertFalse(h.add("cleared", 9000, copiedAt = 4000, ignoreUpTo = 5000))
+        assertFalse(h.add("same time", 9000, copiedAt = 5000, ignoreUpTo = 5000))
+        assertEquals(0, h.size)
+        // その後のコピーと、コピーした時刻が分からないものは足す
+        assertTrue(h.add("later", 9000, copiedAt = 6000, ignoreUpTo = 5000))
+        assertTrue(h.add("unknown time", 9000, copiedAt = 0, ignoreUpTo = 5000))
+        assertEquals(listOf("unknown time", "later"), h.items.map { it.text })
+    }
+
     @Test fun historyIgnoresCopiesUpToTime() {
         val h = ClipHistory()
         // 履歴を消した時刻 (5000) までにコピーしたものは、クリップボードに残っていても拾わない
