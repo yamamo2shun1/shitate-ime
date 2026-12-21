@@ -370,8 +370,8 @@ class ShitateInputMethodService : InputMethodService() {
         hidePalette()
         // 外付けキーボードをつないだ・外したときに、候補の帯の下の余白と設定のボタンを付け直す
         candidateBar?.requestApplyInsets()
-        updateSettingsButton()
-        refreshKeyboard()
+        // 面が決まったので、帯・横の欄の左の字と案内も合わせる
+        updateViews()
     }
 
     override fun onFinishInput() {
@@ -1118,10 +1118,14 @@ class ShitateInputMethodService : InputMethodService() {
      */
     private fun applyBarForKeyboard() {
         val soft = softKeyboardShown()
+        val changed = soft != barSoftApplied
         barSoftApplied = soft
         barBottomInset = if (soft) 0 else navBottom
         applySettingsButtonWidth()
         applyBarPadding()
+        // 左の字と案内は、画面のキーボードを出しているかで変わる ([shownPage])。
+        // [updateViews] からもここに来るので、変わったときだけ描き直す
+        if (changed) candidateBar?.post { updateViews() }
     }
 
     /**
@@ -1840,7 +1844,7 @@ class ShitateInputMethodService : InputMethodService() {
                 }
             }
             FlickKeyboardView.ActionKey.SYMBOLS -> showPalette()
-            FlickKeyboardView.ActionKey.MODE ->
+            FlickKeyboardView.ActionKey.MODE -> {
                 // かなの面で上: 読みを残したまま数字の面へ (同じかな入力のまま)。それ以外は面を順に替える
                 if (dir == FlickDirection.UP && !passthrough && softPage == SoftPage.KANA) {
                     softPage = SoftPage.NUMBER
@@ -1848,6 +1852,9 @@ class ShitateInputMethodService : InputMethodService() {
                 } else {
                     cyclePage()
                 }
+                // モードが変わらず面だけが替わったときも、帯・横の欄の左の字と案内を合わせる
+                updateViews()
+            }
             FlickKeyboardView.ActionKey.BACKSPACE -> when (state) {
                 ImeState.COMPOSITION, ImeState.CONVERSION -> perform(state, KeyAction.BACKSPACE)
                 else -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
@@ -2077,12 +2084,27 @@ class ShitateInputMethodService : InputMethodService() {
     /** 画面のキーボードのキーを押したときの音 */
     private val keySound by lazy { KeySound(this) }
 
+    /**
+     * 帯・横の欄の左の字と案内に出す面。画面のキーボードを出しているときは、いまの面。
+     * 外付けキーボードのとき (帯だけ) は面が見えないので、モードで決める
+     */
+    private fun shownPage(): SoftPage = when {
+        softKeyboardShown() -> softPage
+        mode == Mode.KANA -> SoftPage.KANA
+        else -> SoftPage.ALPHA
+    }
+
     private fun updateViews() {
-        val label = if (mode == Mode.KANA) "あ" else "A"
+        // モードと面の食い違いをここで合わせるので、左の字はその後に決める
+        refreshKeyboard()
+        val label = when (shownPage()) {
+            SoftPage.KANA -> "あ"
+            SoftPage.ALPHA -> "A"
+            SoftPage.NUMBER -> "1"
+        }
         modeLabel?.text = label
         sideModeLabel?.text = label
         updateModifierLabel()
-        refreshKeyboard()
         updateSettingsButton()
         updateCandidateList()
         val content = barContent()
@@ -2115,7 +2137,12 @@ class ShitateInputMethodService : InputMethodService() {
                 else -> composer.display
             }
             if (typing.isEmpty()) {
-                return BarContent(getString(if (mode == Mode.KANA) R.string.ime_hint_kana else R.string.ime_hint_direct), true, emptyList())
+                val hint = when (shownPage()) {
+                    SoftPage.KANA -> R.string.ime_hint_kana
+                    SoftPage.ALPHA -> R.string.ime_hint_direct
+                    SoftPage.NUMBER -> R.string.ime_hint_number
+                }
+                return BarContent(getString(hint), true, emptyList())
             }
             return BarContent(typing, false, predictions.items.mapIndexed { i, text ->
                 BarChip(text, i == predictions.index, { v -> showForgetMenu(v, i, text) }) { pickPrediction(i) }
