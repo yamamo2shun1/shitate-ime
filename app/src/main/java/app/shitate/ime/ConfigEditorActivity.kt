@@ -1,5 +1,6 @@
 package app.shitate.ime
 
+import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -163,7 +164,8 @@ class ConfigEditorActivity : ThemedActivity() {
         // タイトルの左に「←」を出し、押したら前の画面に戻る (戻る操作が分かりにくいので)
         actionBar?.setDisplayHomeAsUpEnabled(true)
 
-        // 戻るときに保存していない変更があれば確かめる (Android 13 以降は予測型の「戻る」で受ける)
+        // 戻るときに保存していない変更があれば確かめる (Android 16 以降は予測型の「戻る」で受ける。
+        // 13〜15 では、マニフェストで有効にしていないので登録は無視され、[onBackPressed] に届く)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { leave() }
         }
@@ -206,7 +208,9 @@ class ConfigEditorActivity : ThemedActivity() {
         }
     }
 
-    @Deprecated("Android 12 以前の「戻る」")
+    // Android 16 以降の「戻る」は onCreate で登録したコールバックで受けるので、lint のエラーは抑える (AndroidX は使わない)
+    @SuppressLint("GestureBackNavigation")
+    @Deprecated("Android 15 以前の「戻る」")
     override fun onBackPressed() = leave()
 
     override fun onDestroy() {
