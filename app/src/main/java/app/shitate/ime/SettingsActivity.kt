@@ -30,7 +30,7 @@ import app.shitate.ime.keyboard.KeyboardPrefs
  * - 画面の明るさ ([AppTheme]) を選ぶ
  * - 変換の学習 ([LearningStore]) を使うかを切り替え、覚えた中身を消す
  * - 学習・ユーザー辞書・定型文・ローマ字テーブルとキーバインド設定・設定のバックアップ ([BackupStore]) を書き出す・戻す
- * - ライセンス ([LicenseActivity]) とバージョンを表示し、プライバシーポリシー (GitHub の docs/privacy-policy.md) をブラウザで開く
+ * - ライセンス ([LicenseActivity]) とバージョンを表示し、プライバシーポリシー (サイトの privacy.html) をブラウザで開く
  *
  * システムの「画面キーボード」の設定 (method.xml の settingsActivity) からも開く。
  */
@@ -318,8 +318,8 @@ class SettingsActivity : ThemedActivity() {
     }
 
     private companion object {
-        /** プライバシーポリシー (Play ストアの掲載情報にも同じ URL を入れる) */
-        const val PRIVACY_POLICY_URL = "https://github.com/yamamo2shun1/shitate-ime/blob/main/docs/privacy-policy.md"
+        /** プライバシーポリシー (サイトの site/privacy.html。Play ストアの掲載情報にも同じ URL を入れる) */
+        const val PRIVACY_POLICY_URL = "https://shitate.jumbleq.io/privacy.html"
 
         const val REQ_BACKUP_EXPORT = 1
         const val REQ_BACKUP_IMPORT = 2
