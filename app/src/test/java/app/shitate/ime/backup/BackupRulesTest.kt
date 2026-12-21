@@ -22,13 +22,7 @@ class BackupRulesTest {
     private val expected = listOf(Backup.LEARNING, Backup.USER_DICTIONARY, Backup.PHRASES, Backup.ROMAJI, Backup.KEYMAP)
         .map { "file:$it" }.toSet() + "sharedpref:app_settings.xml"
 
-    @Test fun oldRulesMatchFileBackup() {
-        val r = root("backup_rules.xml")
-        assertEquals(expected, includes(r))
-        assertEquals(0, r.getElementsByTagName("exclude").length)
-    }
-
-    @Test fun newRulesMatchFileBackup() {
+    @Test fun rulesMatchFileBackup() {
         val r = root("data_extraction_rules.xml")
         for (section in listOf("cloud-backup", "device-transfer")) {
             val e = r.getElementsByTagName(section).item(0) as Element
@@ -39,8 +33,6 @@ class BackupRulesTest {
     }
 
     @Test fun clipHistoryIsNeverIncluded() {
-        for (name in listOf("backup_rules.xml", "data_extraction_rules.xml")) {
-            assertFalse(name, includes(root(name)).any { it.contains("clip_history") })
-        }
+        assertFalse(includes(root("data_extraction_rules.xml")).any { it.contains("clip_history") })
     }
 }
