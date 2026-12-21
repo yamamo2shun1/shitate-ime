@@ -64,6 +64,16 @@ class Reconversion(private val maxCommits: Int = MAX_COMMITS) {
         return if (before.endsWith(surface)) Piece(c.joinToString("") { it.reading }, surface) else null
     }
 
+    /**
+     * いちばん新しい確定が括弧の対 ([BracketPairs]) で、カーソルがその間 (前が [before]、後ろが [after]) にあれば、
+     * その表記と読み。そうでなければ null
+     */
+    fun lastAround(before: String, after: String): Piece? {
+        val c = commits.lastOrNull() ?: return null
+        val surface = c.joinToString("") { it.surface }
+        return if (BracketPairs.isInside(surface, before, after)) Piece(c.joinToString("") { it.reading }, surface) else null
+    }
+
     companion object {
         const val MAX_COMMITS = 20
 
