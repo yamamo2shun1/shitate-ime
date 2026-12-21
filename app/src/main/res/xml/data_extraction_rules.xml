@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Android 12 以降の自動バックアップに入れるもの。include を書いたものだけが入る。
+  自動バックアップ (Google アカウントへの保存と、端末の引っ越し) に入れるもの。include を書いたものだけが入る。
   中身は設定の「バックアップを書き出す」と同じ (backup/Backup.kt)。
   クリップボードの履歴 (clip_history.tsv) は、パスワードなどが混じるので入れない。
   Google アカウントへの保存は、端末で暗号化できるとき (画面ロックがあるとき) だけにする。
-  Android 11 以前は backup_rules.xml を使う (両方を同じに保つ。BackupRulesTest で確かめる)。
+  アプリは Android 12 以降が対象なので、Android 11 以前の規則 (fullBackupContent) は持たない。
+  ファイルのバックアップと同じものが入っていることは BackupRulesTest で確かめる。
 -->
 <data-extraction-rules>
     <cloud-backup disableIfNoEncryptionCapabilities="true">

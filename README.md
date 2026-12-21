@@ -131,7 +131,7 @@ Android で物理キーボードをストレスなく使えるようにするこ
 - Android SDK (compileSdk 36)。NDK 27.2.12479018 と CMake は Gradle が入れます
 - PowerShell (辞書とモデルの取得に使います)
 
-対応する端末は Android 8.0 (API 26) 以降、arm64-v8a と x86_64 です。
+対応する端末は Android 12 (API 31) 以降、arm64-v8a と x86_64 です。
 
 ```powershell
 pwsh tools/fetch_engine_assets.ps1
