@@ -1685,6 +1685,8 @@ class ShitateInputMethodService : InputMethodService() {
         override fun onPick(text: String) {
             lastCommit = null
             commitDirect(text)
+            // 「最近使った字」も学習と同じ扱い: パスワードなどの欄・学習しないよう求めた欄・学習を切っているときは残さない
+            if (!learnAllowed) return
             KeyboardPrefs.addRecent(this@ShitateInputMethodService, text, keyboardLayout.recentSymbols)
             paletteView?.recent = KeyboardPrefs.recent(this@ShitateInputMethodService, keyboardLayout.recentSymbols)
         }
