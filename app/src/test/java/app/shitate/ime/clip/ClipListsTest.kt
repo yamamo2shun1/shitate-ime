@@ -88,6 +88,17 @@ class ClipListsTest {
         assertEquals(10000L, h.items[0].time)
     }
 
+    @Test fun historyIgnoresCopiesUpToTime() {
+        val h = ClipHistory()
+        // 履歴を消した時刻 (5000) までにコピーしたものは、クリップボードに残っていても拾わない
+        assertFalse(h.addIfMissing("cleared", 4000, 9000, ignoreUpTo = 5000))
+        assertFalse(h.addIfMissing("same time", 5000, 9000, ignoreUpTo = 5000))
+        assertEquals(0, h.size)
+        // その後のコピーは拾う
+        assertTrue(h.addIfMissing("later", 6000, 9000, ignoreUpTo = 5000))
+        assertEquals(listOf("later"), h.items.map { it.text })
+    }
+
     @Test fun historyRoundTrip() {
         val h = ClipHistory(listOf(ClipHistory.Item("a\nb", 10, true), ClipHistory.Item("c", 5)))
         val back = ClipHistory.parse(h.serialize() + "broken line\n")

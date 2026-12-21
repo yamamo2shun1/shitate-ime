@@ -80,6 +80,13 @@ object ClipHistoryStore {
     private const val PREFS = "app_settings"
     private const val KEY_ENABLED = "clip_history_enabled"
 
+    /**
+     * この時刻 (ミリ秒) までにコピーしたものは、[captureCurrent] で拾わない。
+     * 履歴を消した・残さない設定だった・パスワードなどの欄で残さなかったコピーが、
+     * クリップボードに残っていても後から履歴に戻らないようにする (バックアップには入れない)
+     */
+    private const val KEY_IGNORE_UP_TO = "clip_history_ignore_up_to"
+
     /** Android 13 の ClipDescription.EXTRA_IS_SENSITIVE (古い SDK でも名前で引けるように文字で持つ) */
     private const val EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
 
@@ -92,7 +99,15 @@ object ClipHistoryStore {
 
     fun setEnabled(context: Context, on: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ENABLED, on).apply()
-        if (!on) clear(context)
+        // 切ったら履歴を消す。入れたら、切っていた間のコピーを拾わない
+        if (!on) clear(context) else ignoreCopiesUntilNow(context)
+    }
+
+    /** いままでにコピーしたものを、[captureCurrent] で拾わないようにする */
+    fun ignoreCopiesUntilNow(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        if (now > prefs.getLong(KEY_IGNORE_UP_TO, 0L)) prefs.edit().putLong(KEY_IGNORE_UP_TO, now).apply()
     }
 
     /** 履歴 (1 時間たったものは消してから返す) */
@@ -122,9 +137,18 @@ object ClipHistoryStore {
         }
     }
 
+    /** 履歴を消す (クリップボードに残っているものも、後から拾わない) */
     fun clear(context: Context) {
         get(context).clear()
         save(context)
+        ignoreCopiesUntilNow(context)
+    }
+
+    /** 履歴から 1 件消す (クリップボードに残っていても、後から拾わない) */
+    fun remove(context: Context, text: String) {
+        get(context).remove(text)
+        save(context)
+        ignoreCopiesUntilNow(context)
     }
 
     /**
@@ -134,7 +158,12 @@ object ClipHistoryStore {
     fun watch(context: Context, skip: () -> Boolean): ClipboardManager.OnPrimaryClipChangedListener? {
         val cm = context.getSystemService(ClipboardManager::class.java) ?: return null
         val listener = ClipboardManager.OnPrimaryClipChangedListener {
-            if (!enabled(context) || skip()) return@OnPrimaryClipChangedListener
+            if (!enabled(context)) return@OnPrimaryClipChangedListener
+            // パスワードなどの欄でのコピーは残さず、後から [captureCurrent] でも拾わない
+            if (skip()) {
+                ignoreCopiesUntilNow(context)
+                return@OnPrimaryClipChangedListener
+            }
             val text = try {
                 val clip = cm.primaryClip ?: return@OnPrimaryClipChangedListener
                 if (isSensitive(clip.description)) return@OnPrimaryClipChangedListener
@@ -152,7 +181,8 @@ object ClipHistoryStore {
 
     /**
      * いまクリップボードにある最後の 1 件を、まだ履歴に無ければコピーした時刻で足す
-     * (ほかの IME を使っていた間は聞けないので、入力欄を選んだときに拾う)。時刻が分からない・1 時間より前のものは足さない
+     * (ほかの IME を使っていた間は聞けないので、入力欄を選んだときに拾う)。
+     * 時刻が分からない・1 時間より前のもの、履歴を消す前などにコピーしたもの ([KEY_IGNORE_UP_TO]) は足さない
      */
     fun captureCurrent(context: Context) {
         if (!enabled(context)) return
@@ -167,7 +197,8 @@ object ClipHistoryStore {
             return
         }
         if (time <= 0L) return
-        if (get(context).addIfMissing(text, time, System.currentTimeMillis())) save(context)
+        val ignoreUpTo = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_IGNORE_UP_TO, 0L)
+        if (get(context).addIfMissing(text, time, System.currentTimeMillis(), ignoreUpTo)) save(context)
     }
 
     private fun isSensitive(d: ClipDescription?): Boolean {

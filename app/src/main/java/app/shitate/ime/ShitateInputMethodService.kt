@@ -2014,8 +2014,7 @@ class ShitateInputMethodService : InputMethodService() {
         }
 
         override fun onRemove(text: String) {
-            ClipHistoryStore.get(this@ShitateInputMethodService).remove(text)
-            ClipHistoryStore.save(this@ShitateInputMethodService)
+            ClipHistoryStore.remove(this@ShitateInputMethodService, text)
             reloadClipPanel()
         }
 

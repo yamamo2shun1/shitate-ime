@@ -153,9 +153,10 @@ class ClipHistory(items: List<Item> = emptyList()) {
 
     /**
      * [time] にコピーした文を、まだ履歴に無ければ時刻の順の場所に足す (ほかの IME を使っていた間のコピーを、後から拾うとき)。
-     * すでにある・空・長すぎる・[KEEP_MS] より前のものは足さない。足したら true
+     * すでにある・空・長すぎる・[KEEP_MS] より前のもの、[ignoreUpTo] までにコピーしたもの (消した・残さなかったコピー) は足さない。足したら true
      */
-    fun addIfMissing(text: String, time: Long, now: Long): Boolean {
+    fun addIfMissing(text: String, time: Long, now: Long, ignoreUpTo: Long = 0L): Boolean {
+        if (time <= ignoreUpTo) return false
         if (text.isBlank() || text.length > MAX_LENGTH || list.any { it.text == text }) return false
         val t = minOf(time, now)
         if (now - t > KEEP_MS) return false
