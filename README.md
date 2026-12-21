@@ -6,7 +6,7 @@ Android で物理キーボードをストレスなく使えるようにするこ
 ローマ字テーブルとキーバインド設定を自由に細かく設定することが可能で、日本語入力環境を自分専用に仕立て上げることが可能です。  
 かな漢字変換には [shunti IME](https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next) の変換エンジンを使っています。
 
-現在、Google Play でのリリースに向けて開発中です (v1.0.1)。
+現在、Google Play でのリリースに向けて開発中です (v1.0.2)。
 
 ## できること
 
