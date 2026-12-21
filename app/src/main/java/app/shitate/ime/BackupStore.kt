@@ -66,7 +66,8 @@ object BackupStore {
             is String -> e.putString(key, v)
         }
         e.commit()
-        // 履歴を残さない設定にしたら、いまの履歴も消す (設定で切ったときと同じ)
-        if (!ClipHistoryStore.enabled(context)) ClipHistoryStore.clear(context)
+        // 履歴を残さない設定にしたら、いまの履歴も消す (設定で切ったときと同じ)。
+        // 残す設定なら、切っていた間などのコピーを後から拾わない (設定で入れたときと同じ)
+        if (!ClipHistoryStore.enabled(context)) ClipHistoryStore.clear(context) else ClipHistoryStore.ignoreCopiesUntilNow(context)
     }
 }
