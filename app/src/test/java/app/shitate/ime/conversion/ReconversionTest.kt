@@ -48,6 +48,17 @@ class ReconversionTest {
         assertNull(Reconversion().lastBefore("今日は"))
     }
 
+    @Test fun lastAroundCursor() {
+        val h = history()
+        // いちばん新しい確定が括弧の対でない
+        assertNull(h.lastAround("今日は", "晴れ"))
+        h.record(listOf(Piece("かっこ", "「」")))
+        assertEquals(Piece("かっこ", "「」"), h.lastAround("今日は「", "」"))
+        assertNull(h.lastAround("今日は「あ", "」"))
+        assertNull(h.lastAround("今日は「」", ""))
+        assertNull(Reconversion().lastAround("「", "」"))
+    }
+
     @Test fun keepsOnlyRecentCommits() {
         val h = Reconversion(maxCommits = 2)
         h.record(listOf(Piece("いち", "一")))

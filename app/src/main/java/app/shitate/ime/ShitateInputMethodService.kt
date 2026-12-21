@@ -31,6 +31,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -44,6 +45,7 @@ import app.shitate.ime.clip.ClipText
 import app.shitate.ime.clip.PhraseList
 import app.shitate.ime.config.ConfigKind
 import app.shitate.ime.config.UserConfig
+import app.shitate.ime.conversion.BracketPairs
 import app.shitate.ime.conversion.CharForm
 import app.shitate.ime.conversion.CharForms
 import app.shitate.ime.conversion.Conversion
@@ -91,6 +93,7 @@ import java.util.concurrent.RejectedExecutionException
  * - 句読点・数字・記号・入力前のスペースの形は設定 ([InputStyleStore]) に従う (Shift+Space はスペースの幅が反対)
  * - 外付けキーボードが無いときは画面のキーボード (12 キーのフリック、英字・数字の面、記号・絵文字の一覧) を出す
  * - 押している修飾キー (Ctrl・Shift・Alt・Meta) と、入っている Caps Lock を候補の帯のモードの横に出す
+ * - 確定した文字列が括弧の対だけ (「」など、[BracketPairs]) なら、カーソルをその間に置く
  * - 確定の直後なら確定を取り消して変換中に戻せる ([KeyAction.UNDO_COMMIT])。
  *   選んだ文字列 (選んでいなければ直前に確定した文字列) を再変換できる ([KeyAction.RECONVERT]、読みは [Reconversion])
  * - Space で変換エンジン ([EngineWorker]) が文全体を変換し、文節に分ける ([Conversion])。
@@ -833,7 +836,7 @@ class ShitateInputMethodService : InputMethodService() {
         val records = learningRecords(c.segments, c.boundaryChanges())
         val undo = CommitUndo(c.text, c, composer.save(), learningSnapshot(records))
         learn(records)
-        currentInputConnection?.commitText(c.text, 1)
+        currentInputConnection?.let { commitPlacingCursor(it, c.text) }
         history.record(c.segments.map { Reconversion.Piece(it.reading, it.current) })
         lastCommit = undo
         conversion = null
@@ -963,25 +966,44 @@ class ShitateInputMethodService : InputMethodService() {
             ic.setComposingText("", 1)
             ic.finishComposingText()
         } else {
-            ic.commitText(text, 1)
+            commitPlacingCursor(ic, text)
             lastCommit = CommitUndo(text, null, before, null)
         }
         updateViews()
+    }
+
+    /**
+     * [text] を確定する。括弧の対だけ (「」など) なら、カーソルをその間に置く。
+     * カーソルの位置が分からない欄では動かさない (確定した文字列の後ろのまま)
+     */
+    private fun commitPlacingCursor(ic: InputConnection, text: String) {
+        ic.commitText(text, 1)
+        if (!BracketPairs.isPair(text)) return
+        if (ic.getTextBeforeCursor(text.length, 0)?.toString() != text) return
+        val extracted = ic.getExtractedText(ExtractedTextRequest(), 0) ?: return
+        if (extracted.selectionStart < text.length || extracted.selectionStart != extracted.selectionEnd) return
+        val inside = extracted.startOffset + extracted.selectionStart - 1
+        ic.setSelection(inside, inside)
     }
 
     // ---- 確定の取り消しと再変換 ----
 
     /**
      * 確定の直後なら、確定した文字列を消して、確定する前の変換中 (かなの確定なら入力中) に戻す。覚えた分も戻す。
-     * カーソルの前が確定した文字列でない (直後でない) ときは false (キーをアプリに渡す)
+     * カーソルの前が確定した文字列でない (直後でない) ときは false (キーをアプリに渡す)。
+     * 括弧の対を確定してカーソルを間に置いたときは、両側の括弧を消す
      */
     private fun undoCommit(): Boolean {
         val u = lastCommit ?: return false
         lastCommit = null
         val ic = currentInputConnection ?: return false
-        val before = ic.getTextBeforeCursor(u.text.length, 0)?.toString()
-        if (before != u.text || !ic.getSelectedText(0).isNullOrEmpty()) return false
-        ic.deleteSurroundingText(u.text.length, 0)
+        val before = ic.getTextBeforeCursor(u.text.length, 0)?.toString().orEmpty()
+        if (!ic.getSelectedText(0).isNullOrEmpty()) return false
+        when {
+            before == u.text -> ic.deleteSurroundingText(u.text.length, 0)
+            BracketPairs.isInside(u.text, before, ic.getTextAfterCursor(1, 0)?.toString().orEmpty()) -> ic.deleteSurroundingText(1, 1)
+            else -> return false
+        }
         composer.restore(u.composer)
         u.learning?.let {
             LearningStore.get(this).restore(it)
@@ -1000,7 +1022,8 @@ class ShitateInputMethodService : InputMethodService() {
     }
 
     /**
-     * 再変換: 選んでいる文字列 (選んでいなければ、カーソルの前の直前に確定した文字列) を読みにして変換し直す。
+     * 再変換: 選んでいる文字列 (選んでいなければ、カーソルの前の直前に確定した文字列か、カーソルを囲む直前に確定した括弧の対)
+     * を読みにして変換し直す。
      * 選んでいるのに読みが分からなければ知らせてキーは渡さない。選んでいなくて対象が無ければ false (キーをアプリに渡す)
      */
     private fun reconvert(): Boolean {
@@ -1015,9 +1038,15 @@ class ShitateInputMethodService : InputMethodService() {
             // 選んでいる文字列は、変換前の文字列を出すと置き換わる
         } else {
             val before = ic.getTextBeforeCursor(RECONVERT_LOOKBACK, 0)?.toString().orEmpty()
-            val last = history.lastBefore(before) ?: return false
-            reading = last.reading
-            ic.deleteSurroundingText(last.surface.length, 0)
+            val last = history.lastBefore(before)
+            if (last != null) {
+                reading = last.reading
+                ic.deleteSurroundingText(last.surface.length, 0)
+            } else {
+                val after = ic.getTextAfterCursor(1, 0)?.toString().orEmpty()
+                reading = history.lastAround(before, after)?.reading ?: return false
+                ic.deleteSurroundingText(1, 1)
+            }
         }
         composer.setKana(reading)
         predictions = Predictions.EMPTY
