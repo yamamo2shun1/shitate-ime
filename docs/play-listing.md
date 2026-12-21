@@ -126,7 +126,7 @@ python docs/play/captioned/build.py --render
 
 | 項目 | 答え |
 | --- | --- |
-| プライバシー ポリシー | https://github.com/yamamo2shun1/shitate-ime/blob/main/docs/privacy-policy.md |
+| プライバシー ポリシー | https://shitate.jumbleq.io/privacy.html (サイトの `site/privacy.html`。アプリの設定から開くのも同じ URL) |
 | 広告 | 広告を含まない |
 | アプリのアクセス権 | すべての機能が、特別なアクセス権なしで使える (ログインなし) |
 | コンテンツのレーティング | 下の「レーティングの質問票」 |

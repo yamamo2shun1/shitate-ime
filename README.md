@@ -160,7 +160,7 @@ Google Play 用のリリース版 (署名した AAB) の作り方は [docs/relea
 | `docs/license-notices.md` | アプリ内のライセンス表示を保守するルール |
 | `docs/release.md` | リリース版 (Google Play 用の AAB) の作り方 |
 | `docs/play-listing.md`、`docs/play/` | Google Play の掲載情報・申告の答えと、掲載に使う画像 |
-| `docs/privacy-policy.md` | プライバシーポリシー (Play とアプリの設定から開く) |
+| `docs/privacy-policy.md` | プライバシーポリシーの元。Play とアプリの設定からは、同じ中身のサイトのページ (https://shitate.jumbleq.io/privacy.html) を開く |
 | `docs/icon.svg` | 背景付きのアイコン (`icon/icon.svg` に背景を付けたもの。Play のアイコン `docs/play/icon-512.png` の元) |
 | `site/` | GitHub Pages のサイト (https://shitate.jumbleq.io/)。`.github/workflows/pages.yml` が main への push で出す。文書のページは `docs/` の md を HTML にしたものなので、md を直したら同じページも直す |
 
