@@ -375,7 +375,6 @@ class ShitateInputMethodService : InputMethodService() {
         }
         shift = 0
         flickView?.apply {
-            showAllLabels = KeyboardPrefs.allLabels(this@ShitateInputMethodService)
             showPreview = KeyboardPrefs.preview(this@ShitateInputMethodService)
             vibrate = KeyboardPrefs.vibrate(this@ShitateInputMethodService)
         }
@@ -1565,7 +1564,6 @@ class ShitateInputMethodService : InputMethodService() {
             // 設定の高さに、縦の空きが少ない画面 (スマートフォンの横画面) で低くする分を掛ける
             heightScale = KeyboardPrefs.heightPercent(this@ShitateInputMethodService) / 100f *
                 KeyboardFit.heightFit(resources.configuration.screenHeightDp, FlickKeyboardView.STANDARD_ROWS_HEIGHT_DP)
-            showAllLabels = KeyboardPrefs.allLabels(this@ShitateInputMethodService)
             showPreview = KeyboardPrefs.preview(this@ShitateInputMethodService)
             vibrate = KeyboardPrefs.vibrate(this@ShitateInputMethodService)
             sound = keySound
@@ -1650,22 +1648,22 @@ class ShitateInputMethodService : InputMethodService() {
             if (mode == Mode.KANA && softPage == SoftPage.ALPHA) softPage = SoftPage.KANA
             else if (mode == Mode.DIRECT && softPage == SoftPage.KANA) softPage = SoftPage.ALPHA
         }
-        v.keys = keyboardLayout.flick[
-            when (softPage) {
-                SoftPage.KANA -> KeyboardLayout.KANA
-                SoftPage.ALPHA -> KeyboardLayout.ALPHA
-                SoftPage.NUMBER -> KeyboardLayout.NUMBER
-            }
-        ].orEmpty()
+        val face = when (softPage) {
+            SoftPage.KANA -> KeyboardLayout.KANA
+            SoftPage.ALPHA -> KeyboardLayout.ALPHA
+            SoftPage.NUMBER -> KeyboardLayout.NUMBER
+        }
+        v.keys = keyboardLayout.flick[face].orEmpty()
+        v.showAllLabels = KeyboardPrefs.allLabels(this, face)
         v.groupLabels = softPage == SoftPage.ALPHA
         v.upperCase = softPage == SoftPage.ALPHA && shift > 0
         v.caseLabel = when (shift) {
-            1 -> "A"
-            2 -> "A̲"
-            else -> "a/A"
+            1 -> FlickKeyboardView.CASE_ONCE
+            2 -> FlickKeyboardView.CASE_LOCK
+            else -> FlickKeyboardView.CASE_OFF
         }
         // 上に払うと、ずっと大文字を入れる・切る
-        v.caseUpLabel = if (shift == 2) "a" else "A̲"
+        v.caseUpLabel = if (shift == 2) FlickKeyboardView.CASE_UNLOCK else FlickKeyboardView.CASE_LOCK
         val state = softState()
         v.labels = FlickKeyboardView.ActionLabels(
             space = when (state) {

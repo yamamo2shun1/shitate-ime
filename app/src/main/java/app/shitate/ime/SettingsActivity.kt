@@ -25,9 +25,8 @@ import app.shitate.ime.keyboard.KeyboardPrefs
  * - ローマ字テーブルとキーバインド設定の編集 ([ConfigEditorActivity]) を開く
  * - 句読点・記号・スペース ([InputStyleActivity]) を開く
  * - ユーザー辞書 ([UserDictionaryActivity]) を開く
- * - 画面のキーボードの配色と高さ・広い画面での置き場所、候補の帯の字の大きさ ([KeyboardAppearanceActivity]) を開く
- * - 画面のキーボードの、押していないキーの上下左右の字・押したキーの上下左右の字の表示とキーの振動・音、変換中の ↵ の確定の範囲
- *   ([KeyboardPrefs]) を切り替える
+ * - 画面のキーボードの配色と高さ・上下左右の字を出す面・広い画面での置き場所、候補の帯の字の大きさ ([KeyboardAppearanceActivity]) を開く
+ * - 画面のキーボードの、押したキーの上下左右の字の表示とキーの振動・音、変換中の ↵ の確定の範囲 ([KeyboardPrefs]) を切り替える
  * - 画面の明るさ ([AppTheme]) を選ぶ
  * - 変換の学習 ([LearningStore]) を使うかを切り替え、覚えた中身を消す
  * - 学習・ユーザー辞書・定型文・ローマ字テーブルとキーバインド設定・設定のバックアップ ([BackupStore]) を書き出す・戻す
@@ -99,14 +98,11 @@ class SettingsActivity : ThemedActivity() {
                 .show()
         }
 
-        // 画面のキーボード: 押していないキーの上下左右の字、押したキーの上下左右の字の表示と、キーの振動・音、変換中の ↵ の確定の範囲
+        // 画面のキーボード: 見た目、押したキーの上下左右の字の表示と、キーの振動・音、変換中の ↵ の確定の範囲
         ui.header(root, getString(R.string.menu_keyboard))
         val keyboard = ui.group(root)
         ui.navRow(keyboard, getString(R.string.menu_keyboard_appearance), getString(R.string.menu_keyboard_appearance_desc)) {
             startActivity(Intent(this, KeyboardAppearanceActivity::class.java))
-        }
-        ui.switchRow(keyboard, getString(R.string.menu_keyboard_all_labels), checked = KeyboardPrefs.allLabels(this)) {
-            saveSetting { KeyboardPrefs.setAllLabels(this, it) }
         }
         ui.switchRow(keyboard, getString(R.string.menu_keyboard_preview), checked = KeyboardPrefs.preview(this)) {
             saveSetting { KeyboardPrefs.setPreview(this, it) }

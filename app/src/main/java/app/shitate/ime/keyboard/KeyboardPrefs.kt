@@ -5,9 +5,12 @@ import android.content.res.Configuration
 import android.content.res.Resources
 import android.os.Build
 import app.shitate.ime.AppFiles
+import app.shitate.ime.ClipHistoryStore
+import app.shitate.ime.backup.Backup
+import java.nio.file.Files
 
 /**
- * 画面のキーボードの設定 (アプリの設定 SharedPreferences に保存する): 押していないキーの字の出し方、押したキーの上下左右の字の表示、キーの振動と音、
+ * 画面のキーボードの設定 (アプリの設定 SharedPreferences に保存する): 押していないキーの字の出し方 (面ごと)、押したキーの上下左右の字の表示、キーの振動と音、
  * 変換中の ↵ の確定の範囲、最近使った記号、
  * 配色 ([KeyboardTheme]) と高さ、候補の帯の字の大きさ、広い画面での置き場所 ([KeyboardSide])。
  * 変えるもの (set…・update…) は、前の復元を元に戻し終えていなければ例外で、何も変えない ([AppFiles.editSettings])。
@@ -15,6 +18,8 @@ import app.shitate.ime.AppFiles
 object KeyboardPrefs {
     private const val PREFS = "app_settings"
     private const val KEY_ALL_LABELS = "keyboard_all_labels"
+    private const val KEY_ALL_LABELS_ALPHA = "keyboard_all_labels_alpha"
+    private const val KEY_ALL_LABELS_NUMBER = "keyboard_all_labels_number"
     private const val KEY_PREVIEW = "keyboard_preview"
     private const val KEY_VIBRATE = "keyboard_vibrate"
     private const val KEY_RECENT = "keyboard_recent_symbols"
@@ -44,12 +49,50 @@ object KeyboardPrefs {
     /** 保存するときの区切り (記号・絵文字に出てこない字) */
     private const val SEP = '\u0001'
 
-    /** 押していないキーにも上下左右の字を出すか (既定は真ん中の字だけ) */
-    fun allLabels(context: Context): Boolean = prefs(context).getBoolean(KEY_ALL_LABELS, false)
+    /** 上下左右の字を出すかの設定の名前 (面 → 名前)。かなの面の名前は、全部の面で 1 つの設定だった版のもの */
+    private val LABEL_KEYS = linkedMapOf(
+        KeyboardLayout.KANA to KEY_ALL_LABELS,
+        KeyboardLayout.ALPHA to KEY_ALL_LABELS_ALPHA,
+        KeyboardLayout.NUMBER to KEY_ALL_LABELS_NUMBER,
+    )
 
-    fun setAllLabels(context: Context, on: Boolean) {
-        AppFiles.editSettings(context).putBoolean(KEY_ALL_LABELS, on).apply()
+    /**
+     * [face] の面 ([KeyboardLayout.KANA] など) で、押していないキーにも上下左右の字を出すか。
+     * 英字・数字の面の値がまだ無ければ ([initFaceLabels] の前)、かなの面と同じ
+     */
+    fun allLabels(context: Context, face: String): Boolean =
+        prefs(context).let { it.getBoolean(LABEL_KEYS.getValue(face), it.getBoolean(KEY_ALL_LABELS, false)) }
+
+    /** ほかの面の値も一緒に書く (値の無い面が、かなの面の切り替えにつられて変わらないように) */
+    fun setAllLabels(context: Context, face: String, on: Boolean) {
+        val e = AppFiles.editSettings(context)
+        for ((f, key) in LABEL_KEYS) e.putBoolean(key, if (f == face) on else allLabels(context, f))
+        e.apply()
     }
+
+    /**
+     * 起動したとき、英字・数字の面の値が無ければ決めて書く。新しく入れた人は、出す。
+     * 面ごとに選べなかった版から更新した人・その版のデータを引き継いだ人は、見た目が変わらないように、そのときの値にする。
+     * 新しく入れた人とみなすのは、設定もファイルも無く、入れてから更新されていない ([updated] が false) ときだけ。
+     * 復元を元に戻し終えていなければ、書かずに次の起動でやり直す
+     */
+    fun initFaceLabels(context: Context, updated: () -> Boolean) {
+        val settings = prefs(context).all
+        if (LABEL_KEYS.values.all { it == KEY_ALL_LABELS || it in settings } || AppFiles.pending(context)) return
+        val fresh = settings.isEmpty() && !updated() &&
+            (Backup.FILES + ClipHistoryStore.FILE).all { Files.notExists(AppFiles.readable(context, it).toPath()) }
+        val e = AppFiles.editSettings(context)
+        for ((key, on) in missingFaceLabels(settings)) e.putBoolean(key, fresh || on)
+        e.apply()
+    }
+
+    /** バックアップの設定の値 [settings] に、英字・数字の面の値が無ければ足す (面ごとに選べなかった版のもの。そのときの値にする) */
+    fun withFaceLabels(settings: Map<String, Any>): Map<String, Any> = settings + missingFaceLabels(settings)
+
+    /** [settings] に無い英字・数字の面の値を、かなの面の値 (無ければオフ) にしたもの */
+    private fun missingFaceLabels(settings: Map<String, *>): Map<String, Boolean> =
+        LABEL_KEYS.values.filter { it != KEY_ALL_LABELS && it !in settings }
+            .associateWith { settings[KEY_ALL_LABELS] as? Boolean ?: false }
 
     fun preview(context: Context): Boolean = prefs(context).getBoolean(KEY_PREVIEW, true)
 

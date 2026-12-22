@@ -9,6 +9,7 @@ import app.shitate.ime.config.ConfigKind
 import app.shitate.ime.config.UserConfig
 import app.shitate.ime.conversion.UserDictionary
 import app.shitate.ime.keyboard.CustomColors
+import app.shitate.ime.keyboard.KeyboardLayout
 import app.shitate.ime.keyboard.KeyboardPalette
 import app.shitate.ime.keyboard.KeyboardPrefs
 import app.shitate.ime.keyboard.KeyboardSide
@@ -216,7 +217,7 @@ class BackupStoreTest {
         val setters = listOf<() -> Unit>(
             { LearningStore.setEnabled(context, false) }, { ClipHistoryStore.setEnabled(context, false) }, { ClipHistoryStore.setEnabled(context, true) },
             { AppTheme.save(context, AppTheme.LIGHT) }, { InputStyleStore.update(context) { InputStyle(fullWidthDigits = true) } },
-            { KeyboardPrefs.setAllLabels(context, true) }, { KeyboardPrefs.setPreview(context, false) }, { KeyboardPrefs.setVibrate(context, false) },
+            { KeyboardPrefs.setAllLabels(context, KeyboardLayout.KANA, true) }, { KeyboardPrefs.setPreview(context, false) }, { KeyboardPrefs.setVibrate(context, false) },
             { KeyboardPrefs.setSound(context, true) }, { KeyboardPrefs.setBarTextPercent(context, 120) }, { KeyboardPrefs.setHeightPercent(context, 120) },
             { KeyboardPrefs.setSide(context, KeyboardSide.LEFT) }, { KeyboardPrefs.setTheme(context, KeyboardTheme.DARK) },
             { KeyboardPrefs.setEnterCommitsSegment(context, true) },
@@ -474,7 +475,8 @@ class BackupStoreTest {
         restart()
         assertEquals(0, LearningStore.get(context).size)
         assertEquals(emptyList<String>(), words() + phrases())
-        assertEquals(setOf("others", "clip_history_ignore_up_to"), prefs.disk.keys)
+        // 上下左右の字の設定は、面ごとに選べなかった版のバックアップなので補う
+        assertEquals(setOf("others", "clip_history_ignore_up_to", "keyboard_all_labels_alpha", "keyboard_all_labels_number"), prefs.disk.keys)
     }
 
     @Test fun historyOffIsClearedTogetherWithSettings() {
@@ -585,5 +587,93 @@ class BackupStoreTest {
         restart()
         assertEquals(listOf("旧辞書", "別"), words())
         assertNull(dir.listFiles()!!.firstOrNull { it.name.endsWith(".tmp") })
+    }
+
+    // ---- 上下左右の字を出す面の引き継ぎ ----
+
+    /** かな・英字・数字の面で、上下左右の字を出すか */
+    private fun labels() = listOf(KeyboardLayout.KANA, KeyboardLayout.ALPHA, KeyboardLayout.NUMBER).map { KeyboardPrefs.allLabels(context, it) }
+
+    /** 設定が [settings] だけで、ファイルは [file] (null なら無し) だけの端末で起動する */
+    private fun startWith(settings: Map<String, Any?>, file: String? = null, updated: Boolean) {
+        dir.listFiles()!!.forEach { it.deleteRecursively() }
+        if (file != null) File(dir, file).writeText("x")
+        prefs.disk = settings
+        restart()
+        KeyboardPrefs.initFaceLabels(context) { updated }
+    }
+
+    @Test fun freshInstallShowsLabelsOnAlphaAndNumber() {
+        startWith(emptyMap(), updated = false)
+        assertEquals(listOf(false, true, true), labels())
+        // 次からの起動・更新では変えない
+        restart()
+        KeyboardPrefs.initFaceLabels(context) { fail("もう決めてある"); true }
+        assertEquals(listOf(false, true, true), labels())
+    }
+
+    @Test fun updateKeepsTheLabelsAsBefore() {
+        for (updated in listOf(true, false)) for (before in listOf(true, false)) {
+            startWith(mapOf("keyboard_all_labels" to before), updated = updated)
+            assertEquals("$updated $before", List(3) { before }, labels())
+            assertEquals(before, prefs.disk["keyboard_all_labels_alpha"])
+        }
+        // 切り替えたことが無い (値が無い) ときは、出さないまま
+        startWith(emptyMap(), updated = true)
+        assertEquals("設定もファイルも無い更新", listOf(false, false, false), labels())
+        startWith(mapOf("theme" to "dark"), updated = false)
+        assertEquals("引き継いだ設定がある", listOf(false, false, false), labels())
+        for (file in Backup.FILES + ClipHistoryStore.FILE) {
+            startWith(emptyMap(), file, updated = false)
+            assertEquals("引き継いだ $file がある", listOf(false, false, false), labels())
+        }
+    }
+
+    @Test fun eachFaceIsSetOnItsOwn() {
+        startWith(mapOf("keyboard_all_labels" to false), updated = true)
+        KeyboardPrefs.setAllLabels(context, KeyboardLayout.ALPHA, true)
+        restart()
+        assertEquals(listOf(false, true, false), labels())
+        // 英字・数字の値がまだ無くても、かなの切り替えにつられない
+        prefs.disk = mapOf("keyboard_all_labels" to true)
+        restart()
+        assertEquals(listOf(true, true, true), labels())
+        KeyboardPrefs.setAllLabels(context, KeyboardLayout.KANA, false)
+        restart()
+        assertEquals(listOf(false, true, true), labels())
+    }
+
+    @Test fun backupFromBeforeFacesIsCarriedOver() {
+        for ((before, expected) in listOf(mapOf("keyboard_all_labels" to true) to true, mapOf("keyboard_all_labels" to false) to false, mapOf("theme" to "light") to false)) {
+            // 新しく入れた端末 (英字・数字の面だけオン) に戻しても、バックアップの方に合わせる
+            startWith(emptyMap(), updated = false)
+            BackupStore.restore(context, load(before))
+            restart()
+            assertEquals("$before", List(3) { expected }, labels())
+        }
+    }
+
+    @Test fun backupKeepsEachFace() {
+        startWith(emptyMap(), updated = false)
+        KeyboardPrefs.setAllLabels(context, KeyboardLayout.NUMBER, false)
+        val saved = BackupStore.export(context)
+        startWith(mapOf("keyboard_all_labels" to true), updated = true)
+        BackupStore.restore(context, BackupStore.load(ByteArrayInputStream(saved)))
+        restart()
+        assertEquals(listOf(false, true, false), labels())
+    }
+
+    @Test fun faceLabelsWaitForThePendingRestore() {
+        interrupt()
+        blockFiles(true)
+        restart()
+        val before = HashMap(prefs.memory)
+        KeyboardPrefs.initFaceLabels(context) { true }
+        assertEquals("戻し終えるまで書かない", before, prefs.memory)
+        assertEquals(listOf(false, false, false), labels())
+        blockFiles(false)
+        restart()
+        KeyboardPrefs.initFaceLabels(context) { true }
+        assertEquals(false, prefs.disk["keyboard_all_labels_number"])
     }
 }

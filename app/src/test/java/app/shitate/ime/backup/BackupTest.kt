@@ -57,6 +57,9 @@ class BackupTest {
             "keyboard_side" to "left",
             "keyboard_sound" to true,
             "keyboard_enter_segment" to true,
+            "keyboard_all_labels" to false,
+            "keyboard_all_labels_alpha" to true,
+            "keyboard_all_labels_number" to true,
             "learning" to false,
             "keyboard_recent_symbols" to "a\tb\\c\nd",   // タブ・\・改行も戻る
             "theme" to "dark",
