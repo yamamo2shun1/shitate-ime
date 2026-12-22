@@ -80,13 +80,32 @@ class LearningTest {
     }
 
     @Test fun learnable() {
-        assertTrue(Learning.learnable("記者"))
-        assertTrue(Learning.learnable("キシャ"))
-        assertTrue(Learning.learnable("きしゃ"))
-        assertFalse(Learning.learnable("kisya"))
-        assertFalse(Learning.learnable("ｋｉｓｙａ"))
-        assertFalse(Learning.learnable("ｷｼｬ"))
-        assertFalse(Learning.learnable(""))
+        for (s in listOf("記者", "キシャ", "きしゃ")) assertTrue(s, Learning.learnable("きしゃ", s))
+        for (s in listOf("kisya", "ｋｉｓｙａ", "ｷｼｬ", "")) assertFalse(s, Learning.learnable("きしゃ", s))
+    }
+
+    @Test fun symbolsAreLearnableForKanaReadings() {
+        for (s in listOf("：", ":", "！", "！？", "（）", "→")) assertTrue(s, Learning.learnable("きごう", s))
+        // 英字か数字を含む・空白だけは覚えない
+        for (s in listOf("ＵＳＢ", "C++", "10%", "１０％", " ", "\u3000")) assertFalse(s, Learning.learnable("きごう", s))
+        // 読みにひらがなが無い: 記号の形を変えただけ
+        assertFalse(Learning.learnable("ー", "-"))
+        assertFalse(Learning.learnable("！", "!"))
+    }
+
+    @Test fun topForHeadSkipsSymbols() {
+        val l = Learning()
+        assertNull(l.topForHead("ころん"))
+        l.record("ころん", "：", 1)
+        assertEquals("：", l.top("ころん"))
+        assertNull(l.topForHead("ころん"))
+        l.record("ころん", "転ん", 2)
+        l.record("ころん", "：", 3)
+        assertEquals("：", l.top("ころん"))
+        assertEquals("転ん", l.topForHead("ころん"))
+        // 英数記号の範囲の外の記号は、今までどおり当てる
+        l.record("やじるし", "→", 1)
+        assertEquals("→", l.topForHead("やじるし"))
     }
 
     @Test fun snapshotRestoresBeforeRecord() {

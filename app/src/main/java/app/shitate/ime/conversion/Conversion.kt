@@ -392,12 +392,12 @@ class Conversion private constructor(
         private fun segmentOf(p: Phrase, learning: Learning?): Segment =
             Segment(p.reading, firstOf(p, learning), p.headReading, p.tail)
 
-        /** 文節の 1 位: 覚えた表記、無ければ頭の語の覚えた表記 + エンジンの付属語、無ければエンジンの表記 */
+        /** 文節の 1 位: 覚えた表記、無ければ頭の語の覚えた表記 (英数記号だけのものは除く) + エンジンの付属語、無ければエンジンの表記 */
         private fun firstOf(p: Phrase, learning: Learning?): String {
             if (learning == null) return p.surface
             learning.top(p.reading)?.let { return it }
             if (p.headReading in MIN_HEAD until p.reading.length) {
-                learning.top(p.reading.substring(0, p.headReading))?.let { return it + p.tail }
+                learning.topForHead(p.reading.substring(0, p.headReading))?.let { return it + p.tail }
             }
             return p.surface
         }
@@ -435,21 +435,22 @@ class Conversion private constructor(
         /**
          * 確定したときに覚える中身 (学習の読み → 表記):
          * - 選び直した文節と、もう覚えている読みの文節の表記 (エンジンの 1 位のままの文節は、文脈で変わる 1 位を固定しないように覚えない)
-         * - その文節の頭の語 (付属語の前まで。読みが [MIN_HEAD] 字以上) の表記。付属語が違う文節にも当てるため
+         * - その文節の頭の語 (付属語の前まで。読みが [MIN_HEAD] 字以上) の表記。付属語が違う文節にも当てるため。
+         *   英数記号だけを覚えている読みは、選び直していなければ覚え直さない (「転んで」の確定で「ころん」の 1 位が「：」から替わらないように)
          * - 変えた文節の区切り ([boundaryChanges])
-         * 英数だけの表記と半角カタカナは覚えない ([Learning.learnable])
+         * 英字・数字を含む英数だけの表記と半角カタカナは覚えない ([Learning.learnable])
          */
         fun learningRecords(segments: List<Segment>, boundaries: List<Pair<String, String>>, learning: Learning): List<Pair<String, String>> {
             val out = ArrayList<Pair<String, String>>()
             for (s in segments) {
-                val whole = (s.current != s.initial || learning.contains(s.reading)) && Learning.learnable(s.current)
+                val whole = (s.current != s.initial || learning.contains(s.reading)) && Learning.learnable(s.reading, s.current)
                 if (whole) out.add(s.reading to s.current)
                 val hasHead = s.tail.isNotEmpty() && s.headLength in MIN_HEAD until s.reading.length &&
                     s.current.length > s.tail.length && s.current.endsWith(s.tail)
                 if (!hasHead) continue
                 val headReading = s.reading.substring(0, s.headLength)
                 val head = s.current.dropLast(s.tail.length)
-                if ((whole || learning.contains(headReading)) && Learning.learnable(head)) out.add(headReading to head)
+                if ((whole || learning.topForHead(headReading) != null) && Learning.learnable(headReading, head)) out.add(headReading to head)
             }
             for ((span, parts) in boundaries) out.add(Learning.BOUNDARY_PREFIX + span to parts)
             return out
