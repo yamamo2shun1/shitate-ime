@@ -95,10 +95,14 @@ class Learning(private val maxReadings: Int = MAX_READINGS) {
     @Synchronized fun clear() = map.clear()
 
     /** [record] の前の、読みごとの覚えた中身 (確定を取り消したときに [restore] で戻す。覚えていなかった読みは null) */
-    class Snapshot internal constructor(internal val entries: Map<String, Triple<List<String>, Int, Int>?>)
+    class Snapshot internal constructor(
+        /** 控えを取った学習 */
+        internal val owner: Learning,
+        internal val entries: Map<String, Triple<List<String>, Int, Int>?>,
+    )
 
     @Synchronized fun snapshot(readings: Collection<String>): Snapshot =
-        Snapshot(readings.associateWith { r -> map[r]?.let { Triple(it.surfaces.toList(), it.count, it.day) } })
+        Snapshot(this, readings.associateWith { r -> map[r]?.let { Triple(it.surfaces.toList(), it.count, it.day) } })
 
     @Synchronized fun restore(s: Snapshot) {
         for ((r, v) in s.entries) {

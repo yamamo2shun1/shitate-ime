@@ -824,19 +824,20 @@ class ShitateInputMethodService : InputMethodService() {
     private fun learningOrNull(): Learning? = if (learningOn) LearningStore.get(this) else null
 
     /**
-     * 確定で覚える中身 ([Conversion.learningRecords]): 選び直した文節 (と、もう覚えている読みの文節) の表記、
-     * その頭の語の表記、変えた文節の区切り。覚えないときは空
+     * 確定で覚えるときの覚えた中身 (覚えないときは null)。
+     * 1 回の確定では 1 度だけ取り、覚えるものを決める・控える・覚えるのに同じものを使う (途中でファイルを読めるようになっても食い違わないように)
      */
-    private fun learningRecords(segments: List<Conversion.Segment>, boundaries: List<Pair<String, String>>): List<Pair<String, String>> =
-        if (learnAllowed) Conversion.learningRecords(segments, boundaries, LearningStore.get(this)) else emptyList()
+    private fun learningToRecord(): Learning? = if (learnAllowed) LearningStore.get(this) else null
 
-    /** [learningRecords] を覚える */
-    private fun learn(records: List<Pair<String, String>>) {
-        if (!learnAllowed || records.isEmpty()) return
-        val l = LearningStore.get(this)
+    /** [records] を [l] に覚える ([l] が、ファイルを読めなかったときの仮の空なら覚えない) */
+    private fun learn(l: Learning?, records: List<Pair<String, String>>) {
+        if (l == null || records.isEmpty()) return
         val day = Learning.today()
-        for ((reading, surface) in records) l.record(reading, surface, day)
-        LearningStore.markDirty()
+        if (LearningStore.update(l) { for ((reading, surface) in records) it.record(reading, surface, day) }) scheduleSaveLearning()
+    }
+
+    /** 少し待ってから学習を保存する */
+    private fun scheduleSaveLearning() {
         mainHandler.removeCallbacks(saveLearning)
         mainHandler.postDelayed(saveLearning, SAVE_DELAY_MS)
     }
@@ -844,9 +845,12 @@ class ShitateInputMethodService : InputMethodService() {
     /** 文節ごとに選んでいる候補をつないで確定する */
     private fun commitConversion() {
         val c = conversion ?: return
-        val records = learningRecords(c.segments, c.boundaryChanges())
-        val undo = CommitUndo(c.text, c, composer.save(), learningSnapshot(records))
-        learn(records)
+        val l = learningToRecord()
+        // 選び直した文節 (と、もう覚えている読みの文節) の表記、その頭の語の表記、変えた文節の区切り
+        val records = l?.let { Conversion.learningRecords(c.segments, c.boundaryChanges(), it) }.orEmpty()
+        // 確定を取り消したときに戻せるように、覚える前の中身を控える
+        val undo = CommitUndo(c.text, c, composer.save(), l?.snapshot(records.map { it.first }))
+        learn(l, records)
         currentInputConnection?.let { commitPlacingCursor(it, c.text) }
         history.record(c.segments.map { Reconversion.Piece(it.reading, it.current) })
         lastCommit = undo
@@ -855,10 +859,6 @@ class ShitateInputMethodService : InputMethodService() {
         predictions = Predictions.EMPTY
         updateViews()
     }
-
-    /** 確定で覚える前の学習の中身 (確定を取り消したときに戻す。覚えないときは null) */
-    private fun learningSnapshot(records: List<Pair<String, String>>): Learning.Snapshot? =
-        if (learnAllowed) LearningStore.get(this).snapshot(records.map { it.first }) else null
 
     /** 先頭から選んでいる文節までを確定し、残りは変換中のまま続ける (残りが無ければ全体を確定する) */
     private fun commitSegment() {
@@ -870,7 +870,8 @@ class ShitateInputMethodService : InputMethodService() {
             return
         }
         val ic = currentInputConnection ?: return
-        learn(learningRecords(split.segments, split.boundaries))
+        val l = learningToRecord()
+        learn(l, l?.let { Conversion.learningRecords(split.segments, split.boundaries, it) }.orEmpty())
         ic.beginBatchEdit()
         ic.commitText(split.committed, 1)
         history.record(split.segments.map { Reconversion.Piece(it.reading, it.current) })
@@ -1016,12 +1017,7 @@ class ShitateInputMethodService : InputMethodService() {
             else -> return false
         }
         composer.restore(u.composer)
-        u.learning?.let {
-            LearningStore.get(this).restore(it)
-            LearningStore.markDirty()
-            mainHandler.removeCallbacks(saveLearning)
-            mainHandler.postDelayed(saveLearning, SAVE_DELAY_MS)
-        }
+        u.learning?.let { if (LearningStore.restore(it)) scheduleSaveLearning() }
         if (u.conversion != null) {
             history.removeLast()
             conversion = u.conversion
@@ -1374,10 +1370,7 @@ class ShitateInputMethodService : InputMethodService() {
     private fun learnEnglish(word: String) {
         if (!learnAllowed || word.length < 2) return
         if (!word.withIndex().all { (i, c) -> EnglishWords.isWordChar(c, i > 0) }) return
-        LearningStore.get(this).record(EnglishWords.LEARNING_PREFIX + word.lowercase(), word, Learning.today())
-        LearningStore.markDirty()
-        mainHandler.removeCallbacks(saveLearning)
-        mainHandler.postDelayed(saveLearning, SAVE_DELAY_MS)
+        learn(learningToRecord(), listOf(EnglishWords.LEARNING_PREFIX + word.lowercase() to word))
     }
 
     /** 予測の候補を押した: その候補で確定する (英単語なら、確定して空白を入れる) */
@@ -1477,8 +1470,7 @@ class ShitateInputMethodService : InputMethodService() {
     /** 学習の中身を変えた (少し待ってから保存する) */
     private fun learningChanged() {
         LearningStore.markDirty()
-        mainHandler.removeCallbacks(saveLearning)
-        mainHandler.postDelayed(saveLearning, SAVE_DELAY_MS)
+        scheduleSaveLearning()
     }
 
     /**

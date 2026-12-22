@@ -7,9 +7,9 @@ import app.shitate.ime.config.ConfigKind
 import app.shitate.ime.config.UserConfig
 import app.shitate.ime.conversion.Learning
 import app.shitate.ime.conversion.UserDictionary
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
-import java.io.OutputStream
 
 /**
  * バックアップ ([Backup]) の書き出しと読み込み。中身は学習・ユーザー辞書・定型文・ローマ字テーブルとキーバインド設定・設定の値
@@ -18,18 +18,21 @@ import java.io.OutputStream
 object BackupStore {
     private const val PREFS = "app_settings"
 
-    /** いまの中身をバックアップにして書く。前の復元を元に戻し終えていなくて、元の中身と設定が分からなければ例外 */
-    fun export(context: Context, out: OutputStream) {
+    /**
+     * いまの中身をバックアップにしたもの (呼ぶ側が保存先に書く)。読めないものがあるか、
+     * 前の復元を元に戻し終えていなくて元の設定が分からなければ例外なので、保存先を開く前に呼ぶ
+     */
+    fun export(context: Context): ByteArray {
         if (!AppFiles.settingsKnown(context)) throw IOException("前の復元を元に戻し終えていないので、読めません")
         val files = mapOf(
-            Backup.LEARNING to LearningStore.get(context).serialize(),
-            Backup.USER_DICTIONARY to UserDictionaryStore.get(context).let { if (it.size == 0) "" else it.serialize() },
-            Backup.PHRASES to PhraseStore.get(context).let { if (it.size == 0) "" else it.serialize() },
+            Backup.LEARNING to LearningStore.require(context).serialize(),
+            Backup.USER_DICTIONARY to UserDictionaryStore.require(context).let { if (it.size == 0) "" else it.serialize() },
+            Backup.PHRASES to PhraseStore.require(context).let { if (it.size == 0) "" else it.serialize() },
             Backup.ROMAJI to UserConfig.readUser(context, ConfigKind.ROMAJI),
             Backup.KEYMAP to UserConfig.readUser(context, ConfigKind.KEYMAP),
         )
         val settings = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all
-        Backup.write(out, files, settings, BuildConfig.VERSION_NAME)
+        return ByteArrayOutputStream().also { Backup.write(it, files, settings, BuildConfig.VERSION_NAME) }.toByteArray()
     }
 
     /** 読んだバックアップ (置き換える前に中身の数を見せる) */

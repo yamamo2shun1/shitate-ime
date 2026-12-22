@@ -39,6 +39,9 @@ class UserDictionaryActivity : ThemedActivity() {
     private lateinit var list: ListView
     private lateinit var ui: SettingsUi
 
+    /** 「空から始める」 (ファイルを読めないときだけ出す) */
+    private lateinit var startEmpty: TextView
+
     /** 一覧に出している並び (読みの順) */
     private var shown: List<UserDictionary.Entry> = emptyList()
 
@@ -50,10 +53,12 @@ class UserDictionaryActivity : ThemedActivity() {
         val root = ui.column()
         ui.applySystemBars(root, extra = ui.dp(SettingsUi.PAGE_PAD))
         ui.note(root, getString(R.string.dict_help), top = 0)
-        root.addView(ui.button(getString(R.string.dict_add)) { showEditor(null) },
+        root.addView(ui.button(getString(R.string.dict_add)) { if (ready(R.string.settings_save_failed)) showEditor(null) },
             LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = ui.dp(16) })
         status = ui.note(root, "", top = 16)
         (status.layoutParams as LinearLayout.LayoutParams).bottomMargin = ui.dp(8)
+        startEmpty = ui.button(getString(R.string.settings_start_empty), filled = false) { confirmStartEmpty() }
+        root.addView(startEmpty, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         // 登録した語の一覧 (角丸のまとまりの中に、単語と「読み・品詞」の 2 行で並べる)
         adapter = object : ArrayAdapter<UserDictionary.Entry>(this, 0, ArrayList()) {
@@ -112,22 +117,61 @@ class UserDictionaryActivity : ThemedActivity() {
     // ---- 一覧 ----
 
     private fun refresh() {
+        // 先に読み直す (読めるようになっていれば、dict の中身も入れ替わる)
+        val unreadable = UserDictionaryStore.unreadable(this)
+        startEmpty.visibility = if (unreadable) View.VISIBLE else View.GONE
         shown = dict.entries.sortedWith(compareBy({ it.reading }, { it.word }))
         adapter.clear()
         adapter.addAll(shown)
         // 1 語も無いときは、空のまとまりを出さない
         list.visibility = if (shown.isEmpty()) View.INVISIBLE else View.VISIBLE
-        status.text = if (shown.isEmpty()) getString(R.string.dict_empty) else getString(R.string.dict_count, shown.size)
+        status.text = when {
+            unreadable -> getString(R.string.dict_unreadable)
+            shown.isEmpty() -> getString(R.string.dict_empty)
+            else -> getString(R.string.dict_count, shown.size)
+        }
     }
 
-    /** 保存して一覧を出し直す */
-    private fun persist() {
-        try {
-            UserDictionaryStore.save(this)
-        } catch (e: Exception) {
-            Toast.makeText(this, getString(R.string.settings_save_failed, e.message), Toast.LENGTH_LONG).show()
+    /** ファイルを読めているか (先に読み直す)。読めなければ理由 ([message] の文) を出して false */
+    private fun ready(message: Int): Boolean {
+        val error = try {
+            UserDictionaryStore.require(this)
+            null
+        } catch (e: IOException) {
+            e
         }
         refresh()
+        if (error != null) Toast.makeText(this, getString(message, error.message), Toast.LENGTH_LONG).show()
+        return error == null
+    }
+
+    /** 読めないファイルを消して、空から始める (押したときに読めるようになっていれば消さない) */
+    private fun confirmStartEmpty() {
+        AlertDialog.Builder(this)
+            .setMessage(R.string.dict_start_empty_confirm)
+            .setPositiveButton(R.string.settings_start_empty) { _, _ ->
+                try {
+                    if (!UserDictionaryStore.discardUnreadable(this)) Toast.makeText(this, R.string.settings_became_readable, Toast.LENGTH_LONG).show()
+                } catch (e: IOException) {
+                    Toast.makeText(this, getString(R.string.menu_clear_failed, e.message), Toast.LENGTH_LONG).show()
+                }
+                refresh()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** 保存して一覧を出し直す。保存できなければ理由を出して false */
+    private fun persist(): Boolean {
+        val saved = try {
+            UserDictionaryStore.save(this)
+            true
+        } catch (e: Exception) {
+            Toast.makeText(this, getString(R.string.settings_save_failed, e.message), Toast.LENGTH_LONG).show()
+            false
+        }
+        refresh()
+        return saved
     }
 
     /** 一覧の 1 行 (単語と、その下に読み・品詞) */
@@ -233,6 +277,7 @@ class UserDictionaryActivity : ThemedActivity() {
     // ---- ファイルの読み込みと書き出し ----
 
     private fun startImport() {
+        if (!ready(R.string.settings_import_failed)) return
         launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             // .tsv / .txt は端末によって種類 (MIME) の付き方がばらばらなので、すべてのファイルから選べるようにする
@@ -268,14 +313,14 @@ class UserDictionaryActivity : ThemedActivity() {
         } else {
             b.setPositiveButton(R.string.settings_import_anyway) { _, _ ->
                 val n = dict.merge(parsed.dictionary)
-                persist()
-                Toast.makeText(this, getString(R.string.dict_imported, n), Toast.LENGTH_LONG).show()
+                if (persist()) Toast.makeText(this, getString(R.string.dict_imported, n), Toast.LENGTH_LONG).show()
             }.setNegativeButton(android.R.string.cancel, null)
         }
         b.show()
     }
 
     private fun startExport() {
+        if (!ready(R.string.settings_export_failed)) return
         if (dict.size == 0) {
             Toast.makeText(this, R.string.dict_export_empty, Toast.LENGTH_LONG).show()
             return
@@ -289,13 +334,15 @@ class UserDictionaryActivity : ThemedActivity() {
 
     private fun finishExport(uri: Uri) {
         try {
+            // 書き出す中身を作ってから保存先を開く (読めないときに、選んだファイルを空にしない)
+            val bytes = ConfigFile.encode(UserDictionaryStore.require(this).serialize())
             // "wt" は上書きのときに前の中身を切り詰める。対応していない保存先では "w" で開く
             val out = try {
                 contentResolver.openOutputStream(uri, "wt")
             } catch (e: Exception) {
                 contentResolver.openOutputStream(uri, "w")
             } ?: throw IOException(getString(R.string.settings_file_unwritable))
-            out.use { it.write(ConfigFile.encode(dict.serialize())) }
+            out.use { it.write(bytes) }
         } catch (e: Exception) {
             Toast.makeText(this, getString(R.string.settings_export_failed, e.message), Toast.LENGTH_LONG).show()
             return
