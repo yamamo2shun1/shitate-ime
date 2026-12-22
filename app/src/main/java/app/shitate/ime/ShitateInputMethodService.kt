@@ -1251,22 +1251,25 @@ class ShitateInputMethodService : InputMethodService() {
     private fun hasCandidates(): Boolean =
         conversion != null || ((!composer.isEmpty || alphaWord.isNotEmpty() || directWord.isNotEmpty()) && !predictions.isEmpty)
 
-    /** 英単語の予測を、打ちかけの英単語で引き直す: 覚えた英単語、英単語の一覧 (よく使う順) の順 */
+    /** 英字の面の候補を、打ちかけの英単語で作り直す: 打った字の大文字の形 (goo → Goo・GOO)、英単語の予測の順 */
     private fun updateAlphaPredictions() {
         val typed = alphaWord.toString()
         if (typed.isEmpty()) {
             predictions = Predictions.EMPTY
             return
         }
-        predictions = englishPredictions(typed)
+        predictions = englishPredictions(typed, EnglishWords.caseForms(typed))
     }
 
-    /** 打ちかけの英単語 [typed] の予測: 覚えた英単語、英単語の一覧 (よく使う順) の順。大文字は打った字に合わせる */
-    private fun englishPredictions(typed: String): Predictions {
+    /**
+     * 打ちかけの英単語 [typed] の予測: 覚えた英単語、英単語の一覧 (よく使う順) の順。大文字は打った字に合わせる。
+     * [head] は予測の前に置く候補 (予測の数の上限には数えない)
+     */
+    private fun englishPredictions(typed: String, head: List<String> = emptyList()): Predictions {
         val lower = typed.lowercase()
         val learned = learningOrNull()?.completions(EnglishWords.LEARNING_PREFIX + lower, MAX_LEARNED_PREDICTIONS).orEmpty()
         val words = englishWords.complete(lower, MAX_PREDICTIONS)
-        return Predictions.build(typed, (learned + words).map { EnglishWords.applyCase(typed, it) }, MAX_PREDICTIONS)
+        return Predictions.build(typed, head + (learned + words).map { EnglishWords.applyCase(typed, it) }, head.size + MAX_PREDICTIONS)
     }
 
     // ---- 外付けキーボードの直接入力の英単語の予測 ----
