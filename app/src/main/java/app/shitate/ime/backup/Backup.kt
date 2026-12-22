@@ -57,6 +57,7 @@ object Backup {
         "keyboard_preview" to Type.BOOL,
         "keyboard_vibrate" to Type.BOOL,
         "keyboard_sound" to Type.BOOL,
+        "keyboard_enter_segment" to Type.BOOL,
         "bar_text_percent" to Type.INT,
         "keyboard_recent_symbols" to Type.STRING,
         "learning" to Type.BOOL,

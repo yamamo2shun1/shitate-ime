@@ -56,6 +56,7 @@ class BackupTest {
             "bar_text_percent" to 130,
             "keyboard_side" to "left",
             "keyboard_sound" to true,
+            "keyboard_enter_segment" to true,
             "learning" to false,
             "keyboard_recent_symbols" to "a\tb\\c\nd",   // タブ・\・改行も戻る
             "theme" to "dark",

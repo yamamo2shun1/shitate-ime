@@ -49,7 +49,7 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
     /** キーボードの色 */
     class Colors(val background: Int, val key: Int, val actionKey: Int, val pressed: Int, val text: Int, val hint: Int, val accent: Int, val accentText: Int)
 
-    /** 動作のキーに出す字 (状態で変わる)。[hints] はフリックの向きとその字 (変換中の ◀ の下「縮」、▶ の上「伸」など) */
+    /** 動作のキーに出す字 (状態で変わる)。[hints] はフリックの向きとその字 (変換中の ◀ の下「縮」、▶ の上「伸」、↵ の上「部分」など) */
     class ActionLabels(
         val undo: String = "↶",
         val mode: String = "あa1",
@@ -229,10 +229,12 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
         val cy = rect.centerY()
         val dx = rect.width() * 0.34f
         val dy = rect.height() * 0.32f
-        cells[1]?.let { drawText(canvas, it, cx - dx, cy, 10f, colors.hint) }
-        cells[2]?.let { drawText(canvas, it, cx, cy - dy, 10f, colors.hint) }
-        cells[3]?.let { drawText(canvas, it, cx + dx, cy, 10f, colors.hint) }
-        cells[4]?.let { drawText(canvas, it, cx, cy + dy, 10f, colors.hint) }
+        // ↵ は地が差し色なので、薄い字の色では読めない
+        val color = if (actionAt(col, row) == ActionKey.ENTER) colors.accentText else colors.hint
+        cells[1]?.let { drawText(canvas, it, cx - dx, cy, 10f, color) }
+        cells[2]?.let { drawText(canvas, it, cx, cy - dy, 10f, color) }
+        cells[3]?.let { drawText(canvas, it, cx + dx, cy, 10f, color) }
+        cells[4]?.let { drawText(canvas, it, cx, cy + dy, 10f, color) }
     }
 
     /** キーにふだん出す字 */
