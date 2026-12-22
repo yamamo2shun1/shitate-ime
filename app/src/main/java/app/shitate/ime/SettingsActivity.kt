@@ -167,7 +167,7 @@ class SettingsActivity : ThemedActivity() {
                 Toast.makeText(this, R.string.settings_no_browser, Toast.LENGTH_LONG).show()
             }
         }
-        ui.row(about, getString(R.string.menu_version_title), getString(R.string.menu_version, BuildConfig.VERSION_NAME))
+        ui.row(about, getString(R.string.menu_version_title), getString(R.string.menu_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE))
 
         setContentView(scroll)
         actionBar?.setDisplayHomeAsUpEnabled(true)

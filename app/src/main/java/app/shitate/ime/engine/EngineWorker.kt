@@ -1,6 +1,5 @@
 package app.shitate.ime.engine
 
-import android.content.res.AssetManager
 import android.util.Log
 import app.shitate.ime.BuildConfig
 import app.shitate.ime.conversion.Conversion
@@ -17,9 +16,11 @@ import java.util.concurrent.TimeUnit
  *
  * エンジンは 1 つのスレッドから使う前提なので、開く・変換する・閉じるをすべてこのスレッドで行う。
  * 開くのには 1 秒ほどかかるので [open] は待たずに戻る。
- * 変換は結果を待って返す (キーの順番どおりに処理するため)。まだ開けていない・時間切れのときは空を返す。
+ * 変換は結果を待って返す (キーの順番どおりに処理するため)。まだ開けていない・時間切れ・閉じた後のときは空を返す。
+ *
+ * [openEngine] はエンジンを開く (開けなければ null)。専用のスレッドで呼ぶ
  */
-class EngineWorker(private val assets: AssetManager) : Conversion.Converter {
+class EngineWorker(private val openEngine: () -> KkcEngine?) : Conversion.Converter {
     private val executor: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "kkc-engine") }
     private var engine: KkcEngine? = null   // 専用スレッドからだけ触る
 
@@ -29,7 +30,7 @@ class EngineWorker(private val assets: AssetManager) : Conversion.Converter {
     fun open() {
         executor.execute {
             val t0 = System.nanoTime()
-            engine = KkcEngine.open(assets)
+            engine = openEngine()
             isReady = engine != null
             Log.i(TAG, if (isReady) "エンジンを開きました (%.0f ms)".format((System.nanoTime() - t0) / 1e6) else "エンジンを開けませんでした")
         }
@@ -87,11 +88,16 @@ class EngineWorker(private val assets: AssetManager) : Conversion.Converter {
     /** 予測: 読みが [prefix] で始まる辞書の語 (よく使う順) を引いて結果を待つ (メインスレッド以外から呼ぶ)。まだ開けていないときは空 */
     fun completeNow(prefix: String, max: Int): List<String> = call(emptyList()) { e -> e.complete(prefix, max) }
 
-    /** 専用のスレッドで [block] を動かして結果を待つ。まだ開けていない・時間切れのときは [default] */
+    /** 専用のスレッドで [block] を動かして結果を待つ。まだ開けていない・時間切れ・閉じた後のときは [default] */
     private fun <T> call(default: T, timeoutMs: Long = 2000, block: (KkcEngine) -> T): T {
-        val future = executor.submit<T> {
-            val e = engine ?: return@submit default
-            block(e)
+        val future = try {
+            executor.submit<T> {
+                val e = engine ?: return@submit default
+                block(e)
+            }
+        } catch (_: RejectedExecutionException) {
+            // 閉じた後 (IME の終わり)。裏のスレッドの予測は、終わりと重なるとここに来ることがある
+            return default
         }
         return try {
             future.get(timeoutMs, TimeUnit.MILLISECONDS)

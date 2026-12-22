@@ -23,7 +23,7 @@ android {
         applicationId = "app.shitate.ime"
         minSdk = 31
         targetSdk = 36
-        versionCode = 27
+        versionCode = 28
         versionName = "1.0.2"
         ndk {
             // 実機 (arm64) とエミュレータ (x86_64)
@@ -78,6 +78,11 @@ android {
     }
 
     sourceSets["main"].assets.srcDir(engineAssets)
+
+    // 単体テストでは android.util.Log などを何もしないものにする (EngineWorker がログを出すため)
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
 
     // 設定の画面でバージョン (BuildConfig.VERSION_NAME) を出す
     buildFeatures {

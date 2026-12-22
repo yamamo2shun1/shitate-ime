@@ -56,6 +56,7 @@ import app.shitate.ime.conversion.Learning
 import app.shitate.ime.conversion.Predictions
 import app.shitate.ime.conversion.Reconversion
 import app.shitate.ime.engine.EngineWorker
+import app.shitate.ime.engine.KkcEngine
 import app.shitate.ime.keybind.ImeState
 import app.shitate.ime.keybind.KeyAction
 import app.shitate.ime.keyboard.ClipPanelView
@@ -234,7 +235,7 @@ class ShitateInputMethodService : InputMethodService() {
         super.onCreate()
         loadSettings()
         // エンジンを開くのには 1 秒ほどかかるので、IME ができたときに裏で開いておく
-        engine = EngineWorker(assets).also { it.open() }
+        engine = EngineWorker { KkcEngine.open(assets) }.also { it.open() }
         syncUserDictionary()
         // パスワードなどの欄に入力しているときのコピーは残さない
         clipListener = ClipHistoryStore.watch(this) { passthrough }
@@ -289,6 +290,8 @@ class ShitateInputMethodService : InputMethodService() {
         clipListener?.let { getSystemService(ClipboardManager::class.java)?.removePrimaryClipChangedListener(it) }
         mainHandler.removeCallbacks(saveLearning)
         LearningStore.save(this)
+        // 動いている予測に続きの変換を頼ませず、これから届く結果も捨てる
+        predictionGen++
         predictionExecutor.shutdownNow()
         engine.close()
         super.onDestroy()
