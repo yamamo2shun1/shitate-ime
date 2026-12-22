@@ -79,6 +79,11 @@ android {
 
     sourceSets["main"].assets.srcDir(engineAssets)
 
+    // 単体テストでは android.util.Log などを何もしないものにする (EngineWorker がログを出すため)
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
     // 設定の画面でバージョン (BuildConfig.VERSION_NAME) を出す
     buildFeatures {
         buildConfig = true
