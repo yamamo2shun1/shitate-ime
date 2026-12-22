@@ -347,6 +347,67 @@ class ConversionTest {
         assertEquals(listOf("きが" to "木が"), Conversion.learningRecords(c.segments, c.boundaryChanges(), l))
     }
 
+    private val koron = FakeConverter(
+        sentences = mapOf("ころんで" to listOf(Phrase("ころんで", "転んで").withHead(3, 2))),
+        words = mapOf(
+            "ころん" to listOf("コロン", "転ん", "："),
+            "ころんで" to listOf("転んで", "ころんで"),
+        ),
+    )
+
+    /** 確定したときと同じように覚える */
+    private fun commit(c: Conversion, l: Learning, day: Int = 1) =
+        Conversion.learningRecords(c.segments, c.boundaryChanges(), l).forEach { (r, s) -> l.record(r, s, day) }
+
+    /** 「ころん」を [surface] に選び直して確定する */
+    private fun chooseForKoron(surface: String, l: Learning) {
+        val c = Conversion.start(koron, "", "ころん", "", learning = l)
+        c.loadFocused()
+        c.select(c.focused.candidates.indexOf(surface))
+        assertEquals(surface, c.text)
+        commit(c, l)
+    }
+
+    @Test fun chosenSymbolIsLearned() {
+        val l = Learning()
+        assertEquals("コロン", Conversion.start(koron, "", "ころん", "", learning = l).text)
+        chooseForKoron("：", l)
+        // 次の変換の 1 位と、入力中の文全体の候補
+        assertEquals("：", Conversion.start(koron, "", "ころん", "", learning = l).text)
+        assertEquals("：", Conversion.previewText("ころん", koron.convertPhrases("", "ころん", ""), l))
+    }
+
+    @Test fun learnedSymbolIsNotUsedForHeadWord() {
+        val l = Learning()
+        chooseForKoron("：", l)
+        val c = Conversion.start(koron, "", "ころんで", "", learning = l)
+        assertEquals("転んで", c.text)
+        assertEquals("転んで", Conversion.previewText("ころんで", koron.convertPhrases("", "ころんで", ""), l))
+        // エンジンの 1 位のまま確定しても、「ころん」の 1 位は替わらない
+        commit(c, l, 2)
+        assertEquals(listOf("："), l.surfaces("ころん"))
+        assertFalse(l.contains("ころんで"))
+    }
+
+    @Test fun wordBehindLearnedSymbolIsUsedForHeadWord() {
+        val l = Learning()
+        l.record("ころん", "コロン", 1)
+        l.record("ころん", "：", 2)
+        assertEquals("コロンで", Conversion.start(koron, "", "ころんで", "", learning = l).text)
+        assertEquals("：", Conversion.start(koron, "", "ころん", "", learning = l).text)
+    }
+
+    @Test fun forgetLearnedSymbol() {
+        val l = Learning()
+        chooseForKoron("：", l)
+        val c = Conversion.start(koron, "", "ころん", "", learning = l)
+        c.loadFocused()
+        assertTrue(c.isLearned(0))
+        assertTrue(c.forget(0))
+        assertEquals("コロン", c.text)
+        assertEquals("コロン", Conversion.start(koron, "", "ころん", "", learning = l).text)
+    }
+
     @Test fun engineTopIsNotLearned() {
         val l = Learning()
         val c = Conversion.start(gakushu, "", "がくしゅうについて", "", learning = l)

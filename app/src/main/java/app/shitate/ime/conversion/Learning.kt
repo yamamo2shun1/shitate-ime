@@ -27,6 +27,12 @@ class Learning(private val maxReadings: Int = MAX_READINGS) {
     /** いちばん新しく選んだ表記 (覚えていなければ null) */
     @Synchronized fun top(reading: String): String? = map[reading]?.surfaces?.firstOrNull()
 
+    /**
+     * 付属語の付いた文節の頭の語に当てる表記: 英数記号だけのもの ([isSymbols]) を除いて、いちばん新しく選んだもの (無ければ null)。
+     * 「ころん」で「：」を覚えても、「転んで」を「：で」にしないため
+     */
+    @Synchronized fun topForHead(reading: String): String? = map[reading]?.surfaces?.firstOrNull { !isSymbols(it) }
+
     /** 覚えた表記 (新しい順) */
     @Synchronized fun surfaces(reading: String): List<String> = map[reading]?.surfaces?.toList().orEmpty()
 
@@ -155,13 +161,22 @@ class Learning(private val maxReadings: Int = MAX_READINGS) {
         fun today(): Int = (System.currentTimeMillis() / 86_400_000L).toInt()
 
         /**
-         * 覚えてよい表記か。英数だけ (F9・F10 で変えたもの) と半角カタカナは、そのときだけの形なので覚えない
+         * 読み [reading] で覚えてよい表記か。英数だけ (F9・F10 で変えたもの) と半角カタカナは、そのときだけの形なので覚えない。
+         * 英数記号だけ (「：」など) は、候補から選んだものなので覚える (読みにひらがなが無ければ、記号の形を変えただけなので覚えない)
          */
-        fun learnable(surface: String): Boolean {
+        fun learnable(reading: String, surface: String): Boolean {
             if (surface.isEmpty()) return false
-            if (surface.all { it in '!'..'~' || it == ' ' || it in '！'..'～' || it == '\u3000' }) return false
+            if (isSymbols(surface)) return reading.any { it in 'ぁ'..'ゖ' }
+            if (surface.all { isAsciiForm(it) }) return false
             if (surface.any { it in '\uFF61'..'\uFF9F' }) return false
             return true
         }
+
+        /** 英数記号 (半角・全角の ASCII の記号) だけの表記か。空白は混ざっていてよいが、空白だけは除く */
+        private fun isSymbols(surface: String): Boolean =
+            surface.isNotBlank() && surface.all { isAsciiForm(it) && !it.isLetterOrDigit() }
+
+        /** 半角・全角の英数・記号と空白 */
+        private fun isAsciiForm(c: Char): Boolean = c in '!'..'~' || c == ' ' || c in '！'..'～' || c == '\u3000'
     }
 }
