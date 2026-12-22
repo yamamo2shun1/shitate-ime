@@ -45,6 +45,7 @@ import app.shitate.ime.clip.ClipText
 import app.shitate.ime.clip.PhraseList
 import app.shitate.ime.config.ConfigKind
 import app.shitate.ime.config.UserConfig
+import app.shitate.ime.config.UserTables
 import app.shitate.ime.conversion.BracketPairs
 import app.shitate.ime.conversion.CharForm
 import app.shitate.ime.conversion.CharForms
@@ -299,12 +300,13 @@ class ShitateInputMethodService : InputMethodService() {
         super.onDestroy()
     }
 
-    /** 読み込んだときのユーザーの表の印 ([UserConfig.stamp])。変わっていたら読み直す */
-    private var settingsStamp = ""
+    private val userTables = UserTables(this) { kind, e ->
+        Log.w(TAG, "ユーザーの表 (${kind.userFile}) を読めないので、既定の表だけを使います: $e")
+    }
 
-    /** ローマ字テーブルとキーバインド設定を読む (既定の表に、ユーザーの表があればその項目を上書きで足す) */
+    /** ローマ字テーブルとキーバインド設定を、変わっていれば作り直す (既定の表に、ユーザーの表があればその項目を上書きで足す) */
     private fun loadSettings() {
-        settingsStamp = UserConfig.stamp(this)
+        if (!userTables.refresh()) return
         val table = loadTable(ConfigKind.ROMAJI, RomajiTable::parse) { a, b -> a.overriddenBy(b) }
         keyMap = loadTable(ConfigKind.KEYMAP, KeyMap::parse) { a, b -> a.overriddenBy(b) }
         if (table.errors.isNotEmpty()) Log.w(TAG, "ローマ字テーブルの読めない行: ${table.errors}")
@@ -315,13 +317,7 @@ class ShitateInputMethodService : InputMethodService() {
 
     private fun <T> loadTable(kind: ConfigKind, parse: (String) -> T, merge: (T, T) -> T): T {
         val base = parse(UserConfig.readDefault(this, kind))
-        val user = try {
-            UserConfig.readUser(this, kind)
-        } catch (e: java.io.IOException) {
-            // 読めるようになると印 (settingsStamp) が変わるので、次の入力欄で読み直す
-            Log.w(TAG, "ユーザーの表を読めないので、既定の表だけを使います: $e")
-            ""
-        }
+        val user = userTables.text(kind)
         return if (user.isNotBlank()) merge(base, parse(user)) else base
     }
 
@@ -330,7 +326,7 @@ class ShitateInputMethodService : InputMethodService() {
     override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
         // 設定の画面でユーザーの表が保存されていたら読み直す (入力中の文字列は下で捨てるので、ここで差し替えてよい)
-        if (UserConfig.stamp(this) != settingsStamp) loadSettings()
+        loadSettings()
         // 設定で配色・帯の字の大きさを変えていたら、候補の帯を作り直す (外付けキーボードのときも、ここは通る)
         if (appliedBarAppearance != null && appliedBarAppearance != KeyboardPrefs.barAppearanceKey(this, isNight())) {
             setCandidatesView(onCreateCandidatesView())

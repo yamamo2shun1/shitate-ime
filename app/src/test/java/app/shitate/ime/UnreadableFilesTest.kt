@@ -7,6 +7,7 @@ import app.shitate.ime.backup.Backup
 import app.shitate.ime.backup.RestoreTransaction
 import app.shitate.ime.config.ConfigKind
 import app.shitate.ime.config.UserConfig
+import app.shitate.ime.config.UserTables
 import app.shitate.ime.conversion.Learning
 import app.shitate.ime.conversion.UserDictionary
 import org.junit.After
@@ -36,9 +37,15 @@ class UnreadableFilesTest {
         val unknownFor = HashMap<String, Int>()
         /** 置き換えたか消したファイル */
         val changed = ArrayList<String>()
+        /** 中身を読もうとしたファイル */
+        val reads = ArrayList<String>()
 
         private fun name(f: File) = f.relativeTo(dir).invariantSeparatorsPath
-        override fun read(file: File) = if (name(file) in unreadable) throw IOException("EIO") else super.read(file)
+        override fun read(file: File): ByteArray {
+            reads.add(name(file))
+            if (name(file) in unreadable) throw IOException("EIO")
+            return super.read(file)
+        }
         override fun exists(file: File): Boolean {
             val left = unknownFor[name(file)] ?: 0
             if (left > 0) unknownFor[name(file)] = left - 1
@@ -317,6 +324,109 @@ class UnreadableFilesTest {
             assertEquals(message, k.text, text(k))
             restart()
             assertEquals(message, listOf(k.old), k.items())
+        }
+    }
+
+    /** 知らせのあった、読めなくなった表 */
+    private val failures = ArrayList<ConfigKind>()
+    private fun tables() = UserTables(context) { kind, _ -> failures.add(kind) }
+    private fun writeTables() = ConfigKind.entries.forEach { File(dir, it.userFile).writeText("${it.name}\n") }
+
+    /** 読めなかった表は、印が変わらなくても、読めるようになれば次の入力欄から使う。もう片方の表は効いたまま */
+    @Test fun unreadableTableIsReadAgainWithoutRestart() {
+        for (failing in listOf(ops.unreadable, ops.unknown)) for (kind in ConfigKind.entries) {
+            val other = ConfigKind.entries.first { it != kind }
+            failures.clear()
+            writeTables()
+            failing.add(kind.userFile)
+            val tables = tables()
+            assertTrue("初めは必ず表を組み立てる", tables.refresh())
+            assertEquals("", tables.text(kind))
+            assertEquals("${other.name}\n", tables.text(other))
+
+            ops.reads.clear()
+            repeat(3) { assertFalse("読めないままなら作り直さない", tables.refresh()) }
+            assertFalse("読めている表は読み直さない", other.userFile in ops.reads)
+            assertEquals("知らせるのは 1 回だけ", listOf(kind), failures)
+
+            val stamp = UserConfig.stamp(context)
+            failing.clear()
+            assertEquals("印は変わらない", stamp, UserConfig.stamp(context))
+            assertTrue(tables.refresh())
+            assertEquals("${kind.name}\n", tables.text(kind))
+            assertEquals("${other.name}\n", tables.text(other))
+            ops.reads.clear()
+            assertFalse(tables.refresh())
+            assertEquals("読めた後は読み直さない", emptyList<String>(), ops.reads)
+
+            // 保存し直したものを、また読めない
+            failing.add(kind.userFile)
+            File(dir, kind.userFile).writeText("保存し直した ${kind.name}\n")
+            assertTrue(tables.refresh())
+            assertEquals("", tables.text(kind))
+            assertEquals("もう一度知らせる", listOf(kind, kind), failures)
+            failing.clear()
+            assertTrue(tables.refresh())
+            assertEquals("保存し直した ${kind.name}\n", tables.text(kind))
+        }
+    }
+
+    /** 両方読めなくても初めは表を組み立て、1 つずつ読めるようになるたびに効く */
+    @Test fun unreadableTablesComeBackOneByOne() {
+        writeTables()
+        ConfigKind.entries.forEach { ops.unreadable.add(it.userFile) }
+        val tables = tables()
+        assertTrue(tables.refresh())
+        assertFalse(tables.refresh())
+        ops.unreadable.remove(ConfigKind.KEYMAP.userFile)
+        assertTrue(tables.refresh())
+        assertEquals(listOf("", "KEYMAP\n"), ConfigKind.entries.map { tables.text(it) })
+        assertFalse(tables.refresh())
+        ops.unreadable.clear()
+        assertTrue(tables.refresh())
+        assertEquals(listOf("ROMAJI\n", "KEYMAP\n"), ConfigKind.entries.map { tables.text(it) })
+        assertEquals(2, failures.size)
+    }
+
+    /** 読めているとき・表が無いときは、保存や削除で変わったときだけ読む */
+    @Test fun readableTablesAreReadOnlyWhenChanged() {
+        val tables = tables()
+        assertTrue("表が無くても、初めは組み立てる", tables.refresh())
+        assertFalse(tables.refresh())
+        writeTables()
+        assertTrue(tables.refresh())
+        ops.reads.clear()
+        repeat(3) { assertFalse(tables.refresh()) }
+        assertEquals(emptyList<String>(), ops.reads)
+        UserConfig.saveUser(context, ConfigKind.ROMAJI, "")
+        assertTrue(tables.refresh())
+        assertEquals(listOf("", "KEYMAP\n"), ConfigKind.entries.map { tables.text(it) })
+        assertFalse(tables.refresh())
+        assertEquals(emptyList<ConfigKind>(), failures)
+    }
+
+    /** 復元を元に戻し終えていない間は、控えを読める表は使い、元の中身か分からない表だけを空にする */
+    @Test fun pendingRestoreUsesOnlyTablesKnownToBeOld() {
+        for (known in ConfigKind.entries) {
+            val other = ConfigKind.entries.first { it != known }
+            failures.clear()
+            writeTables()
+            val old = File(dir, "${RestoreTransaction.DIR}/old").apply { mkdirs() }
+            File(dir, known.userFile).renameTo(File(old, known.userFile))
+            File(dir, known.userFile).writeText("復元の途中の新しい中身\n")
+            val marker = File(dir, "${RestoreTransaction.DIR}/${RestoreTransaction.MARKER}").apply { writeText("読めない") }
+            restart()
+            val tables = tables()
+            assertTrue(tables.refresh())
+            assertTrue(AppFiles.pending(context))
+            assertEquals("${known.name}\n", tables.text(known))
+            assertEquals("", tables.text(other))
+            assertFalse(tables.refresh())
+            assertEquals(listOf(other), failures)
+            marker.writeText(ConfigKind.entries.joinToString("") { "file\t${it.userFile}\ttrue\n" } + "end\n")
+            assertTrue(tables.refresh())
+            assertFalse(AppFiles.pending(context))
+            assertEquals(ConfigKind.entries.map { "${it.name}\n" }, ConfigKind.entries.map { tables.text(it) })
         }
     }
 

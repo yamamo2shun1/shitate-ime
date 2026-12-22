@@ -43,7 +43,8 @@ object UserConfig {
 
     /**
      * ユーザーの表が変わったかを見分けるための印 (ファイルの有無・更新時刻・大きさ)。
-     * IME は入力欄が始まるたびにこれを比べ、変わっていれば読み直す。読めないときは「?」(読めるようになると変わる)
+     * IME は入力欄が始まるたびにこれを比べ、変わっていれば読み直す ([UserTables])。
+     * 「?」は、元の中身か分からないとき。中身だけを読めないことは、印には出ない
      */
     fun stamp(context: Context): String = ConfigKind.entries.joinToString("|") { kind ->
         try {
