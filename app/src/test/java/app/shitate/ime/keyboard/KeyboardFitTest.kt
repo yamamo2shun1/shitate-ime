@@ -1,6 +1,9 @@
 package app.shitate.ime.keyboard
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class KeyboardFitTest {
@@ -31,5 +34,51 @@ class KeyboardFitTest {
         assertEquals(KeyboardSide.RIGHT, KeyboardSide.fromKey(null))
         assertEquals(KeyboardSide.RIGHT, KeyboardSide.fromKey("unknown"))
         assertEquals(KeyboardSide.RIGHT, KeyboardSide.fromKey("center"))   // 中央は無くした
+    }
+
+    // 字の外形のおよその値 (22sp の g と b、10sp の数字と小文字。1px = 1dp)
+    private val g = KeyboardFit.Ink(6f, 4f, 6f, 12f)
+    private val b = KeyboardFit.Ink(6f, 8.8f, 6f, 7.7f)
+    private val small = KeyboardFit.Ink(3f, 4f, 3f, 3.4f)
+    private val alpha = listOf(KeyboardFit.KeyInk(g, small, small, null, small), KeyboardFit.KeyInk(b, small, small, small, small))
+
+    private fun place(height: Float, width: Float = 84f) = KeyboardFit.placeLabels(width, height, alpha, 0.7f, 1f)
+
+    @Test fun labelsStayWhereTheyFit() {
+        val p = place(60f)!!   // 高さ 100%
+        assertEquals(1f, p.scale, 0f)
+        assertEquals(84 * 0.34f, p.dx, 1e-4f)
+        assertEquals(60 * 0.32f, p.up, 1e-4f)
+        assertEquals(60 * 0.32f, p.down, 1e-4f)
+    }
+
+    @Test fun labelsMoveToTheEdgeFirst() {
+        val p = place(46.8f)!!   // 高さ 80%
+        assertEquals("まだ縮めない", 1f, p.scale, 0f)
+        assertEquals("上の字の上の端が、キーの端の 1 内側", 46.8f / 2 - 1, p.up + small.top, 1e-3f)
+        assertEquals("下の字の下の端が、キーの端の 1 内側", 46.8f / 2 - 1, p.down + small.bottom, 1e-3f)
+    }
+
+    @Test fun labelsShrinkOnlyAsMuchAsNeeded() {
+        val p = place(34.5f)!!   // 横画面
+        assertTrue("${p.scale}", p.scale in 0.7f..0.99f)
+        val space = (p.down - p.scale * small.top) - p.scale * g.bottom
+        assertEquals("g と下の字の間が、ちょうど 1 空く", 1f, space, 0.05f)
+    }
+
+    @Test fun labelsAreLeftOutWhenTheyCannotFit() {
+        assertNull(place(26.4f))              // 横画面で高さ 80%
+        assertNull("幅が足りない", place(60f, width = 20f))
+        assertNotNull("高さが戻れば、また出す", place(60f))
+        // 端末の字が大きくて元の字が大きいときは、もっと縮められる
+        assertNotNull(KeyboardFit.placeLabels(84f, 34.5f, alpha, 0.5f, 1f))
+        assertNull("元から下限より小さい字は縮めない", KeyboardFit.placeLabels(84f, 34.5f, alpha, 1.2f, 1f))
+    }
+
+    @Test fun centerShrinksToTheKey() {
+        assertEquals(1f, KeyboardFit.centerScale(84f, 60f, listOf(g, b), 1f), 0f)
+        val wide = KeyboardFit.Ink(50f, 10f, 50f, 8f)   // 大きい字の「WXYZ」
+        assertEquals(41 / 50f, KeyboardFit.centerScale(84f, 60f, listOf(g, wide), 1f), 1e-4f)
+        assertEquals(9 / 12f, KeyboardFit.centerScale(84f, 20f, listOf(g), 1f), 1e-4f)
     }
 }

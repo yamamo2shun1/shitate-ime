@@ -7,6 +7,7 @@ import app.shitate.ime.config.ConfigKind
 import app.shitate.ime.config.UserConfig
 import app.shitate.ime.conversion.Learning
 import app.shitate.ime.conversion.UserDictionary
+import app.shitate.ime.keyboard.KeyboardPrefs
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -71,7 +72,7 @@ object BackupStore {
         // どちらの設定でも、いままでのコピーは後から拾わない (設定で切り替えたときと同じ)
         val historyOff = c.settings[ClipHistoryStore.KEY_ENABLED] == false
         if (historyOff) files[ClipHistoryStore.FILE] = null
-        val settings = c.settings + (ClipHistoryStore.KEY_IGNORE_UP_TO to ClipHistoryStore.ignoreUpToNow(context))
+        val settings = KeyboardPrefs.withFaceLabels(c.settings) + (ClipHistoryStore.KEY_IGNORE_UP_TO to ClipHistoryStore.ignoreUpToNow(context))
         AppFiles.restoreTransaction(context).run(files, settings)
 
         // ここからは復元が成立した後: メモリの中身だけを差し替える

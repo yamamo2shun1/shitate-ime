@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
@@ -26,7 +27,8 @@ import android.widget.PopupWindow
  * ```
  *
  * キーを押したら [Listener] に知らせる (文字のキーはフリックの向きも)。⌫・◀・▶ は押し続けると繰り返す。
- * ふだんはキーの真ん中の字だけを出す (英字の面はキーの英字をまとめて出す)。[showAllLabels] なら上下左右の字も小さく添える。
+ * ふだんはキーの真ん中の字だけを出す (英字の面はキーの英字をまとめて出す)。[showAllLabels] なら上下左右の字も小さく添える
+ * (キーが低い・端末の字が大きいなどで収まらなければ、縮めるか、出さない。[KeyboardFit.placeLabels])。
  * 押している間はキーの色を変え、
  * [showPreview] なら押したキーの上下左右にフリックで入る字を十字に出して、いまの向きのマスの色を変える
  * (一番上の段の上のマスはキーボードの外に出るので、IME の窓の上に重ねる小窓 [PopupWindow] に描く)。
@@ -74,12 +76,12 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
     var groupLabels: Boolean = false
         set(value) { field = value; invalidate() }
 
-    /** 押していないキーにも上下左右の字を小さく添える (false ならキーの真ん中の字だけ) */
+    /** 押していないキーにも上下左右の字を小さく添える (false ならキーの真ん中の字だけ)。収まらないときは、false と同じに出す */
     var showAllLabels: Boolean = false
         set(value) { field = value; invalidate() }
 
     /** 「a/A」のキーに出す字 */
-    var caseLabel: String = "a/A"
+    var caseLabel: String = CASE_OFF
         set(value) { field = value; invalidate() }
 
     /** 「a/A」のキーを上に払ったときの字 (ずっと大文字を入れる・切る) */
@@ -117,6 +119,11 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val rect = RectF()
+
+    /** 字の外形を測る筆 (左の端から測るので、真ん中揃えの [textPaint] と分ける) */
+    private val inkPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val inkRect = Rect()
+    private var faceFit: FaceFit? = null
 
     /** 押しているキー (列・段) と、押したところ */
     private var pressedCol = -1
@@ -212,30 +219,94 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
             action == ActionKey.UNDO && !labels.undoEnabled -> colors.hint
             else -> colors.text
         }
-        val size = when {
-            flick != null -> if (label.length > 2) 17f else 22f
-            else -> if (label.length > 2) 13f else 17f
-        }
-        drawText(canvas, label, rect.centerX(), rect.centerY(), size, color)
-        if (showAllLabels) drawSideLabels(canvas, col, row)
+        // 上下左右の字 (設定でオンのとき。゛゜小 のキーには添えない)。文字のキーは面でそろえ、動作のキーはキーごとに収める
+        val cells = if (showAllLabels && flick?.special != "dakuten") crossCells(col, row) else null
+        val side = cells?.let { if (flick != null) faceFit().side else placeSides(rect.width(), rect.height(), listOf(keyInk(it, false))) }
+        val scale = side?.scale ?: ownScale(label, flick)
+        drawText(canvas, label, rect.centerX(), rect.centerY(), centerSp(label, flick != null), color, scale)
+        // ↵ は地が差し色なので、薄い字の色では読めない
+        if (side != null) drawSideLabels(canvas, cells, side, if (action == ActionKey.ENTER) colors.accentText else colors.hint)
     }
 
-    /** 上下左右の字を小さく添える (設定でオンのとき。字の無い向きと、特別なキーの向きは出さない) */
-    private fun drawSideLabels(canvas: Canvas, col: Int, row: Int) {
-        val cells = crossCells(col, row) ?: return
-        val flick = flickAt(col, row)
-        if (flick?.special == "dakuten") return
+    /** 上下左右の字を小さく添える (字の無い向きは出さない) */
+    private fun drawSideLabels(canvas: Canvas, cells: Array<String?>, p: KeyboardFit.Placement, color: Int) {
         val cx = rect.centerX()
         val cy = rect.centerY()
-        val dx = rect.width() * 0.34f
-        val dy = rect.height() * 0.32f
-        // ↵ は地が差し色なので、薄い字の色では読めない
-        val color = if (actionAt(col, row) == ActionKey.ENTER) colors.accentText else colors.hint
-        cells[1]?.let { drawText(canvas, it, cx - dx, cy, 10f, color) }
-        cells[2]?.let { drawText(canvas, it, cx, cy - dy, 10f, color) }
-        cells[3]?.let { drawText(canvas, it, cx + dx, cy, 10f, color) }
-        cells[4]?.let { drawText(canvas, it, cx, cy + dy, 10f, color) }
+        cells[1]?.let { drawText(canvas, it, cx - p.dx, cy, SIDE_SP, color, p.scale) }
+        cells[2]?.let { drawText(canvas, it, cx, cy - p.up, SIDE_SP, color, p.scale) }
+        cells[3]?.let { drawText(canvas, it, cx + p.dx, cy, SIDE_SP, color, p.scale) }
+        cells[4]?.let { drawText(canvas, it, cx, cy + p.down, SIDE_SP, color, p.scale) }
     }
+
+    // ---- 字の大きさ ----
+
+    /**
+     * 文字のキーの字の収め方 (面の全部のキーで同じ)。[side] は上下左右の字の置き方 (出さないなら null)、
+     * [center] は真ん中の字だけを出すときの倍率。[keys]・[width]・[height] は計算したときのもの
+     */
+    private class FaceFit(
+        val keys: List<KeyboardLayout.FlickKey>, val width: Float, val height: Float, val grouped: Boolean,
+        val side: KeyboardFit.Placement?, val center: Float,
+    )
+
+    /** いまの面とキーの大きさでの収め方 (変わったときだけ計算し直す)。大文字・小文字の切り替えで字の大きさが変わらないように、両方で測る */
+    private fun faceFit(): FaceFit {
+        val w = width / UNITS * CENTER - gap * 2
+        val h = rowHeight - gap * 2
+        faceFit?.let { if (it.keys === keys && it.width == w && it.height == h && it.grouped == groupLabels) return it }
+        val normal = keys.filter { it.special != "dakuten" }
+        val inks = normal.map { k ->
+            if (k.special == "case") KeyboardFit.KeyInk(centerInk(CASE_LABELS, true), up = sideInk(CASE_UP_LABELS))
+            else KeyboardFit.KeyInk(
+                centerInk(cases(k.center), true),
+                k.left?.let { sideInk(cases(it)) }, k.up?.let { sideInk(cases(it)) }, k.right?.let { sideInk(cases(it)) }, k.down?.let { sideInk(cases(it)) },
+            )
+        }
+        val centers = normal.map { k ->
+            centerInk(if (k.special == "case") CASE_LABELS else cases(if (groupLabels) grouped(k) else k.center), true)
+        }
+        return FaceFit(keys, w, h, groupLabels, placeSides(w, h, inks), KeyboardFit.centerScale(w, h, centers, density)).also { faceFit = it }
+    }
+
+    private fun placeSides(w: Float, h: Float, inks: List<KeyboardFit.KeyInk>): KeyboardFit.Placement? =
+        KeyboardFit.placeLabels(w, h, inks, MIN_SIDE_DP * density / px(SIDE_SP), density)
+
+    /** 上下左右の字を添えないキーの、真ん中の字の倍率 ([rect] のキー) */
+    private fun ownScale(label: String, flick: KeyboardLayout.FlickKey?): Float {
+        if (flick != null && flick.special != "dakuten") return faceFit().center
+        val own = KeyboardFit.centerScale(rect.width(), rect.height(), listOf(centerInk(listOf(label), flick != null)), density)
+        return if (flick == null) own else minOf(own, faceFit().let { if (showAllLabels && it.side != null) it.side.scale else it.center })
+    }
+
+    /** 十字の字 ([crossCells]) の外形 */
+    private fun keyInk(cells: Array<String?>, letter: Boolean): KeyboardFit.KeyInk {
+        fun side(i: Int) = cells[i]?.let { sideInk(listOf(it)) }
+        return KeyboardFit.KeyInk(centerInk(listOf(cells[0].orEmpty()), letter), side(1), side(2), side(3), side(4))
+    }
+
+    /** 真ん中の字の大きさ (sp)。[letter] は文字のキーか */
+    private fun centerSp(label: String, letter: Boolean): Float =
+        if (letter) (if (label.length > 2) 17f else 22f) else (if (label.length > 2) 13f else 17f)
+
+    private fun centerInk(texts: List<String>, letter: Boolean) = texts.map { ink(it, centerSp(it, letter)) }.reduce { a, b -> a.union(b) }
+
+    private fun sideInk(texts: List<String>) = texts.map { ink(it, SIDE_SP) }.reduce { a, b -> a.union(b) }
+
+    /** [drawText] で描いたときの外形 */
+    private fun ink(s: String, sp: Float): KeyboardFit.Ink {
+        inkPaint.textSize = px(sp)
+        inkPaint.getTextBounds(s, 0, s.length, inkRect)
+        val x = inkPaint.measureText(s) / 2
+        val y = baseline(inkPaint)
+        return KeyboardFit.Ink(x - inkRect.left, -(y + inkRect.top), inkRect.right - x, y + inkRect.bottom)
+    }
+
+    /** 小文字と大文字 (英字でなければそのまま) */
+    private fun cases(s: String): List<String> = if (isLower(s)) listOf(s, s.uppercase()) else listOf(s)
+
+    /** キーの字をまとめたもの (「abc」) */
+    private fun grouped(flick: KeyboardLayout.FlickKey): String =
+        listOfNotNull(flick.center, flick.left, flick.up, flick.right).joinToString("")
 
     /** キーにふだん出す字 */
     private fun keyLabel(col: Int, row: Int): String {
@@ -243,7 +314,7 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
             return when {
                 flick.special == "dakuten" -> "゛゜小"
                 flick.special == "case" -> caseLabel
-                groupLabels && !showAllLabels -> shown(listOfNotNull(flick.center, flick.left, flick.up, flick.right).joinToString(""))
+                groupLabels && !(showAllLabels && faceFit().side != null) -> shown(grouped(flick))
                 else -> shown(flick.center)
             }
         }
@@ -342,14 +413,20 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
         }
     }
 
-    private fun shown(s: String): String = if (upperCase && s.length == 1 && s[0] in 'a'..'z') s.uppercase() else s
+    private fun isLower(s: String): Boolean = s.isNotEmpty() && s.all { it in 'a'..'z' }
 
-    private fun drawText(canvas: Canvas, s: String, x: Float, y: Float, sp: Float, color: Int) {
+    private fun shown(s: String): String = if (upperCase && isLower(s)) s.uppercase() else s
+
+    private fun drawText(canvas: Canvas, s: String, x: Float, y: Float, sp: Float, color: Int, scale: Float = 1f) {
         textPaint.color = color
-        textPaint.textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, resources.displayMetrics)
-        val fm = textPaint.fontMetrics
-        canvas.drawText(s, x, y - (fm.ascent + fm.descent) / 2, textPaint)
+        textPaint.textSize = px(sp) * scale
+        canvas.drawText(s, x, y + baseline(textPaint), textPaint)
     }
+
+    private fun px(sp: Float): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, resources.displayMetrics)
+
+    /** 字を置く点から、字の下の線 (ベースライン) までの長さ */
+    private fun baseline(paint: Paint): Float = paint.fontMetrics.let { -(it.ascent + it.descent) / 2 }
 
     // ---- タッチ ----
 
@@ -450,6 +527,18 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
 
         /** 幅 [totalWidth] のキーボードの、左右の列 (⌫ などの列) の幅 */
         fun sideColumnWidth(totalWidth: Int): Int = (totalWidth * SIDE / UNITS).toInt()
+
+        /** 「a/A」のキーに出す字: 小文字・次の 1 字だけ大文字・ずっと大文字と、ずっと大文字を切る上フリックの字 */
+        const val CASE_OFF = "a/A"
+        const val CASE_ONCE = "A"
+        const val CASE_LOCK = "A̲"
+        const val CASE_UNLOCK = "a"
+        private val CASE_LABELS = listOf(CASE_OFF, CASE_ONCE, CASE_LOCK)
+        private val CASE_UP_LABELS = listOf(CASE_LOCK, CASE_UNLOCK)
+
+        /** 上下左右に添える字の大きさ (sp) と、縮めるときの下限 (dp。これより小さいと読めない) */
+        private const val SIDE_SP = 10f
+        private const val MIN_SIDE_DP = 7f
 
         /** 押し続けて繰り返すまでの時間と、繰り返す間隔 (ms) */
         private const val REPEAT_DELAY = 400L

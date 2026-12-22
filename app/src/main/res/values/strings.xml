@@ -83,7 +83,6 @@
     <string name="menu_edit_config">ローマ字テーブルとキーバインド設定を編集</string>
     <string name="menu_edit_config_desc">ローマ字の割り当てと、キーに割り当てる動作を書き換えます。</string>
     <string name="menu_keyboard">画面のキーボード</string>
-    <string name="menu_keyboard_all_labels">キーに上下左右の字も出す (オフなら真ん中の字だけ)</string>
     <string name="menu_keyboard_preview">押したキーの上下左右の字を出す</string>
     <string name="menu_keyboard_vibrate">キーを押したときに振動する</string>
     <string name="menu_keyboard_sound">キーを押したときに音を鳴らす</string>
@@ -166,7 +165,7 @@
     <string name="clip_bar_empty">クリップボードの履歴も定型文もありません</string>
 
     <string name="menu_keyboard_appearance">配色・大きさ・置き場所</string>
-    <string name="menu_keyboard_appearance_desc">画面のキーボードと候補の帯の色、キーボードの高さと広い画面での置き場所、候補の帯の字の大きさを選びます。</string>
+    <string name="menu_keyboard_appearance_desc">画面のキーボードと候補の帯の色、キーボードの高さと広い画面での置き場所、キーに上下左右の字を出す面、候補の帯の字の大きさを選びます。</string>
 
     <!-- 画面のキーボードの見た目 -->
     <string name="kb_appearance_title">配色・大きさ・置き場所</string>
@@ -190,6 +189,11 @@
     <string name="kb_height_title">キーボードの高さ</string>
     <string name="kb_height_value">%1$d%%</string>
     <string name="kb_height_desc">標準 (100%) に対する高さです。記号・絵文字の一覧と候補の一覧も同じ高さになります。</string>
+    <string name="kb_labels">キーの上下左右の字</string>
+    <string name="kb_labels_kana">かなの面</string>
+    <string name="kb_labels_alpha">英字の面</string>
+    <string name="kb_labels_number">数字の面</string>
+    <string name="kb_labels_desc">押していないキーにも、フリックで入る上下左右の字を小さく出します。キーが小さいときや端末の文字が大きいときは、上下左右の字を省略することがあります。</string>
     <string name="kb_side">広い画面での置き場所</string>
     <string name="kb_side_right">右に寄せる</string>
     <string name="kb_side_left">左に寄せる</string>

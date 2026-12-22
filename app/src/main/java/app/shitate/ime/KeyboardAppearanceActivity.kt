@@ -9,6 +9,7 @@ import android.text.InputType
 import android.text.TextWatcher
 import android.util.Log
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -22,6 +23,7 @@ import android.widget.Toast
 import app.shitate.ime.keyboard.CustomColors
 import app.shitate.ime.keyboard.FlickDirection
 import app.shitate.ime.keyboard.FlickKeyboardView
+import app.shitate.ime.keyboard.KeyboardFit
 import app.shitate.ime.keyboard.KeyboardLayout
 import app.shitate.ime.keyboard.KeyboardPalette
 import app.shitate.ime.keyboard.KeyboardPrefs
@@ -30,7 +32,7 @@ import app.shitate.ime.keyboard.KeyboardTheme
 import java.io.IOException
 
 /**
- * 画面のキーボードの見た目: 配色 ([KeyboardTheme]、カスタムなら 5 色) と高さ、広い画面での置き場所 ([KeyboardSide])、候補の帯の字の大きさを選ぶ。
+ * 画面のキーボードの見た目: 配色 ([KeyboardTheme]、カスタムなら 5 色) と高さ、上下左右の字を出す面、広い画面での置き場所 ([KeyboardSide])、候補の帯の字の大きさを選ぶ。
  * 上に実際のキーボードの見本を出し、選ぶたびに変える。選んだらすぐ保存し、IME は次に入力欄を選んだときから使う。
  * 標準・壁紙の色の見本は、アプリの画面のテーマではなく端末の明るい・暗い表示に合わせる (キーボードと同じ)。
  */
@@ -38,6 +40,7 @@ class KeyboardAppearanceActivity : ThemedActivity() {
 
     private lateinit var ui: SettingsUi
     private lateinit var preview: FlickKeyboardView
+    private var layout: KeyboardLayout? = null
     private lateinit var customHeader: View
     private lateinit var customGroup: LinearLayout
     private lateinit var customNote: View
@@ -51,7 +54,7 @@ class KeyboardAppearanceActivity : ThemedActivity() {
         ui = SettingsUi(this)
 
         // 見本: 実際の 12 キーのキーボード (押しても何もしない)。設定を送っても見えるように、送る部分の外に置く
-        val layout = try {
+        layout = try {
             assets.open(KeyboardLayout.ASSET).bufferedReader(Charsets.UTF_8).use { KeyboardLayout.parse(it.readText()) }
         } catch (e: IOException) {
             Log.w(TAG, "画面のキーボードの配置を読めませんでした: $e")
@@ -61,17 +64,20 @@ class KeyboardAppearanceActivity : ThemedActivity() {
             override fun onFlick(key: KeyboardLayout.FlickKey, dir: FlickDirection) = Unit
             override fun onAction(key: FlickKeyboardView.ActionKey, dir: FlickDirection) = Unit
         }).apply {
-            keys = layout?.flick?.get(KeyboardLayout.KANA).orEmpty()
-            showAllLabels = KeyboardPrefs.allLabels(this@KeyboardAppearanceActivity)
+            caseUpLabel = FlickKeyboardView.CASE_LOCK
             showPreview = false
             vibrate = false
             bottomInset = ui.dp(8)
             background = null
         }
+        showFace(KeyboardLayout.KANA)
+        // 広い画面では、実際のキーボードと同じ幅までにする
+        val screenWidth = resources.displayMetrics.widthPixels
+        val previewWidth = KeyboardFit.contentWidth(screenWidth, resources.displayMetrics.density).let { if (it < screenWidth) it else MATCH_PARENT }
         val previewCard = ui.column().apply {
             background = ui.rounded(0, ui.dp(SettingsUi.CORNER).toFloat())
             clipToOutline = true
-            addView(preview, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(preview, LinearLayout.LayoutParams(previewWidth, WRAP_CONTENT).apply { gravity = Gravity.CENTER_HORIZONTAL })
         }
 
         val (scroll, root) = ui.page()
@@ -126,6 +132,16 @@ class KeyboardAppearanceActivity : ThemedActivity() {
         heightValue = value
         ui.note(root, getString(R.string.kb_height_desc))
 
+        // 上下左右の字を出す面 (切り替えたら、見本をその面にする)
+        ui.header(root, getString(R.string.kb_labels))
+        val labelGroup = ui.group(root)
+        for ((face, title) in LABEL_FACES) {
+            ui.switchRow(labelGroup, getString(title), checked = KeyboardPrefs.allLabels(this, face)) {
+                if (saveSetting { KeyboardPrefs.setAllLabels(this, face, it) }) showFace(face)
+            }
+        }
+        ui.note(root, getString(R.string.kb_labels_desc))
+
         // 広い画面での置き場所
         ui.header(root, getString(R.string.kb_side))
         val sides = KeyboardSide.entries
@@ -177,6 +193,13 @@ class KeyboardAppearanceActivity : ThemedActivity() {
     private var heightValue: TextView? = null
     private var barTextValue: TextView? = null
 
+    /** 見本を [face] の面 ([KeyboardLayout.KANA] など) にする */
+    private fun showFace(face: String) {
+        preview.keys = layout?.flick?.get(face).orEmpty()
+        preview.groupLabels = face == KeyboardLayout.ALPHA
+        preview.showAllLabels = KeyboardPrefs.allLabels(this, face)
+    }
+
     /** 見本・カスタムの色・高さの表示を、保存した設定に合わせる */
     private fun refresh() {
         val theme = KeyboardPrefs.theme(this)
@@ -184,7 +207,9 @@ class KeyboardAppearanceActivity : ThemedActivity() {
         preview.colors = colors
         (preview.parent as View).background = ui.rounded(colors.background, ui.dp(SettingsUi.CORNER).toFloat())
         val percent = KeyboardPrefs.heightPercent(this)
-        preview.heightScale = percent / 100f
+        // 縦の空きが少ない画面では、実際のキーボードと同じだけ低くする
+        preview.heightScale = percent / 100f *
+            KeyboardFit.heightFit(resources.configuration.screenHeightDp, FlickKeyboardView.STANDARD_ROWS_HEIGHT_DP)
         heightValue?.text = getString(R.string.kb_height_value, percent)
         barTextValue?.text = getString(R.string.kb_height_value, KeyboardPrefs.barTextPercent(this))
 
@@ -251,7 +276,7 @@ class KeyboardAppearanceActivity : ThemedActivity() {
         form.addView(grid, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         val line = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
             setPadding(0, ui.dp(12), 0, 0)
             addView(sample, LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)).apply { marginEnd = ui.dp(12) })
             addView(hex, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
@@ -301,6 +326,13 @@ class KeyboardAppearanceActivity : ThemedActivity() {
 
     private companion object {
         const val TAG = "ShitateSettings"
+
+        /** 上下左右の字を出すかを選ぶ面と、その名前 */
+        val LABEL_FACES = listOf(
+            KeyboardLayout.KANA to R.string.kb_labels_kana,
+            KeyboardLayout.ALPHA to R.string.kb_labels_alpha,
+            KeyboardLayout.NUMBER to R.string.kb_labels_number,
+        )
 
         /** カスタムで決める 5 色の名前 ([CustomColors] の順) */
         val CUSTOM_LABELS = listOf(
