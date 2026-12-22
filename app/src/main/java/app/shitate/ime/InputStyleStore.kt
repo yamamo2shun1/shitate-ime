@@ -21,8 +21,14 @@ object InputStyleStore {
         )
     }
 
-    fun save(context: Context, style: InputStyle) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+    /**
+     * いまの形を [change] で変えて保存する。前の復元を元に戻し終えていなければ例外で、何も変えない。
+     * 画面が持っている値ではなく、元に戻した後の値を変える (選んでいない項目まで、復元の途中の値で書き換えないように)
+     */
+    fun update(context: Context, change: (InputStyle) -> InputStyle) {
+        AppFiles.requireWritable(context)
+        val style = change(load(context))
+        AppFiles.editSettings(context)
             .putString(KEY_PUNCTUATION, style.punctuation.key)
             .putBoolean(KEY_DIGITS, style.fullWidthDigits)
             .putBoolean(KEY_SYMBOLS, style.fullWidthSymbols)

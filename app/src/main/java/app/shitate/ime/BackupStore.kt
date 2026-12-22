@@ -7,6 +7,7 @@ import app.shitate.ime.config.ConfigKind
 import app.shitate.ime.config.UserConfig
 import app.shitate.ime.conversion.Learning
 import app.shitate.ime.conversion.UserDictionary
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 
@@ -17,8 +18,9 @@ import java.io.OutputStream
 object BackupStore {
     private const val PREFS = "app_settings"
 
-    /** いまの中身をバックアップにして書く */
+    /** いまの中身をバックアップにして書く。前の復元を元に戻し終えていなくて、元の中身と設定が分からなければ例外 */
     fun export(context: Context, out: OutputStream) {
+        if (!AppFiles.settingsKnown(context)) throw IOException("前の復元を元に戻し終えていないので、読めません")
         val files = mapOf(
             Backup.LEARNING to LearningStore.get(context).serialize(),
             Backup.USER_DICTIONARY to UserDictionaryStore.get(context).let { if (it.size == 0) "" else it.serialize() },

@@ -17,6 +17,7 @@ import java.nio.file.StandardOpenOption
  * 印がある間は、理由によらず元に戻す対象とする: 途中で失敗したらその場で、プロセスが終わったら次の起動 ([start]) で控えから戻す。
  *
  * 元に戻せない間 ([pending]) は、読むときは控えを読み ([readable])、書くのは断る ([writable])。どちらも、先に元に戻すのをやり直す。
+ * 設定も、次の起動でもう一度元の値を書くので、この間は変えない (呼ぶ側が [requireRecovered] で確かめる)。
  * メインスレッドだけで使う。
  */
 class RestoreTransaction(
@@ -72,12 +73,15 @@ class RestoreTransaction(
 
     private var undo: Undo? = null
 
-    /** 元の設定をメモリに入れたか (やり直しでは入れ直さない: 待っている間にユーザーが変えた値を消さない) */
+    /** 元の設定をメモリに入れたか (やり直しでは保存だけをする) */
     private var settingsPut = false
 
     /** 元に戻す処理が残っているか */
     var pending = false
         private set
+
+    /** 印を読めず、元の設定をまだメモリに戻せていないか (いまの設定は、復元の途中の新しい値かもしれない) */
+    val settingsUnknown get() = pending && !settingsPut
 
     /** 起動したとき: 前の復元が途中で終わっていれば元に戻し、片付けの残りだけなら消す */
     fun start() {
@@ -147,11 +151,16 @@ class RestoreTransaction(
         if (!recover()) throw IOException("前の復元を元に戻し終えていません。もう一度試してください")
     }
 
-    /** [name] を読むファイル (無いこともある)。元に戻せていなければ、元の中身のあるところ */
+    /**
+     * [name] を読むファイル (無いこともある)。元に戻せていなければ、元の中身のあるところ。
+     * 印を読めず、置いてあるのが元の中身か新しい中身か分からなければ例外
+     */
     fun readable(name: String): File {
         if (recover()) return target(name)
         val old = File(oldDir, name)
-        return if (old.exists() || undo?.files?.get(name) == false) old else target(name)
+        if (old.exists()) return old
+        val u = undo ?: throw IOException("前の復元を元に戻し終えていないので、読めません")
+        return if (u.files[name] == false) old else target(name)
     }
 
     /** [name] を書く・消すファイル。元に戻せていなければ例外 */

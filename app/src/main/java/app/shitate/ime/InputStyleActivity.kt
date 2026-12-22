@@ -10,11 +10,9 @@ import app.shitate.ime.romaji.InputStyle
  */
 class InputStyleActivity : ThemedActivity() {
 
-    private var style = InputStyle()
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        style = InputStyleStore.load(this)
+        val style = InputStyleStore.load(this)
         val ui = SettingsUi(this)
         val (scroll, root) = ui.page()
 
@@ -23,8 +21,7 @@ class InputStyleActivity : ThemedActivity() {
             ui.header(root, getString(title))
             val g = ui.group(root)
             ui.choiceRows(g, options.map { it.first }, selected) { i ->
-                style = options[i].second(style)
-                InputStyleStore.save(this, style)
+                saveSetting { InputStyleStore.update(this, options[i].second) }
             }
             ui.note(root, getString(description))
         }

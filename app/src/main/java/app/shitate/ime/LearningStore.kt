@@ -18,15 +18,19 @@ object LearningStore {
     private var cached: Learning? = null
     private var dirty = false
 
-    /** 学習を使うか (覚える・覚えた表記を前に出す)。既定は使う */
+    /** 学習を使うか (覚える・覚えた表記を前に出す)。既定は使う。元の設定が分からない間は使わない ([AppFiles.settingsKnown]) */
     fun isEnabled(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, true)
+        AppFiles.settingsKnown(context) && context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, true)
 
+    /** 前の復元を元に戻し終えていなければ例外で、何も変えない */
     fun setEnabled(context: Context, on: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ENABLED, on).apply()
+        AppFiles.editSettings(context).putBoolean(KEY_ENABLED, on).apply()
     }
 
-    /** 覚えた中身 (初めて使うときにファイルから読む。読めなければ空から始める) */
+    /**
+     * 覚えた中身 (初めて使うときにファイルから読む。読めなければ空から始める)。
+     * 前の復元を元に戻し終えていなくて読めないときは、その場かぎりの空を返し、次に使うときに読み直す
+     */
     fun get(context: Context): Learning {
         cached?.let { return it }
         val l = try {
@@ -34,6 +38,7 @@ object LearningStore {
             if (f.exists()) Learning.parse(f.readText()) else Learning()
         } catch (e: Exception) {
             Log.w(TAG, "学習のファイルを読めませんでした: $e")
+            if (AppFiles.pending(context)) return Learning()
             Learning()
         }
         cached = l
@@ -61,6 +66,17 @@ object LearningStore {
     fun replace(l: Learning) {
         cached = l
         dirty = false
+    }
+
+    /**
+     * 覚えた中身から [action] で忘れる ([action] は忘れたら true)。忘れたら true (次の [save] で書く)。
+     * 前の復元を元に戻し終えていなければ例外で、何も忘れない
+     */
+    fun forget(context: Context, action: (Learning) -> Boolean): Boolean {
+        AppFiles.requireWritable(context)
+        if (!action(get(context))) return false
+        markDirty()
+        return true
     }
 
     /** 覚えた中身をすべて消す (ファイルも消す)。できなければ例外で、何も消さない */

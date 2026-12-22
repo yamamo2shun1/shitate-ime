@@ -82,12 +82,7 @@ class KeyboardAppearanceActivity : ThemedActivity() {
         val current = KeyboardPrefs.theme(this)
         ui.choiceRows(ui.group(root), themes.map { getString(themeLabel(it)) }, themes.indexOf(current)) { i ->
             val t = themes[i]
-            // カスタムを初めて選んだときは、いまの配色の色から始める
-            if (t == KeyboardTheme.CUSTOM && KeyboardPrefs.custom(this) == null) {
-                KeyboardPrefs.setCustom(this, KeyboardPalette.toCustom(KeyboardPrefs.colors(this)))
-            }
-            KeyboardPrefs.setTheme(this, t)
-            refresh()
+            if (saveSetting { KeyboardPrefs.setTheme(this, t) }) refresh()
         }
         ui.note(root, getString(R.string.kb_theme_desc))
 
@@ -120,8 +115,7 @@ class KeyboardAppearanceActivity : ThemedActivity() {
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: SeekBar, p: Int, fromUser: Boolean) {
                     if (fromUser) {
-                        KeyboardPrefs.setHeightPercent(this@KeyboardAppearanceActivity, KeyboardPrefs.HEIGHT_MIN + p * KeyboardPrefs.HEIGHT_STEP)
-                        refresh()
+                        if (saveSetting { KeyboardPrefs.setHeightPercent(this@KeyboardAppearanceActivity, KeyboardPrefs.HEIGHT_MIN + p * KeyboardPrefs.HEIGHT_STEP) }) refresh()
                     }
                 }
                 override fun onStartTrackingTouch(bar: SeekBar) = Unit
@@ -136,7 +130,7 @@ class KeyboardAppearanceActivity : ThemedActivity() {
         ui.header(root, getString(R.string.kb_side))
         val sides = KeyboardSide.entries
         ui.choiceRows(ui.group(root), sides.map { getString(sideLabel(it)) }, sides.indexOf(KeyboardPrefs.side(this))) { i ->
-            KeyboardPrefs.setSide(this, sides[i])
+            saveSetting { KeyboardPrefs.setSide(this, sides[i]) }
         }
         ui.note(root, getString(R.string.kb_side_desc))
 
@@ -155,8 +149,7 @@ class KeyboardAppearanceActivity : ThemedActivity() {
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: SeekBar, p: Int, fromUser: Boolean) {
                     if (fromUser) {
-                        KeyboardPrefs.setBarTextPercent(this@KeyboardAppearanceActivity, KeyboardPrefs.BAR_TEXT_MIN + p * KeyboardPrefs.BAR_TEXT_STEP)
-                        refresh()
+                        if (saveSetting { KeyboardPrefs.setBarTextPercent(this@KeyboardAppearanceActivity, KeyboardPrefs.BAR_TEXT_MIN + p * KeyboardPrefs.BAR_TEXT_STEP) }) refresh()
                     }
                 }
                 override fun onStartTrackingTouch(bar: SeekBar) = Unit
@@ -278,10 +271,9 @@ class KeyboardAppearanceActivity : ThemedActivity() {
                 Toast.makeText(this, R.string.kb_color_invalid, Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            val now = KeyboardPrefs.custom(this) ?: c
-            KeyboardPrefs.setCustom(this, withValue(now, i, color))
-            refresh()
+            val saved = saveSetting { KeyboardPrefs.updateCustom(this) { withValue(it, i, color) } }
             dialog.dismiss()
+            if (saved) refresh()
         }
     }
 

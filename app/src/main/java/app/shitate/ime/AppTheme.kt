@@ -28,8 +28,9 @@ enum class AppTheme(val key: String, val label: Int) {
         fun load(context: Context): AppTheme =
             fromKey(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null))
 
+        /** 前の復元を元に戻し終えていなければ例外で、何も変えない */
         fun save(context: Context, theme: AppTheme) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, theme.key).apply()
+            AppFiles.editSettings(context).putString(KEY, theme.key).apply()
         }
     }
 }

@@ -245,7 +245,7 @@ class RestoreTransactionTest {
             try { action(); fail("断らなかった") } catch (e: IOException) { }
         }
         assertEquals("旧a\n", t.readable("a").readText())
-        // 待っている間にユーザーが変えた設定は、同じプロセスでのやり直しでは消さない
+        // 待っている間に変わった値 (履歴の除外時刻) は、同じプロセスでのやり直しでは消さない
         settings.memory = settings.memory + ("sound" to false)
         disk.disarm()
         assertEquals("旧a\n", t.writable("a").readText())
@@ -254,6 +254,31 @@ class RestoreTransactionTest {
         assertEquals(oldSettings + ("sound" to false), settings.stored)
         t.run(newFiles, newSettings)
         assertEquals(newState, stored())
+    }
+
+    /** 印を読めない間は、元の中身と分かるもの (控え) だけを読ませ、読めるようになれば元に戻す */
+    @Test fun unreadableMarkerHidesFilesOfUnknownOrigin() {
+        val move = steps().indexOf("move new/c")
+        reset()
+        disk.arm(move, Fault.STOP_AFTER)
+        restoreFails(transaction())
+        disk.disarm()
+        val text = marker().readText()
+        for (broken in listOf("", text.dropLast(2), "file\tc\tmaybe\nend\n")) {
+            marker().writeText(broken)
+            val t = restart()
+            assertTrue(t.pending)
+            assertEquals("旧a\n", t.readable("a").readText())
+            assertTrue("新しい c がある", File(dir, "c").exists())
+            for (action in listOf<() -> Unit>({ t.readable("c") }, { t.readable("d") }, { t.writable("a") }, { t.run(newFiles, newSettings) })) {
+                try { action(); fail("断らなかった") } catch (e: IOException) { }
+            }
+            marker().writeText(text)
+            assertFalse("同じプロセスでも、読めるようになれば戻る", t.readable("c").exists())
+            if (broken == "") assertRecovered(broken, t)
+            // 次の回のために、もう一度止まった跡を作る
+            reset(); disk.arm(move, Fault.STOP_AFTER); restoreFails(transaction()); disk.disarm()
+        }
     }
 
     @Test fun failureToDeleteMarkerIsNotCompleted() {

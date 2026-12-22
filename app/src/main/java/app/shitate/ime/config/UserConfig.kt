@@ -4,6 +4,7 @@ import android.content.Context
 import app.shitate.ime.AppFiles
 import app.shitate.ime.keybind.KeyMap
 import app.shitate.ime.romaji.RomajiTable
+import java.io.IOException
 
 /**
  * ユーザーの設定ファイル (ローマ字テーブル・キーバインド設定) の読み書き。
@@ -29,7 +30,7 @@ object UserConfig {
     fun readDefault(context: Context, kind: ConfigKind): String =
         context.assets.open(kind.defaultAsset).bufferedReader().use { it.readText() }
 
-    /** ユーザーの表 (無ければ空) */
+    /** ユーザーの表 (無ければ空)。前の復元を元に戻し終えていなくて読めなければ例外 */
     fun readUser(context: Context, kind: ConfigKind): String =
         AppFiles.readable(context, kind.userFile).takeIf { it.exists() }?.readText() ?: ""
 
@@ -42,10 +43,14 @@ object UserConfig {
 
     /**
      * ユーザーの表が変わったかを見分けるための印 (ファイルの有無・更新時刻・大きさ)。
-     * IME は入力欄が始まるたびにこれを比べ、変わっていれば読み直す。
+     * IME は入力欄が始まるたびにこれを比べ、変わっていれば読み直す。読めないときは「?」(読めるようになると変わる)
      */
     fun stamp(context: Context): String = ConfigKind.entries.joinToString("|") { kind ->
-        val f = AppFiles.readable(context, kind.userFile)
-        if (f.exists()) "${f.lastModified()}:${f.length()}" else "-"
+        try {
+            val f = AppFiles.readable(context, kind.userFile)
+            if (f.exists()) "${f.lastModified()}:${f.length()}" else "-"
+        } catch (e: IOException) {
+            "?"
+        }
     }
 }
