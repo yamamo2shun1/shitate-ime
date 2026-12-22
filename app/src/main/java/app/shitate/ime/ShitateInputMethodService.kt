@@ -1654,7 +1654,7 @@ class ShitateInputMethodService : InputMethodService() {
             SoftPage.NUMBER -> KeyboardLayout.NUMBER
         }
         v.keys = keyboardLayout.flick[face].orEmpty()
-        v.showAllLabels = KeyboardPrefs.allLabels(this, face)
+        v.keyLabels = KeyboardPrefs.keyLabels(this, face)
         v.groupLabels = softPage == SoftPage.ALPHA
         v.upperCase = softPage == SoftPage.ALPHA && shift > 0
         v.caseLabel = when (shift) {

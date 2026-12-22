@@ -165,7 +165,7 @@
     <string name="clip_bar_empty">クリップボードの履歴も定型文もありません</string>
 
     <string name="menu_keyboard_appearance">配色・大きさ・置き場所</string>
-    <string name="menu_keyboard_appearance_desc">画面のキーボードと候補の帯の色、キーボードの高さと広い画面での置き場所、キーに上下左右の字を出す面、候補の帯の字の大きさを選びます。</string>
+    <string name="menu_keyboard_appearance_desc">画面のキーボードと候補の帯の色、キーボードの高さと広い画面での置き場所、キーの上下左右の字の出し方、候補の帯の字の大きさを選びます。</string>
 
     <!-- 画面のキーボードの見た目 -->
     <string name="kb_appearance_title">配色・大きさ・置き場所</string>
@@ -193,7 +193,10 @@
     <string name="kb_labels_kana">かなの面</string>
     <string name="kb_labels_alpha">英字の面</string>
     <string name="kb_labels_number">数字の面</string>
-    <string name="kb_labels_desc">押していないキーにも、フリックで入る上下左右の字を小さく出します。キーが小さいときや端末の文字が大きいときは、上下左右の字を省略することがあります。</string>
+    <string name="kb_labels_none">出さない</string>
+    <string name="kb_labels_symbols">記号と数字だけ</string>
+    <string name="kb_labels_all">すべて</string>
+    <string name="kb_labels_desc">押していないキーにも、フリックで入る上下左右の字を小さく出します。かなと英字の面では、「記号と数字だけ」も選べます。キーが小さいときや端末の文字が大きいときは、上下左右の字を省略することがあります。</string>
     <string name="kb_side">広い画面での置き場所</string>
     <string name="kb_side_right">右に寄せる</string>
     <string name="kb_side_left">左に寄せる</string>

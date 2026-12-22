@@ -23,6 +23,7 @@ import android.widget.Toast
 import app.shitate.ime.keyboard.CustomColors
 import app.shitate.ime.keyboard.FlickDirection
 import app.shitate.ime.keyboard.FlickKeyboardView
+import app.shitate.ime.keyboard.KeyLabels
 import app.shitate.ime.keyboard.KeyboardFit
 import app.shitate.ime.keyboard.KeyboardLayout
 import app.shitate.ime.keyboard.KeyboardPalette
@@ -32,7 +33,7 @@ import app.shitate.ime.keyboard.KeyboardTheme
 import java.io.IOException
 
 /**
- * 画面のキーボードの見た目: 配色 ([KeyboardTheme]、カスタムなら 5 色) と高さ、上下左右の字を出す面、広い画面での置き場所 ([KeyboardSide])、候補の帯の字の大きさを選ぶ。
+ * 画面のキーボードの見た目: 配色 ([KeyboardTheme]、カスタムなら 5 色) と高さ、面ごとの上下左右の字 ([KeyLabels])、広い画面での置き場所 ([KeyboardSide])、候補の帯の字の大きさを選ぶ。
  * 上に実際のキーボードの見本を出し、選ぶたびに変える。選んだらすぐ保存し、IME は次に入力欄を選んだときから使う。
  * 標準・壁紙の色の見本は、アプリの画面のテーマではなく端末の明るい・暗い表示に合わせる (キーボードと同じ)。
  */
@@ -132,13 +133,16 @@ class KeyboardAppearanceActivity : ThemedActivity() {
         heightValue = value
         ui.note(root, getString(R.string.kb_height_desc))
 
-        // 上下左右の字を出す面 (切り替えたら、見本をその面にする)
+        // 面ごとの上下左右の字 (選んだら、見本をその面にする)
         ui.header(root, getString(R.string.kb_labels))
         val labelGroup = ui.group(root)
         for ((face, title) in LABEL_FACES) {
-            ui.switchRow(labelGroup, getString(title), checked = KeyboardPrefs.allLabels(this, face)) {
-                if (saveSetting { KeyboardPrefs.setAllLabels(this, face, it) }) showFace(face)
+            val chosen = TextView(this).apply {
+                text = getString(keyLabelsLabel(KeyboardPrefs.keyLabels(this@KeyboardAppearanceActivity, face)))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                setTextColor(ui.textSecondary)
             }
+            ui.row(labelGroup, getString(title), trailing = chosen) { pickLabels(face, title, chosen) }
         }
         ui.note(root, getString(R.string.kb_labels_desc))
 
@@ -197,7 +201,28 @@ class KeyboardAppearanceActivity : ThemedActivity() {
     private fun showFace(face: String) {
         preview.keys = layout?.flick?.get(face).orEmpty()
         preview.groupLabels = face == KeyboardLayout.ALPHA
-        preview.showAllLabels = KeyboardPrefs.allLabels(this, face)
+        preview.keyLabels = KeyboardPrefs.keyLabels(this, face)
+        // かなの面の「あa1」の上: 数字の面へ (実際のキーボードと同じ)
+        preview.labels = FlickKeyboardView.ActionLabels(
+            hints = if (face == KeyboardLayout.KANA) mapOf(FlickKeyboardView.ActionKey.MODE to (FlickDirection.UP to getString(R.string.key_number_page))) else emptyMap(),
+        )
+    }
+
+    /** [face] の面 (名前は [title]) の上下左右の字を選ぶ窓。選んだら保存し、行の右の [chosen] と見本に出す */
+    private fun pickLabels(face: String, title: Int, chosen: TextView) {
+        val options = KeyLabels.options(face)
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setSingleChoiceItems(options.map { getString(keyLabelsLabel(it)) }.toTypedArray(), options.indexOf(KeyboardPrefs.keyLabels(this, face))) { dialog, i ->
+                val saved = saveSetting { KeyboardPrefs.setKeyLabels(this, face, options[i]) }
+                dialog.dismiss()
+                if (saved) {
+                    chosen.text = getString(keyLabelsLabel(options[i]))
+                    showFace(face)
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     /** 見本・カスタムの色・高さの表示を、保存した設定に合わせる */
@@ -310,6 +335,12 @@ class KeyboardAppearanceActivity : ThemedActivity() {
         return super.onOptionsItemSelected(item)
     }
 
+    private fun keyLabelsLabel(l: KeyLabels): Int = when (l) {
+        KeyLabels.NONE -> R.string.kb_labels_none
+        KeyLabels.SYMBOLS -> R.string.kb_labels_symbols
+        KeyLabels.ALL -> R.string.kb_labels_all
+    }
+
     private fun sideLabel(s: KeyboardSide): Int = when (s) {
         KeyboardSide.RIGHT -> R.string.kb_side_right
         KeyboardSide.LEFT -> R.string.kb_side_left
@@ -327,7 +358,7 @@ class KeyboardAppearanceActivity : ThemedActivity() {
     private companion object {
         const val TAG = "ShitateSettings"
 
-        /** 上下左右の字を出すかを選ぶ面と、その名前 */
+        /** 上下左右の字を選ぶ面と、その名前 */
         val LABEL_FACES = listOf(
             KeyboardLayout.KANA to R.string.kb_labels_kana,
             KeyboardLayout.ALPHA to R.string.kb_labels_alpha,
