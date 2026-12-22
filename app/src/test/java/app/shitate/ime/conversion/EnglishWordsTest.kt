@@ -37,6 +37,18 @@ class EnglishWordsTest {
         assertEquals("I'm", EnglishWords.applyCase("i", "I'm"))
     }
 
+    @Test fun makesCaseForms() {
+        assertEquals(listOf("Goo", "GOO"), EnglishWords.caseForms("goo"))
+        assertEquals(listOf("GOO"), EnglishWords.caseForms("Goo"))
+        assertEquals(listOf("Goo"), EnglishWords.caseForms("GOO"))
+        assertEquals(listOf("Goo", "GOO"), EnglishWords.caseForms("gOo"))
+        assertEquals(listOf("A"), EnglishWords.caseForms("a"))   // 2 つの形が同じなら 1 つだけ
+        assertEquals(emptyList<String>(), EnglishWords.caseForms("A"))
+        assertEquals(listOf("Don't", "DON'T"), EnglishWords.caseForms("don't"))
+        assertEquals(emptyList<String>(), EnglishWords.caseForms("12-3"))
+        assertEquals(emptyList<String>(), EnglishWords.caseForms(""))
+    }
+
     @Test fun togglesLastCase() {
         assertEquals("hellO", EnglishWords.toggleLastCase("hello"))
         assertEquals("hello", EnglishWords.toggleLastCase("hellO"))

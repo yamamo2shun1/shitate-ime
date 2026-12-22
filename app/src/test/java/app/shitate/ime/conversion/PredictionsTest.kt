@@ -18,6 +18,13 @@ class PredictionsTest {
         assertEquals(listOf("あ1", "あ2", "あ3"), p.items)
     }
 
+    @Test fun buildKeepsPredictionsBehindCaseForms() {
+        val head = EnglishWords.caseForms("goo")
+        val words = (1..12).map { "good$it" }
+        val p = Predictions.build("goo", head + words, head.size + 9)
+        assertEquals(listOf("Goo", "GOO") + words.take(9), p.items)   // 予測の 9 個は減らず、並びも同じ
+    }
+
     @Test fun nextWrapsThroughReading() {
         val p = Predictions.build("こん", listOf("こんにちは", "今度"))
         p.next(); assertEquals("こんにちは", p.selected)

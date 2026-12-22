@@ -69,6 +69,15 @@ class EnglishWords private constructor(
             else -> word
         }
 
+        /**
+         * 打った字 [typed] の大文字の形: 頭だけ大文字、全部大文字の順。[typed] と同じ形と重なりは除く
+         * (goo → Goo・GOO、Goo → GOO、a → A)
+         */
+        fun caseForms(typed: String): List<String> =
+            listOf(typed.lowercase().replaceFirstChar { it.uppercaseChar() }, typed.uppercase())
+                .filter { it != typed }
+                .distinct()
+
         /** [word] の最後の字の大文字・小文字を替えたもの (最後の字が英字でなければ null) */
         fun toggleLastCase(word: CharSequence): String? {
             val last = word.lastOrNull() ?: return null
