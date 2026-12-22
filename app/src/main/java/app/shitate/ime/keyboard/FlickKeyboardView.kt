@@ -27,7 +27,7 @@ import android.widget.PopupWindow
  * ```
  *
  * キーを押したら [Listener] に知らせる (文字のキーはフリックの向きも)。⌫・◀・▶ は押し続けると繰り返す。
- * ふだんはキーの真ん中の字だけを出す (英字の面はキーの英字をまとめて出す)。[showAllLabels] なら上下左右の字も小さく添える
+ * ふだんはキーの真ん中の字だけを出す (英字の面はキーの英字をまとめて出す)。[keyLabels] で選べば上下左右の字も小さく添える
  * (キーが低い・端末の字が大きいなどで収まらなければ、縮めるか、出さない。[KeyboardFit.placeLabels])。
  * 押している間はキーの色を変え、
  * [showPreview] なら押したキーの上下左右にフリックで入る字を十字に出して、いまの向きのマスの色を変える
@@ -76,8 +76,8 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
     var groupLabels: Boolean = false
         set(value) { field = value; invalidate() }
 
-    /** 押していないキーにも上下左右の字を小さく添える (false ならキーの真ん中の字だけ)。収まらないときは、false と同じに出す */
-    var showAllLabels: Boolean = false
+    /** 押していないキーに小さく添える上下左右の字 ([KeyLabels.NONE] ならキーの真ん中の字だけ)。収まらないときは、NONE と同じに出す */
+    var keyLabels: KeyLabels = KeyLabels.NONE
         set(value) { field = value; invalidate() }
 
     /** 「a/A」のキーに出す字 */
@@ -219,8 +219,8 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
             action == ActionKey.UNDO && !labels.undoEnabled -> colors.hint
             else -> colors.text
         }
-        // 上下左右の字 (設定でオンのとき。゛゜小 のキーには添えない)。文字のキーは面でそろえ、動作のキーはキーごとに収める
-        val cells = if (showAllLabels && flick?.special != "dakuten") crossCells(col, row) else null
+        // 上下左右の字 (設定で選んだもの)。文字のキーは面でそろえ、動作のキーはキーごとに収める
+        val cells = restCells(col, row)
         val side = cells?.let { if (flick != null) faceFit().side else placeSides(rect.width(), rect.height(), listOf(keyInk(it, false))) }
         val scale = side?.scale ?: ownScale(label, flick)
         drawText(canvas, label, rect.centerX(), rect.centerY(), centerSp(label, flick != null), color, scale)
@@ -242,30 +242,35 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
 
     /**
      * 文字のキーの字の収め方 (面の全部のキーで同じ)。[side] は上下左右の字の置き方 (出さないなら null)、
-     * [center] は真ん中の字だけを出すときの倍率。[keys]・[width]・[height] は計算したときのもの
+     * [center] は真ん中の字だけを出すときの倍率。[keys]・[width]・[height]・[grouped]・[shown] は計算したときのもの
      */
     private class FaceFit(
-        val keys: List<KeyboardLayout.FlickKey>, val width: Float, val height: Float, val grouped: Boolean,
+        val keys: List<KeyboardLayout.FlickKey>, val width: Float, val height: Float, val grouped: Boolean, val shown: KeyLabels,
         val side: KeyboardFit.Placement?, val center: Float,
-    )
+    ) {
+        /** 真ん中の字の倍率。上下左右の字を添えないキーも、添えるキーとそろえる */
+        val scale: Float get() = side?.scale ?: center
+    }
 
     /** いまの面とキーの大きさでの収め方 (変わったときだけ計算し直す)。大文字・小文字の切り替えで字の大きさが変わらないように、両方で測る */
     private fun faceFit(): FaceFit {
         val w = width / UNITS * CENTER - gap * 2
         val h = rowHeight - gap * 2
-        faceFit?.let { if (it.keys === keys && it.width == w && it.height == h && it.grouped == groupLabels) return it }
+        faceFit?.let { if (it.keys === keys && it.width == w && it.height == h && it.grouped == groupLabels && it.shown == keyLabels) return it }
         val normal = keys.filter { it.special != "dakuten" }
         val inks = normal.map { k ->
-            if (k.special == "case") KeyboardFit.KeyInk(centerInk(CASE_LABELS, true), up = sideInk(CASE_UP_LABELS))
+            fun side(dir: FlickDirection) = keyLabels.side(k, dir)?.let { sideInk(cases(it)) }
+            if (k.special == "case") KeyboardFit.KeyInk(centerInk(CASE_LABELS, true), up = if (keyLabels == KeyLabels.ALL) sideInk(CASE_UP_LABELS) else null)
             else KeyboardFit.KeyInk(
-                centerInk(cases(k.center), true),
-                k.left?.let { sideInk(cases(it)) }, k.up?.let { sideInk(cases(it)) }, k.right?.let { sideInk(cases(it)) }, k.down?.let { sideInk(cases(it)) },
+                centerInk(cases(if (groupLabels && keyLabels.hidesAny(k)) grouped(k) else k.center), true),
+                side(FlickDirection.LEFT), side(FlickDirection.UP), side(FlickDirection.RIGHT), side(FlickDirection.DOWN),
             )
         }
         val centers = normal.map { k ->
             centerInk(if (k.special == "case") CASE_LABELS else cases(if (groupLabels) grouped(k) else k.center), true)
         }
-        return FaceFit(keys, w, h, groupLabels, placeSides(w, h, inks), KeyboardFit.centerScale(w, h, centers, density)).also { faceFit = it }
+        val side = if (keyLabels == KeyLabels.NONE) null else placeSides(w, h, inks)
+        return FaceFit(keys, w, h, groupLabels, keyLabels, side, KeyboardFit.centerScale(w, h, centers, density)).also { faceFit = it }
     }
 
     private fun placeSides(w: Float, h: Float, inks: List<KeyboardFit.KeyInk>): KeyboardFit.Placement? =
@@ -273,9 +278,9 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
 
     /** 上下左右の字を添えないキーの、真ん中の字の倍率 ([rect] のキー) */
     private fun ownScale(label: String, flick: KeyboardLayout.FlickKey?): Float {
-        if (flick != null && flick.special != "dakuten") return faceFit().center
+        if (flick != null && flick.special != "dakuten") return faceFit().scale
         val own = KeyboardFit.centerScale(rect.width(), rect.height(), listOf(centerInk(listOf(label), flick != null)), density)
-        return if (flick == null) own else minOf(own, faceFit().let { if (showAllLabels && it.side != null) it.side.scale else it.center })
+        return if (flick == null) own else minOf(own, faceFit().scale)
     }
 
     /** 十字の字 ([crossCells]) の外形 */
@@ -314,7 +319,7 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
             return when {
                 flick.special == "dakuten" -> "゛゜小"
                 flick.special == "case" -> caseLabel
-                groupLabels && !(showAllLabels && faceFit().side != null) -> shown(grouped(flick))
+                groupLabels && (faceFit().side == null || keyLabels.hidesAny(flick)) -> shown(grouped(flick))
                 else -> shown(flick.center)
             }
         }
@@ -348,6 +353,20 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
             flick.special == "dakuten" -> arrayOf(keyLabel(col, row), null, flick.up, null, flick.down)
             else -> arrayOf(flick.center, flick.left, flick.up, flick.right, flick.down).map { it?.let(::shown) }.toTypedArray()
         }
+        return if (cells.drop(1).all { it == null }) null else cells
+    }
+
+    /**
+     * 押していないキーに出す字 ([crossCells] から、[keyLabels] で添えない字を除いたもの)。上下左右に添える字が無ければ null。
+     * 「記号と数字だけ」では、入れる字ではないもの (「a/A」・動作のキーの上下左右の字) も添えない
+     */
+    private fun restCells(col: Int, row: Int): Array<String?>? {
+        val flick = flickAt(col, row)
+        if (keyLabels == KeyLabels.NONE || flick?.special == "dakuten") return null
+        val cells = crossCells(col, row)
+        if (cells == null || keyLabels == KeyLabels.ALL) return cells
+        if (flick == null) return null
+        for (dir in FlickDirection.entries) if (dir != FlickDirection.CENTER && keyLabels.side(flick, dir) == null) cells[dir.ordinal] = null
         return if (cells.drop(1).all { it == null }) null else cells
     }
 

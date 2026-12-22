@@ -60,6 +60,9 @@ class BackupTest {
             "keyboard_all_labels" to false,
             "keyboard_all_labels_alpha" to true,
             "keyboard_all_labels_number" to true,
+            "keyboard_symbol_labels" to true,
+            "keyboard_symbol_labels_alpha" to false,
+            "keyboard_symbol_labels_number" to false,
             "learning" to false,
             "keyboard_recent_symbols" to "a\tb\\c\nd",   // タブ・\・改行も戻る
             "theme" to "dark",

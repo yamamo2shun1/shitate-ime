@@ -20,6 +20,9 @@ object KeyboardPrefs {
     private const val KEY_ALL_LABELS = "keyboard_all_labels"
     private const val KEY_ALL_LABELS_ALPHA = "keyboard_all_labels_alpha"
     private const val KEY_ALL_LABELS_NUMBER = "keyboard_all_labels_number"
+    private const val KEY_SYMBOL_LABELS = "keyboard_symbol_labels"
+    private const val KEY_SYMBOL_LABELS_ALPHA = "keyboard_symbol_labels_alpha"
+    private const val KEY_SYMBOL_LABELS_NUMBER = "keyboard_symbol_labels_number"
     private const val KEY_PREVIEW = "keyboard_preview"
     private const val KEY_VIBRATE = "keyboard_vibrate"
     private const val KEY_RECENT = "keyboard_recent_symbols"
@@ -56,17 +59,36 @@ object KeyboardPrefs {
         KeyboardLayout.NUMBER to KEY_ALL_LABELS_NUMBER,
     )
 
+    /** 面ごとの、上下左右の字を記号と数字だけにするかの設定の名前 (この選び方が無かった版のデータには無い。無ければオフ) */
+    private val SYMBOL_LABEL_KEYS = mapOf(
+        KeyboardLayout.KANA to KEY_SYMBOL_LABELS,
+        KeyboardLayout.ALPHA to KEY_SYMBOL_LABELS_ALPHA,
+        KeyboardLayout.NUMBER to KEY_SYMBOL_LABELS_NUMBER,
+    )
+
     /**
-     * [face] の面 ([KeyboardLayout.KANA] など) で、押していないキーにも上下左右の字を出すか。
+     * [face] の面 ([KeyboardLayout.KANA] など) で、押していないキーに添える上下左右の字。
+     * 「すべて」は [LABEL_KEYS]、「記号と数字だけ」は [SYMBOL_LABEL_KEYS] の値で持つ (どちらもオフなら出さない。両方オンなら「すべて」)。
+     * 数字の面が「記号と数字だけ」になっていたら、選べないので「すべて」とみなす ([KeyLabels.options])。
      * 英字・数字の面の値がまだ無ければ ([initFaceLabels] の前)、かなの面と同じ
      */
-    fun allLabels(context: Context, face: String): Boolean =
-        prefs(context).let { it.getBoolean(LABEL_KEYS.getValue(face), it.getBoolean(KEY_ALL_LABELS, false)) }
+    fun keyLabels(context: Context, face: String): KeyLabels {
+        val p = prefs(context)
+        return when {
+            p.getBoolean(LABEL_KEYS.getValue(face), p.getBoolean(KEY_ALL_LABELS, false)) -> KeyLabels.ALL
+            p.getBoolean(SYMBOL_LABEL_KEYS.getValue(face), false) -> KeyLabels.SYMBOLS
+            else -> KeyLabels.NONE
+        }.let { if (it in KeyLabels.options(face)) it else KeyLabels.ALL }
+    }
 
     /** ほかの面の値も一緒に書く (値の無い面が、かなの面の切り替えにつられて変わらないように) */
-    fun setAllLabels(context: Context, face: String, on: Boolean) {
+    fun setKeyLabels(context: Context, face: String, labels: KeyLabels) {
         val e = AppFiles.editSettings(context)
-        for ((f, key) in LABEL_KEYS) e.putBoolean(key, if (f == face) on else allLabels(context, f))
+        for (f in LABEL_KEYS.keys) {
+            val v = if (f == face) labels else keyLabels(context, f)
+            e.putBoolean(LABEL_KEYS.getValue(f), v == KeyLabels.ALL)
+            e.putBoolean(SYMBOL_LABEL_KEYS.getValue(f), v == KeyLabels.SYMBOLS)
+        }
         e.apply()
     }
 
