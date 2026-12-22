@@ -85,15 +85,15 @@ class SettingsActivity : ThemedActivity() {
             startActivity(Intent(this, PhrasesActivity::class.java))
         }
         ui.switchRow(clip, getString(R.string.menu_clip_history), getString(R.string.menu_clip_history_desc), ClipHistoryStore.enabled(this)) {
-            ClipHistoryStore.setEnabled(this, it)
+            // 切れなかったら、切り替えの状態を出し直す
+            if (!clearing { ClipHistoryStore.setEnabled(this, it) }) recreate()
         }
         ui.row(clip, getString(R.string.menu_clip_clear), getString(R.string.menu_clip_clear_desc),
             titleColor = getColor(if (isNight) R.color.ui_danger_night else R.color.ui_danger)) {
             AlertDialog.Builder(this)
                 .setMessage(R.string.menu_clip_clear_confirm)
                 .setPositiveButton(R.string.menu_clip_clear_ok) { _, _ ->
-                    ClipHistoryStore.clear(this)
-                    Toast.makeText(this, R.string.menu_clip_clear_done, Toast.LENGTH_SHORT).show()
+                    if (clearing { ClipHistoryStore.clear(this) }) Toast.makeText(this, R.string.menu_clip_clear_done, Toast.LENGTH_SHORT).show()
                 }
                 .setNegativeButton(android.R.string.cancel, null)
                 .show()
@@ -130,8 +130,7 @@ class SettingsActivity : ThemedActivity() {
             AlertDialog.Builder(this)
                 .setMessage(R.string.menu_learning_reset_confirm)
                 .setPositiveButton(R.string.menu_learning_reset_ok) { _, _ ->
-                    LearningStore.clear(this)
-                    Toast.makeText(this, R.string.menu_learning_reset_done, Toast.LENGTH_SHORT).show()
+                    if (clearing { LearningStore.clear(this) }) Toast.makeText(this, R.string.menu_learning_reset_done, Toast.LENGTH_SHORT).show()
                 }
                 .setNegativeButton(android.R.string.cancel, null)
                 .show()
@@ -190,6 +189,15 @@ class SettingsActivity : ThemedActivity() {
             return true
         }
         return super.onOptionsItemSelected(item)
+    }
+
+    /** 学習か履歴を消す [action] をする。できなければ理由を出して false */
+    private fun clearing(action: () -> Unit): Boolean = try {
+        action()
+        true
+    } catch (e: Exception) {
+        Toast.makeText(this, getString(R.string.menu_clear_failed, e.message), Toast.LENGTH_LONG).show()
+        false
     }
 
     /** Shitate IME が有効か・いま選ばれているかを出す */
@@ -297,7 +305,7 @@ class SettingsActivity : ThemedActivity() {
                 try {
                     BackupStore.restore(this, loaded)
                 } catch (e: Exception) {
-                    Toast.makeText(this, getString(R.string.settings_import_failed, e.message), Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, getString(R.string.backup_restore_failed, e.message), Toast.LENGTH_LONG).show()
                     return@setPositiveButton
                 }
                 Toast.makeText(this, R.string.backup_imported, Toast.LENGTH_LONG).show()

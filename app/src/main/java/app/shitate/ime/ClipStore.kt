@@ -7,25 +7,7 @@ import android.os.Build
 import android.util.Log
 import app.shitate.ime.clip.ClipHistory
 import app.shitate.ime.clip.PhraseList
-import java.io.File
 import java.io.IOException
-
-/** ファイルを別名で書いてから置き換える。空なら消す。できなければ例外 */
-private fun writeAtomically(f: File, text: String?) {
-    if (text == null) {
-        f.delete()
-        return
-    }
-    val tmp = File(f.parentFile, f.name + ".tmp")
-    tmp.writeText(text)
-    if (!tmp.renameTo(f)) {
-        f.delete()
-        if (!tmp.renameTo(f)) {
-            tmp.delete()
-            throw IOException("${f.name} を保存できませんでした")
-        }
-    }
-}
 
 /**
  * 定型文 ([PhraseList]) を、アプリの中のファイル (filesDir/phrases.txt) に保存して読み出す。
@@ -37,13 +19,10 @@ object PhraseStore {
 
     private var cached: PhraseList? = null
 
-    private fun file(context: Context) = File(context.filesDir, FILE)
-
     fun get(context: Context): PhraseList {
         cached?.let { return it }
-        val f = file(context)
         val p = try {
-            if (f.exists()) PhraseList.parse(f.readText()).phrases else PhraseList()
+            read(context)
         } catch (e: Exception) {
             Log.w(TAG, "定型文のファイルを読めませんでした: $e")
             PhraseList()
@@ -52,16 +31,29 @@ object PhraseStore {
         return p
     }
 
-    /** 中身を [p] に置き換えて保存する (バックアップから戻すとき)。できなければ例外 */
-    fun replace(context: Context, p: PhraseList) {
-        cached = p
-        save(context)
+    private fun read(context: Context): PhraseList {
+        val f = AppFiles.readable(context, FILE)
+        return if (f.exists()) PhraseList.parse(f.readText()).phrases else PhraseList()
     }
 
-    /** 保存する。できなければ例外 */
+    /** メモリの中身を [p] に差し替える (バックアップから戻し、ファイルを置き換えた後に呼ぶ) */
+    fun replace(p: PhraseList) {
+        cached = p
+    }
+
+    /**
+     * 保存する。できなければ例外。
+     * 前の復元を元に戻し終えていなくて断るときは、変えた中身を元に戻す (後の保存に混ざらないように)
+     */
     fun save(context: Context) {
         val p = cached ?: return
-        writeAtomically(file(context), if (p.size == 0) null else p.serialize())
+        try {
+            AppFiles.requireWritable(context)
+        } catch (e: IOException) {
+            p.resetTo(read(context))
+            throw e
+        }
+        AppFiles.write(context, FILE, if (p.size == 0) null else p.serialize())
     }
 }
 
@@ -75,29 +67,32 @@ object PhraseStore {
  * パスワードなどの欄に入力しているときのコピーは残さない。
  */
 object ClipHistoryStore {
-    private const val FILE = "clip_history.tsv"
+    const val FILE = "clip_history.tsv"
     private const val TAG = "ShitateClip"
     private const val PREFS = "app_settings"
-    private const val KEY_ENABLED = "clip_history_enabled"
+    const val KEY_ENABLED = "clip_history_enabled"
 
     /**
      * この時刻 (ミリ秒) までにコピーしたものは、[captureCurrent] で拾わない。
      * 履歴を消した・残さない設定だった・パスワードなどの欄で残さなかったコピーが、
      * クリップボードに残っていても後から履歴に戻らないようにする (バックアップには入れない)
      */
-    private const val KEY_IGNORE_UP_TO = "clip_history_ignore_up_to"
+    const val KEY_IGNORE_UP_TO = "clip_history_ignore_up_to"
 
     /** Android 13 の ClipDescription.EXTRA_IS_SENSITIVE (古い SDK でも名前で引けるように文字で持つ) */
     private const val EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
 
     private var cached: ClipHistory? = null
 
-    private fun file(context: Context) = File(context.filesDir, FILE)
+    /** 保存できなかった中身が [cached] にあるか (次の [get] でまた書く) */
+    private var unsaved = false
 
     fun enabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, true)
 
+    /** 切るときに履歴を消せなければ例外で、何も変えない */
     fun setEnabled(context: Context, on: Boolean) {
+        if (!on) AppFiles.requireWritable(context)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ENABLED, on).apply()
         // 切ったら履歴を消す。入れたら、切っていた間のコピーを拾わない
         if (!on) clear(context) else ignoreCopiesUntilNow(context)
@@ -109,14 +104,17 @@ object ClipHistoryStore {
         if (now > ignoreUpTo(context)) context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong(KEY_IGNORE_UP_TO, now).apply()
     }
 
+    /** いままでにコピーしたものを拾わないようにする [KEY_IGNORE_UP_TO] の値 */
+    fun ignoreUpToNow(context: Context): Long = maxOf(System.currentTimeMillis(), ignoreUpTo(context))
+
     private fun ignoreUpTo(context: Context): Long =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_IGNORE_UP_TO, 0L)
 
     /** 履歴 (1 時間たったものは消してから返す) */
     fun get(context: Context): ClipHistory {
         val h = cached ?: run {
-            val f = file(context)
             val loaded = try {
+                val f = AppFiles.readable(context, FILE)
                 if (f.exists()) ClipHistory.parse(f.readText()) else ClipHistory()
             } catch (e: Exception) {
                 Log.w(TAG, "クリップボードの履歴のファイルを読めませんでした: $e")
@@ -125,7 +123,7 @@ object ClipHistoryStore {
             cached = loaded
             loaded
         }
-        if (h.trim(System.currentTimeMillis())) save(context)
+        if (h.trim(System.currentTimeMillis()) || unsaved) save(context)
         return h
     }
 
@@ -133,14 +131,23 @@ object ClipHistoryStore {
     fun save(context: Context) {
         val h = cached ?: return
         try {
-            writeAtomically(file(context), if (h.size == 0) null else h.serialize())
+            AppFiles.write(context, FILE, if (h.size == 0) null else h.serialize())
+            unsaved = false
         } catch (e: Exception) {
+            unsaved = true
             Log.w(TAG, "クリップボードの履歴を保存できませんでした: $e")
         }
     }
 
-    /** 履歴を消す (クリップボードに残っているものも、後から拾わない) */
+    /** メモリの中身を捨てる (バックアップから戻し、履歴のファイルを消した後に呼ぶ) */
+    fun forgetCache() {
+        cached = null
+        unsaved = false
+    }
+
+    /** 履歴を消す (クリップボードに残っているものも、後から拾わない)。前の復元を元に戻し終えていなければ例外で、何も消さない */
     fun clear(context: Context) {
+        AppFiles.requireWritable(context)
         get(context).clear()
         save(context)
         ignoreCopiesUntilNow(context)

@@ -49,25 +49,30 @@ object BackupStore {
         )
     }
 
-    /** いまの中身を、読んだバックアップの中身に置き換える。保存できなければ例外 */
+    /**
+     * いまの中身を、読んだバックアップの中身に置き換える ([RestoreTransaction][app.shitate.ime.backup.RestoreTransaction])。
+     * 途中で失敗したら、どれも元の中身のままにして例外
+     */
     fun restore(context: Context, b: Loaded) {
         val c = b.contents
-        LearningStore.replace(context, b.learning)
-        UserDictionaryStore.replace(context, b.dictionary)
-        PhraseStore.replace(context, b.phrases)
-        UserConfig.saveUser(context, ConfigKind.ROMAJI, c.files[Backup.ROMAJI].orEmpty())
-        UserConfig.saveUser(context, ConfigKind.KEYMAP, c.files[Backup.KEYMAP].orEmpty())
-        // 設定は、バックアップに入れる名前をいったんすべて消して (既定に戻して) から、入っている値を入れる
-        val e = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-        Backup.SETTING_KEYS.keys.forEach { e.remove(it) }
-        for ((key, v) in c.settings) when (v) {
-            is Boolean -> e.putBoolean(key, v)
-            is Int -> e.putInt(key, v)
-            is String -> e.putString(key, v)
-        }
-        e.commit()
-        // 履歴を残さない設定にしたら、いまの履歴も消す (設定で切ったときと同じ)。
-        // 残す設定なら、切っていた間などのコピーを後から拾わない (設定で入れたときと同じ)
-        if (!ClipHistoryStore.enabled(context)) ClipHistoryStore.clear(context) else ClipHistoryStore.ignoreCopiesUntilNow(context)
+        val files = linkedMapOf(
+            Backup.LEARNING to if (b.learning.size == 0) null else b.learning.serialize(),
+            Backup.USER_DICTIONARY to if (b.dictionary.size == 0) null else b.dictionary.serialize(),
+            Backup.PHRASES to if (b.phrases.size == 0) null else b.phrases.serialize(),
+            Backup.ROMAJI to c.files[Backup.ROMAJI],
+            Backup.KEYMAP to c.files[Backup.KEYMAP],
+        )
+        // 履歴を残さない設定になるなら、いまの履歴も消す (設定で切ったときと同じ)。
+        // どちらの設定でも、いままでのコピーは後から拾わない (設定で切り替えたときと同じ)
+        val historyOff = c.settings[ClipHistoryStore.KEY_ENABLED] == false
+        if (historyOff) files[ClipHistoryStore.FILE] = null
+        val settings = c.settings + (ClipHistoryStore.KEY_IGNORE_UP_TO to ClipHistoryStore.ignoreUpToNow(context))
+        AppFiles.restoreTransaction(context).run(files, settings)
+
+        // ここからは復元が成立した後: メモリの中身だけを差し替える
+        LearningStore.replace(b.learning)
+        UserDictionaryStore.replace(b.dictionary)
+        PhraseStore.replace(b.phrases)
+        if (historyOff) ClipHistoryStore.forgetCache()
     }
 }

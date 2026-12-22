@@ -3,7 +3,6 @@ package app.shitate.ime
 import android.content.Context
 import android.util.Log
 import app.shitate.ime.conversion.Learning
-import java.io.File
 
 /**
  * 変換の学習 ([Learning]) を、アプリの中のファイル (filesDir/learning.tsv) に保存して読み出す。
@@ -19,8 +18,6 @@ object LearningStore {
     private var cached: Learning? = null
     private var dirty = false
 
-    private fun file(context: Context) = File(context.filesDir, FILE)
-
     /** 学習を使うか (覚える・覚えた表記を前に出す)。既定は使う */
     fun isEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, true)
@@ -32,8 +29,8 @@ object LearningStore {
     /** 覚えた中身 (初めて使うときにファイルから読む。読めなければ空から始める) */
     fun get(context: Context): Learning {
         cached?.let { return it }
-        val f = file(context)
         val l = try {
+            val f = AppFiles.readable(context, FILE)
             if (f.exists()) Learning.parse(f.readText()) else Learning()
         } catch (e: Exception) {
             Log.w(TAG, "学習のファイルを読めませんでした: $e")
@@ -48,35 +45,28 @@ object LearningStore {
         dirty = true
     }
 
-    /** 変わっていれば保存する (別名で書いてから置き換える) */
+    /** 変わっていれば保存する (別名で書いてから置き換える)。できなければ記録だけして、次の [save] でまた書く */
     fun save(context: Context) {
         val l = cached ?: return
         if (!dirty) return
         try {
-            val f = file(context)
-            val tmp = File(f.parentFile, f.name + ".tmp")
-            tmp.writeText(l.serialize())
-            if (!tmp.renameTo(f)) {
-                f.delete()
-                if (!tmp.renameTo(f)) throw java.io.IOException("置き換えられませんでした")
-            }
+            AppFiles.write(context, FILE, l.serialize())
             dirty = false
         } catch (e: Exception) {
             Log.w(TAG, "学習を保存できませんでした: $e")
         }
     }
 
-    /** 覚えた中身を [l] に置き換えて保存する (バックアップから戻すとき) */
-    fun replace(context: Context, l: Learning) {
+    /** メモリの中身を [l] に差し替える (バックアップから戻し、ファイルを置き換えた後に呼ぶ) */
+    fun replace(l: Learning) {
         cached = l
-        dirty = true
-        save(context)
+        dirty = false
     }
 
-    /** 覚えた中身をすべて消す (ファイルも消す) */
+    /** 覚えた中身をすべて消す (ファイルも消す)。できなければ例外で、何も消さない */
     fun clear(context: Context) {
+        AppFiles.write(context, FILE, null)
         cached?.clear()
         dirty = false
-        file(context).delete()
     }
 }

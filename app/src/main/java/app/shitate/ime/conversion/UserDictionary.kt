@@ -96,6 +96,12 @@ class UserDictionary {
         list.clear()
     }
 
+    /** 中身を [other] と同じにする (このオブジェクトを持っているところからも、そう見える) */
+    fun resetTo(other: UserDictionary) {
+        list.clear()
+        list.addAll(other.list)
+    }
+
     /** 同じ読みと単語があるか (品詞は問わない) */
     fun contains(e: Entry): Boolean = list.any { it.reading == e.reading && it.word == e.word }
 
