@@ -105,7 +105,7 @@
     <string name="theme_system">端末の設定に合わせる</string>
     <string name="theme_light">ライト</string>
     <string name="theme_dark">ダーク</string>
-    <string name="menu_version">Shitate IME v%1$s</string>
+    <string name="menu_version">Shitate IME v%1$s (%2$d)</string>
     <string name="menu_version_title">バージョン</string>
     <string name="section_clip">定型文とクリップボード</string>
     <string name="menu_phrases">定型文</string>
