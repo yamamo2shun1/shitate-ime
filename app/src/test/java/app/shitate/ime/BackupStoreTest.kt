@@ -8,6 +8,12 @@ import app.shitate.ime.backup.RestoreTransaction
 import app.shitate.ime.config.ConfigKind
 import app.shitate.ime.config.UserConfig
 import app.shitate.ime.conversion.UserDictionary
+import app.shitate.ime.keyboard.CustomColors
+import app.shitate.ime.keyboard.KeyboardPalette
+import app.shitate.ime.keyboard.KeyboardPrefs
+import app.shitate.ime.keyboard.KeyboardSide
+import app.shitate.ime.keyboard.KeyboardTheme
+import app.shitate.ime.romaji.InputStyle
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -77,6 +83,7 @@ class BackupStoreTest {
     /** プロセスの作り直し: メモリの中身を捨て、設定を読み直し、起動したときの処理をする */
     private fun restart() {
         for (store in listOf(LearningStore, UserDictionaryStore, PhraseStore, ClipHistoryStore)) store.setField("cached", null)
+        for (store in listOf(UserDictionaryStore, PhraseStore)) store.setField("unread", false)
         LearningStore.setField("dirty", false)
         ClipHistoryStore.setField("unsaved", false)
         AppFiles.setField("transaction", null)
@@ -100,6 +107,7 @@ class BackupStoreTest {
     @After fun tearDown() {
         dir.deleteRecursively()
         for (store in listOf(LearningStore, UserDictionaryStore, PhraseStore, ClipHistoryStore)) store.setField("cached", null)
+        for (store in listOf(UserDictionaryStore, PhraseStore)) store.setField("unread", false)
         AppFiles.setField("transaction", null)
     }
 
@@ -123,7 +131,10 @@ class BackupStoreTest {
         assertEquals("qa\tくぁ\n", table(ConfigKind.ROMAJI))
         assertEquals("", table(ConfigKind.KEYMAP))
         assertFalse("学習はオフのまま", LearningStore.isEnabled(context))
-        assertEquals(mapOf("theme" to "dark", "learning" to false, "clip_history_ignore_up_to" to 5L, "others" to 3), prefs.memory)
+        assertEquals(mapOf("theme" to "dark", "learning" to false, "others" to 3), prefs.memory - "clip_history_ignore_up_to")
+        // 除外時刻だけは、復元で進んだら戻さない (戻すより、拾わないほうに倒す)
+        val ignore = prefs.memory["clip_history_ignore_up_to"] as Long
+        assertTrue("$ignore", ignore == 5L || ignore >= now)
     }
 
     private fun assertRestored() {
@@ -153,6 +164,295 @@ class BackupStoreTest {
         prefs.commitFails = true
         restoreFails()
         assertTrue(AppFiles.restoreTransaction(context).pending)
+    }
+
+    private fun marker() = File(dir, "${RestoreTransaction.DIR}/${RestoreTransaction.MARKER}")
+
+    /**
+     * 復元の途中でプロセスが終わった跡を置く: 学習は控えがあり、辞書はもう戻してあり (控えが無い)、
+     * 定型文とキーバインド設定は元は無かったのに新しいものがある
+     */
+    private fun interrupt() {
+        val old = File(dir, "${RestoreTransaction.DIR}/old").apply { mkdirs() }
+        File(dir, "learning.tsv").renameTo(File(old, "learning.tsv"))
+        File(dir, "learning.tsv").writeText("しん\t1\t20000\t新\n")
+        File(dir, "phrases.txt").writeText("新定型文\n")
+        File(dir, "keymap_user.tsv").writeText("Direct\tF14\tToggle\n")
+        marker().writeText("file\tlearning.tsv\ttrue\nfile\tuserdict.tsv\ttrue\nfile\tphrases.txt\tfalse\nfile\tkeymap_user.tsv\tfalse\n" +
+            "set\ttheme\tstring\tdark\nset\tlearning\tbool\ttrue\nset\tclip_history_ignore_up_to\tlong\t5\nend\n")
+        prefs.disk = mapOf("theme" to "light", "clip_history_ignore_up_to" to 5L, "others" to 3)
+    }
+
+    /** 設定は戻せるが、ファイルを戻し終えられないようにする (消すはずのファイルの場所に、空でないフォルダーを置く) */
+    private fun blockFiles(on: Boolean) {
+        val f = File(dir, "keymap_user.tsv")
+        f.deleteRecursively()
+        if (on) { f.mkdir(); File(f, "x").writeText("x") }
+    }
+
+    /** 復旧を待つ間の設定の変更は、断るか、受けたなら起動し直しても残す */
+    @Test fun acceptedSettingsSurviveRestartWhilePending() {
+        interrupt()
+        blockFiles(true)
+        restart()
+        assertTrue(AppFiles.restoreTransaction(context).pending)
+        assertTrue(LearningStore.isEnabled(context))
+        val accepted = try { LearningStore.setEnabled(context, false); true } catch (e: IOException) { false }
+        assertEquals("断ったなら変えない", !accepted, LearningStore.isEnabled(context))
+        restart()
+        assertEquals("受けた変更が取り消された", !accepted, LearningStore.isEnabled(context))
+        // 戻し終えたら、変えられて、残る
+        blockFiles(false)
+        LearningStore.setEnabled(context, false)
+        restart()
+        assertFalse(LearningStore.isEnabled(context))
+    }
+
+    @Test fun everySettingIsRefusedWhilePending() {
+        interrupt()
+        blockFiles(true)
+        restart()
+        val before = HashMap(prefs.memory)
+        val setters = listOf<() -> Unit>(
+            { LearningStore.setEnabled(context, false) }, { ClipHistoryStore.setEnabled(context, false) }, { ClipHistoryStore.setEnabled(context, true) },
+            { AppTheme.save(context, AppTheme.LIGHT) }, { InputStyleStore.update(context) { InputStyle(fullWidthDigits = true) } },
+            { KeyboardPrefs.setAllLabels(context, true) }, { KeyboardPrefs.setPreview(context, false) }, { KeyboardPrefs.setVibrate(context, false) },
+            { KeyboardPrefs.setSound(context, true) }, { KeyboardPrefs.setBarTextPercent(context, 120) }, { KeyboardPrefs.setHeightPercent(context, 120) },
+            { KeyboardPrefs.setSide(context, KeyboardSide.LEFT) }, { KeyboardPrefs.setTheme(context, KeyboardTheme.DARK) },
+            { KeyboardPrefs.updateCustom(context, { false }) { CustomColors(1, 2, 3, 4, 5) } },
+        )
+        for ((i, set) in setters.withIndex()) {
+            try { set(); fail("$i 断らなかった") } catch (e: IOException) { }
+        }
+        // 自動で増えるものは、断りを出さずに足さないだけ
+        KeyboardPrefs.addRecent(context, "★", emptyList())
+        assertEquals(before, prefs.memory)
+        blockFiles(false)
+        setters.forEach { it() }
+        KeyboardPrefs.addRecent(context, "★", emptyList())
+        // 復元の対象の設定を変えるものが、すべて上に並んでいる
+        assertEquals(Backup.SETTING_KEYS.keys, prefs.memory.keys - setOf("others", "clip_history_ignore_up_to"))
+    }
+
+    /** 復旧を待つ間にパスワードなどの欄でコピーしたものは、起動し直しても拾わない */
+    @Test fun skippedCopiesStaySkippedAfterRestart() {
+        interrupt()
+        blockFiles(true)
+        restart()
+        ClipHistoryStore.ignoreCopiesUntilNow(context)
+        restart()
+        assertTrue(prefs.memory["clip_history_ignore_up_to"] as Long >= now)
+        blockFiles(false)
+        restart()
+        assertFalse(AppFiles.restoreTransaction(context).pending)
+        assertTrue(prefs.disk["clip_history_ignore_up_to"] as Long >= now)
+    }
+
+    /**
+     * 新しい設定を書いた後に止まり、印を読めない。元は学習も履歴もオフで、新しい設定にはどちらも無い (既定はオン)。
+     * ファイルにはすべて控えがある。元の設定に [before] の行、途中の新しい設定に [new] を足す。返すのは、読めるときの印の中身
+     */
+    private fun interruptWithUnknownSettings(before: String = "", new: Map<String, Any> = emptyMap()): String {
+        val old = File(dir, "${RestoreTransaction.DIR}/old").apply { mkdirs() }
+        File(dir, "keymap_user.tsv").writeText("Direct\tF13\tToggle\n")
+        val names = listOf("learning.tsv", "userdict.tsv", "phrases.txt", "romaji_user.tsv", "keymap_user.tsv")
+        for (n in names) File(dir, n).copyTo(File(old, n))
+        marker().writeText("読めない")
+        prefs.disk = mapOf("theme" to "light", "others" to 3) + new
+        restart()
+        assertTrue(AppFiles.restoreTransaction(context).pending)
+        return names.joinToString("") { "file\t$it\ttrue\n" } +
+            "set\ttheme\tstring\tdark\nset\tlearning\tbool\tfalse\nset\tclip_history_enabled\tbool\tfalse\n${before}end\n"
+    }
+
+    /** 設定を変えたときに元に戻っても、選んでいない項目は元のまま (復元の途中の値で書き換えない) */
+    @Test fun changingOneStyleKeepsTheOthersAsBefore() {
+        val text = interruptWithUnknownSettings(
+            "set\tfull_width_space\tbool\ttrue\nset\tpunctuation\tstring\t${InputStyle.Punctuation.entries[1].key}\n",
+            mapOf("full_width_symbols" to true, "punctuation" to InputStyle.Punctuation.entries[2].key),
+        )
+        assertTrue("画面には途中の値が見えている", InputStyleStore.load(context).fullWidthSymbols)
+        marker().writeText(text)
+        InputStyleStore.update(context) { it.copy(fullWidthDigits = true) }
+        restart()
+        assertEquals(InputStyle(InputStyle.Punctuation.entries[1], fullWidthDigits = true, fullWidthSymbols = false, fullWidthSpace = true), InputStyleStore.load(context))
+    }
+
+    @Test fun changingOneColorKeepsTheOthersAsBefore() {
+        val colors = { k: String -> listOf(1, 2, 3, 4, 5).joinToString(",") { "#$k$k$k$k$k$it" } }
+        val text = interruptWithUnknownSettings("set\tkeyboard_custom_colors\tstring\t${colors("2")}\n", mapOf("keyboard_custom_colors" to colors("D")))
+        val old = 0xFF222220.toInt()
+        assertEquals("画面には途中の値が見えている", 0xFFDDDDD2.toInt(), KeyboardPrefs.custom(context)!!.key)
+        marker().writeText(text)
+        KeyboardPrefs.updateCustom(context) { it.copy(background = 0xFF123456.toInt()) }
+        restart()
+        assertEquals(CustomColors(0xFF123456.toInt(), old + 2, old + 3, old + 4, old + 5), KeyboardPrefs.custom(context))
+    }
+
+    /** カスタムを初めて選ぶときも、1 色だけ変えるときも、元に戻した後の配色の色から始める */
+    @Test fun customStartsFromTheThemeBefore() {
+        for (choose in listOf(true, false)) {
+            val text = interruptWithUnknownSettings("set\tkeyboard_theme\tstring\tink_gold\n", mapOf("keyboard_theme" to "dark", "keyboard_custom_colors" to "#111111,#111111,#111111,#111111,#111111"))
+            marker().writeText(text)
+            if (choose) KeyboardPrefs.setTheme(context, KeyboardTheme.CUSTOM) { false }
+            else KeyboardPrefs.updateCustom(context, { false }) { it }
+            restart()
+            assertEquals(KeyboardPalette.toCustom(KeyboardPalette.INK_GOLD), KeyboardPrefs.custom(context))
+            assertEquals(if (choose) KeyboardTheme.CUSTOM else KeyboardTheme.INK_GOLD, KeyboardPrefs.theme(context))
+            tearDown(); setUp()
+        }
+    }
+
+    /** 元の設定が分からない間は、学習も履歴も残さず、途中の設定を書き出さない */
+    @Test fun nothingIsCollectedWhileSettingsAreUnknown() {
+        val text = interruptWithUnknownSettings()
+        assertEquals("控えは読める", listOf("旧"), LearningStore.get(context).surfaces("きゅう"))
+        assertFalse(LearningStore.isEnabled(context))
+        assertFalse(ClipHistoryStore.enabled(context))
+        assertFalse(ClipHistoryStore.accepts(context, skip = false))
+        try { BackupStore.export(context, ByteArrayOutputStream()); fail("書き出した") } catch (e: IOException) { }
+        marker().writeText(text)
+        // 同じプロセスで読めるようになれば、元の値 (オフ) に従う
+        assertFalse(LearningStore.isEnabled(context))
+        assertFalse(ClipHistoryStore.enabled(context))
+        assertFalse(AppFiles.restoreTransaction(context).pending)
+        assertEquals(false, prefs.disk["learning"])
+        LearningStore.setEnabled(context, true)
+        assertTrue(LearningStore.isEnabled(context))
+        BackupStore.export(context, ByteArrayOutputStream())
+        restart()
+        assertTrue(LearningStore.isEnabled(context))
+        assertFalse(ClipHistoryStore.enabled(context))
+    }
+
+    /** 元の設定を戻せていれば、ファイルが戻っていなくても、その値に従う */
+    @Test fun knownSettingsAreFollowedWhilePending() {
+        for (on in listOf(true, false)) {
+            interrupt()
+            marker().writeText(marker().readText().replace("learning\tbool\ttrue", "learning\tbool\t$on\nset\tclip_history_enabled\tbool\t$on"))
+            blockFiles(true)
+            restart()
+            assertTrue(AppFiles.restoreTransaction(context).pending)
+            assertEquals(on, LearningStore.isEnabled(context))
+            assertEquals(on, ClipHistoryStore.enabled(context))
+            BackupStore.export(context, ByteArrayOutputStream())
+            blockFiles(false)
+            tearDown(); setUp()
+        }
+    }
+
+    /** 元の設定が分からない間のパスワードなどの欄のコピーは、元に戻った後も拾わない */
+    @Test fun secretCopiesWhileSettingsAreUnknownStaySkipped() {
+        val text = interruptWithUnknownSettings().replace("clip_history_enabled\tbool\tfalse", "clip_history_enabled\tbool\ttrue")
+        assertFalse(ClipHistoryStore.accepts(context, skip = true))
+        marker().writeText(text)
+        restart()
+        assertTrue(ClipHistoryStore.accepts(context, skip = false))
+        assertTrue(prefs.disk["clip_history_ignore_up_to"] as Long >= now)
+    }
+
+    /** 印を読めない間は、復元の途中のファイルを元の中身として見せない */
+    @Test fun unreadableMarkerNeverShowsNewFiles() {
+        interrupt()
+        val text = marker().readText()
+        marker().writeText("読めない")
+        restart()
+        assertTrue(AppFiles.restoreTransaction(context).pending)
+        assertEquals("控えのあるものは読める", listOf("旧"), LearningStore.get(context).surfaces("きゅう"))
+        assertEquals(emptyList<String>(), phrases())
+        words()
+        marker().writeText(text)
+        assertEquals("元に戻った後は、元の中身を読み直す", listOf("旧辞書"), words())
+        assertEquals(emptyList<String>(), phrases())
+        assertEquals("", table(ConfigKind.KEYMAP))
+    }
+
+    /** 印を読めず空と見えている間の編集は断り、読めるようになった後の保存で元の辞書を消さない */
+    @Test fun editsOnUnreadListsNeverReplaceTheFile() {
+        interrupt()
+        val text = marker().readText()
+        marker().writeText("読めない")
+        restart()
+        // 編集の画面が開いたまま持っている参照
+        val dict = UserDictionaryStore.get(context)
+        val list = PhraseStore.get(context)
+        val version = UserDictionaryStore.version
+        assertEquals(0, dict.size)
+        dict.add("べつ", "別", UserDictionary.Pos.NOUN)
+        try { UserDictionaryStore.save(context); fail("断らなかった") } catch (e: IOException) { }
+        assertEquals("断った追加は残さない", 0, dict.size)
+        for (action in listOf<() -> Unit>({ BackupStore.export(context, ByteArrayOutputStream()) }, { UserConfig.readUser(context, ConfigKind.KEYMAP) })) {
+            try { action(); fail("断らなかった") } catch (e: IOException) { }
+        }
+        val stamp = UserConfig.stamp(context)
+
+        // 空と見えていた一覧に足した後で、読めるようになった
+        dict.add("べつ", "別", UserDictionary.Pos.NOUN)
+        list.add("別の定型文")
+        marker().writeText(text)
+        for (save in listOf<() -> Unit>({ UserDictionaryStore.save(context) }, { PhraseStore.save(context) })) {
+            try { save(); fail("断らなかった") } catch (e: IOException) { }
+        }
+        assertEquals(listOf("旧辞書"), dict.entries.map { it.word })
+        assertEquals(emptyList<String>(), list.items)
+        assertTrue("変換エンジンに入れ直す", UserDictionaryStore.version > version)
+        assertFalse("表を読み直す", stamp == UserConfig.stamp(context))
+        // やり直せば保存できる
+        dict.add("べつ", "別", UserDictionary.Pos.NOUN)
+        UserDictionaryStore.save(context)
+        list.add("別の定型文")
+        PhraseStore.save(context)
+        restart()
+        assertEquals(listOf("旧辞書", "別"), words())
+        assertEquals(listOf("別の定型文"), phrases())
+    }
+
+    /** 読むのに失敗した学習と履歴の代わりの空は、覚えておかず、保存もしない */
+    @Test fun emptyStandInsAreNotKept() {
+        interrupt()
+        File(dir, "${RestoreTransaction.DIR}/old/learning.tsv").renameTo(File(dir, "learning.tsv").also { it.delete() })
+        val text = marker().readText()
+        marker().writeText("読めない")
+        restart()
+        assertEquals(0, LearningStore.get(context).size)
+        LearningStore.get(context).record("あと", "後", 20001)
+        LearningStore.markDirty()
+        LearningStore.save(context)
+        assertEquals(emptyList<String>(), history())
+        ClipHistoryStore.save(context)
+        marker().writeText(text)
+        LearningStore.save(context)
+        ClipHistoryStore.save(context)
+        assertEquals(listOf("旧"), LearningStore.get(context).surfaces("きゅう"))
+        assertEquals(listOf("旧コピー"), history())
+        restart()
+        assertEquals(listOf("旧"), LearningStore.get(context).surfaces("きゅう"))
+        assertEquals(listOf("旧コピー"), history())
+    }
+
+    /** 復旧を待つ間の 1 件だけの削除・忘れる・ピン留めも、断って何も変えない */
+    @Test fun refusedSingleRemovalChangesNothing() {
+        history(); LearningStore.get(context)
+        leavePending()
+        for (action in listOf<() -> Unit>({ ClipHistoryStore.remove(context, "旧コピー") }, { ClipHistoryStore.setPinned(context, "旧コピー", true) },
+            { LearningStore.forget(context) { it.forget("きゅう", "旧") } })) {
+            try { action(); fail("断らなかった") } catch (e: IOException) { }
+        }
+        assertFalse(ClipHistoryStore.get(context).items.single().pinned)
+        assertOld()
+        prefs.commitFails = false
+        restart()
+        assertOld()
+        // 戻し終えたら、消せて、残らない
+        ClipHistoryStore.setPinned(context, "旧コピー", true)
+        assertTrue(ClipHistoryStore.get(context).items.single().pinned)
+        ClipHistoryStore.remove(context, "旧コピー")
+        assertTrue(LearningStore.forget(context) { it.forget("きゅう", "旧") })
+        assertFalse(LearningStore.forget(context) { it.forget("きゅう", "旧") })
+        LearningStore.save(context)
+        restart()
+        assertEquals(emptyList<String>(), history())
+        assertFalse(LearningStore.get(context).contains("きゅう"))
     }
 
     @Test fun restoresAndSurvivesRestart() {

@@ -281,9 +281,11 @@ class ShitateInputMethodService : InputMethodService() {
 
     /** ユーザー辞書が設定の画面で変わっていたら、変換エンジンに入れ直す (裏のスレッドで) */
     private fun syncUserDictionary() {
+        // 先に読む: 前に読めなかった辞書を読み直すと、版が変わる
+        val dictionary = UserDictionaryStore.get(this)
         if (UserDictionaryStore.version == dictionaryVersion) return
         dictionaryVersion = UserDictionaryStore.version
-        engine.setUserWords(UserDictionaryStore.get(this).forms())
+        engine.setUserWords(dictionary.forms())
     }
 
     override fun onDestroy() {
@@ -313,7 +315,13 @@ class ShitateInputMethodService : InputMethodService() {
 
     private fun <T> loadTable(kind: ConfigKind, parse: (String) -> T, merge: (T, T) -> T): T {
         val base = parse(UserConfig.readDefault(this, kind))
-        val user = UserConfig.readUser(this, kind)
+        val user = try {
+            UserConfig.readUser(this, kind)
+        } catch (e: java.io.IOException) {
+            // 読めるようになると印 (settingsStamp) が変わるので、次の入力欄で読み直す
+            Log.w(TAG, "ユーザーの表を読めないので、既定の表だけを使います: $e")
+            ""
+        }
         return if (user.isNotBlank()) merge(base, parse(user)) else base
     }
 
@@ -1424,19 +1432,31 @@ class ShitateInputMethodService : InputMethodService() {
         else -> null
     }
 
-    /** 帯の候補 [i] ([text]) を学習から忘れ、候補を並べ直す */
-    private fun forgetCandidate(i: Int, text: String) {
-        val l = learningOrNull() ?: return
+    /** [action] をする。できなければ理由 ([message] の文) を出す */
+    private fun orToast(message: Int, action: () -> Unit) {
+        try {
+            action()
+        } catch (e: java.io.IOException) {
+            Toast.makeText(this, getString(message, e.message), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** 帯の候補 [i] ([text]) を学習から忘れ、候補を並べ直す。忘れられなければ理由を出し、何も変えない */
+    private fun forgetCandidate(i: Int, text: String) = orToast(R.string.menu_clear_failed) {
+        if (learningOn) forgetAndShow(i, text)
+    }
+
+    private fun forgetAndShow(i: Int, text: String) {
         val c = conversion
         if (c != null) {
-            if (c.focused.candidates.getOrNull(i) != text || !c.forget(i)) return
+            if (c.focused.candidates.getOrNull(i) != text || !LearningStore.forget(this) { c.forget(i) }) return
             learningChanged()
             showConversion()
             return
         }
         val english = englishTyping()
         if (english != null) {
-            if (!l.forgetCompletion(EnglishWords.LEARNING_PREFIX + english.lowercase(), text, ignoreCase = true)) return
+            if (!LearningStore.forget(this) { it.forgetCompletion(EnglishWords.LEARNING_PREFIX + english.lowercase(), text, ignoreCase = true) }) return
             learningChanged()
             if (alphaWord.isNotEmpty()) {
                 updateAlphaPredictions()
@@ -1446,7 +1466,7 @@ class ShitateInputMethodService : InputMethodService() {
             }
             return
         }
-        if (!l.forgetCompletion(predictions.prefix, text)) return
+        if (!LearningStore.forget(this) { it.forgetCompletion(predictions.prefix, text) }) return
         learningChanged()
         // いまの帯から除き、候補を選んでいなければ読みで引き直す (エンジン・辞書にもある語なら、その順の位置に戻る)
         predictions = predictions.without(text)
@@ -2048,14 +2068,12 @@ class ShitateInputMethodService : InputMethodService() {
         }
 
         override fun onPin(text: String, pinned: Boolean) {
-            val h = ClipHistoryStore.get(this@ShitateInputMethodService)
-            h.setPinned(text, pinned)
-            ClipHistoryStore.save(this@ShitateInputMethodService)
+            orToast(R.string.settings_save_failed) { ClipHistoryStore.setPinned(this@ShitateInputMethodService, text, pinned) }
             reloadClipPanel()
         }
 
         override fun onRemove(text: String) {
-            ClipHistoryStore.remove(this@ShitateInputMethodService, text)
+            orToast(R.string.menu_clear_failed) { ClipHistoryStore.remove(this@ShitateInputMethodService, text) }
             reloadClipPanel()
         }
 

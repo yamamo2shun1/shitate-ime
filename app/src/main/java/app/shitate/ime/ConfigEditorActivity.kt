@@ -70,7 +70,14 @@ class ConfigEditorActivity : ThemedActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         for (k in ConfigKind.entries) {
-            saved[k] = UserConfig.readUser(this, k)
+            saved[k] = try {
+                UserConfig.readUser(this, k)
+            } catch (e: IOException) {
+                // 空の表として開くと、保存したときに元の表を消してしまう
+                Toast.makeText(this, getString(R.string.settings_import_failed, e.message), Toast.LENGTH_LONG).show()
+                finish()
+                return
+            }
             drafts[k] = savedInstanceState?.getString(k.name) ?: saved.getValue(k)
         }
         savedInstanceState?.getString(STATE_KIND)?.let { name -> kind = ConfigKind.valueOf(name) }

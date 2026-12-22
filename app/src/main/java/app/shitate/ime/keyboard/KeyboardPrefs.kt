@@ -4,10 +4,12 @@ import android.content.Context
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.os.Build
+import app.shitate.ime.AppFiles
 
 /**
  * 画面のキーボードの設定 (アプリの設定 SharedPreferences に保存する): 押していないキーの字の出し方、押したキーの上下左右の字の表示、キーの振動と音、最近使った記号、
  * 配色 ([KeyboardTheme]) と高さ、候補の帯の字の大きさ、広い画面での置き場所 ([KeyboardSide])。
+ * 変えるもの (set…・update…) は、前の復元を元に戻し終えていなければ例外で、何も変えない ([AppFiles.editSettings])。
  */
 object KeyboardPrefs {
     private const val PREFS = "app_settings"
@@ -44,26 +46,26 @@ object KeyboardPrefs {
     fun allLabels(context: Context): Boolean = prefs(context).getBoolean(KEY_ALL_LABELS, false)
 
     fun setAllLabels(context: Context, on: Boolean) {
-        prefs(context).edit().putBoolean(KEY_ALL_LABELS, on).apply()
+        AppFiles.editSettings(context).putBoolean(KEY_ALL_LABELS, on).apply()
     }
 
     fun preview(context: Context): Boolean = prefs(context).getBoolean(KEY_PREVIEW, true)
 
     fun setPreview(context: Context, on: Boolean) {
-        prefs(context).edit().putBoolean(KEY_PREVIEW, on).apply()
+        AppFiles.editSettings(context).putBoolean(KEY_PREVIEW, on).apply()
     }
 
     fun vibrate(context: Context): Boolean = prefs(context).getBoolean(KEY_VIBRATE, true)
 
     fun setVibrate(context: Context, on: Boolean) {
-        prefs(context).edit().putBoolean(KEY_VIBRATE, on).apply()
+        AppFiles.editSettings(context).putBoolean(KEY_VIBRATE, on).apply()
     }
 
     /** キーを押したときに音を鳴らすか (既定は鳴らさない) */
     fun sound(context: Context): Boolean = prefs(context).getBoolean(KEY_SOUND, false)
 
     fun setSound(context: Context, on: Boolean) {
-        prefs(context).edit().putBoolean(KEY_SOUND, on).apply()
+        AppFiles.editSettings(context).putBoolean(KEY_SOUND, on).apply()
     }
 
     /** 候補の帯の字の大きさ (標準の大きさに対する %。[BAR_TEXT_MIN]〜[BAR_TEXT_MAX])。外付けキーボードのときの帯にも効く */
@@ -71,14 +73,14 @@ object KeyboardPrefs {
         prefs(context).getInt(KEY_BAR_TEXT, BAR_TEXT_DEFAULT).coerceIn(BAR_TEXT_MIN, BAR_TEXT_MAX)
 
     fun setBarTextPercent(context: Context, percent: Int) {
-        prefs(context).edit().putInt(KEY_BAR_TEXT, percent.coerceIn(BAR_TEXT_MIN, BAR_TEXT_MAX)).apply()
+        AppFiles.editSettings(context).putInt(KEY_BAR_TEXT, percent.coerceIn(BAR_TEXT_MIN, BAR_TEXT_MAX)).apply()
     }
 
     /** 広い画面で画面のキーボードを寄せる側 (既定は右) */
     fun side(context: Context): KeyboardSide = KeyboardSide.fromKey(prefs(context).getString(KEY_SIDE, null))
 
     fun setSide(context: Context, side: KeyboardSide) {
-        prefs(context).edit().putString(KEY_SIDE, side.key).apply()
+        AppFiles.editSettings(context).putString(KEY_SIDE, side.key).apply()
     }
 
     /** 最近使った記号 (まだ無ければ [initial]) */
@@ -87,10 +89,11 @@ object KeyboardPrefs {
         return s.split(SEP).filter { it.isNotEmpty() }
     }
 
-    /** [text] を最近使った記号の先頭に足す */
+    /** [text] を最近使った記号の先頭に足す (前の復元を元に戻し終えていなければ、足さない) */
     fun addRecent(context: Context, text: String, initial: List<String>) {
+        if (AppFiles.pending(context)) return
         val list = pushRecent(recent(context, initial), text)
-        prefs(context).edit().putString(KEY_RECENT, list.joinToString(SEP.toString())).apply()
+        AppFiles.editSettings(context).putString(KEY_RECENT, list.joinToString(SEP.toString())).apply()
     }
 
     /** [list] の先頭に [text] を移し、[MAX_RECENT] 個までにする */
@@ -99,8 +102,11 @@ object KeyboardPrefs {
 
     fun theme(context: Context): KeyboardTheme = KeyboardTheme.fromKey(prefs(context).getString(KEY_THEME, null))
 
-    fun setTheme(context: Context, theme: KeyboardTheme) {
-        prefs(context).edit().putString(KEY_THEME, theme.key).apply()
+    /** 配色を選ぶ。カスタムを初めて選んだときは、いまの配色の色から始める */
+    fun setTheme(context: Context, theme: KeyboardTheme, night: () -> Boolean = { systemNight() }) {
+        AppFiles.requireWritable(context)
+        if (theme == KeyboardTheme.CUSTOM && custom(context) == null) updateCustom(context, night) { it }
+        AppFiles.editSettings(context).putString(KEY_THEME, theme.key).apply()
     }
 
     /** カスタムの 5 色 (まだ決めていなければ null) */
@@ -109,9 +115,15 @@ object KeyboardPrefs {
         return if (f.size == 5) CustomColors(f[0], f[1], f[2], f[3], f[4]) else null
     }
 
-    fun setCustom(context: Context, c: CustomColors) {
+    /**
+     * カスタムの 5 色 (まだ決めていなければ、いまの配色の色) を [change] で変えて保存する。
+     * 画面が持っている値ではなく、元に戻した後の値を変える (選んでいない色まで、復元の途中の値で書き換えないように)
+     */
+    fun updateCustom(context: Context, night: () -> Boolean = { systemNight() }, change: (CustomColors) -> CustomColors) {
+        AppFiles.requireWritable(context)
+        val c = change(custom(context) ?: KeyboardPalette.toCustom(colors(context, night())))
         val s = listOf(c.background, c.key, c.actionKey, c.text, c.accent).joinToString(",") { KeyboardPalette.toHex(it) }
-        prefs(context).edit().putString(KEY_CUSTOM, s).apply()
+        AppFiles.editSettings(context).putString(KEY_CUSTOM, s).apply()
     }
 
     /** キーボードの高さ (標準の高さに対する %。[HEIGHT_MIN]〜[HEIGHT_MAX]) */
@@ -119,7 +131,7 @@ object KeyboardPrefs {
         prefs(context).getInt(KEY_HEIGHT, HEIGHT_DEFAULT).coerceIn(HEIGHT_MIN, HEIGHT_MAX)
 
     fun setHeightPercent(context: Context, percent: Int) {
-        prefs(context).edit().putInt(KEY_HEIGHT, percent.coerceIn(HEIGHT_MIN, HEIGHT_MAX)).apply()
+        AppFiles.editSettings(context).putInt(KEY_HEIGHT, percent.coerceIn(HEIGHT_MIN, HEIGHT_MAX)).apply()
     }
 
     /** 端末がいま暗い表示か (アプリの画面のテーマではなく、端末の設定) */

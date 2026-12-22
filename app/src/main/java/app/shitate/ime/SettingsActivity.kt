@@ -85,8 +85,7 @@ class SettingsActivity : ThemedActivity() {
             startActivity(Intent(this, PhrasesActivity::class.java))
         }
         ui.switchRow(clip, getString(R.string.menu_clip_history), getString(R.string.menu_clip_history_desc), ClipHistoryStore.enabled(this)) {
-            // 切れなかったら、切り替えの状態を出し直す
-            if (!clearing { ClipHistoryStore.setEnabled(this, it) }) recreate()
+            saveSetting { ClipHistoryStore.setEnabled(this, it) }
         }
         ui.row(clip, getString(R.string.menu_clip_clear), getString(R.string.menu_clip_clear_desc),
             titleColor = getColor(if (isNight) R.color.ui_danger_night else R.color.ui_danger)) {
@@ -106,16 +105,16 @@ class SettingsActivity : ThemedActivity() {
             startActivity(Intent(this, KeyboardAppearanceActivity::class.java))
         }
         ui.switchRow(keyboard, getString(R.string.menu_keyboard_all_labels), checked = KeyboardPrefs.allLabels(this)) {
-            KeyboardPrefs.setAllLabels(this, it)
+            saveSetting { KeyboardPrefs.setAllLabels(this, it) }
         }
         ui.switchRow(keyboard, getString(R.string.menu_keyboard_preview), checked = KeyboardPrefs.preview(this)) {
-            KeyboardPrefs.setPreview(this, it)
+            saveSetting { KeyboardPrefs.setPreview(this, it) }
         }
         ui.switchRow(keyboard, getString(R.string.menu_keyboard_vibrate), checked = KeyboardPrefs.vibrate(this)) {
-            KeyboardPrefs.setVibrate(this, it)
+            saveSetting { KeyboardPrefs.setVibrate(this, it) }
         }
         ui.switchRow(keyboard, getString(R.string.menu_keyboard_sound), checked = KeyboardPrefs.sound(this)) {
-            KeyboardPrefs.setSound(this, it)
+            saveSetting { KeyboardPrefs.setSound(this, it) }
         }
         ui.note(root, getString(R.string.menu_keyboard_desc))
 
@@ -123,7 +122,7 @@ class SettingsActivity : ThemedActivity() {
         ui.header(root, getString(R.string.section_learning))
         val learning = ui.group(root)
         ui.switchRow(learning, getString(R.string.menu_learning), getString(R.string.menu_learning_desc), LearningStore.isEnabled(this)) {
-            LearningStore.setEnabled(this, it)
+            saveSetting { LearningStore.setEnabled(this, it) }
         }
         ui.row(learning, getString(R.string.menu_learning_reset), getString(R.string.menu_learning_reset_desc),
             titleColor = getColor(if (isNight) R.color.ui_danger_night else R.color.ui_danger)) {
@@ -147,8 +146,7 @@ class SettingsActivity : ThemedActivity() {
         val themes = ui.group(root)
         val current = AppTheme.load(this)
         ui.choiceRows(themes, AppTheme.entries.map { getString(it.label) }, AppTheme.entries.indexOf(current)) { i ->
-            AppTheme.save(this, AppTheme.entries[i])
-            recreate()
+            if (saveSetting { AppTheme.save(this, AppTheme.entries[i]) }) recreate()
         }
         ui.note(root, getString(R.string.menu_theme_desc))
 
