@@ -1,10 +1,12 @@
 package app.shitate.ime.backup
 
 import java.io.ByteArrayOutputStream
+import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.zip.ZipEntry
+import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
@@ -14,7 +16,8 @@ import java.util.zip.ZipOutputStream
  * zip の中身:
  * - [MANIFEST]: 「Shitate IME backup」の 1 行目と、形の版 (format)・書き出したアプリの版 (app)
  * - [FILES] のうち中身があるもの: アプリの中のファイルと同じ名前・同じ中身 (UTF-8)
- * - [SETTINGS]: 設定の値。1 行に「名前 タブ 種類 (bool / int / string) タブ 値」。値の \ タブ 改行は \\ \t \n \r に置き換える
+ * - [SETTINGS]: 設定の値。1 行に「名前 タブ 種類 (bool / int / string) タブ 値」。値の \ タブ 改行は \\ \t \n \r に置き換える。
+ *   値が 1 つも無くても必ず最後に書くので、これが無い zip は書き出しが途中で止まったものとして断る
  *
  * クリップボードの履歴は、パスワードなどが混じるので入れない。
  * 読むときは、知っている名前の項目だけを読み、知らない項目・知らない設定・種類の合わない設定の値は飛ばす。
@@ -24,6 +27,7 @@ object Backup {
     const val MANIFEST = "shitate_backup.txt"
     const val SETTINGS = "settings.tsv"
     private const val MAGIC = "Shitate IME backup"
+    private const val BROKEN = "ファイルが途中で切れているか、壊れています"
 
     const val LEARNING = "learning.tsv"
     const val USER_DICTIONARY = "userdict.tsv"
@@ -79,8 +83,28 @@ object Backup {
         }
     }
 
-    /** zip を読む。バックアップでない・形が新しすぎる・大きすぎるときは例外 ([IOException]) */
+    /** zip を読む。バックアップでない・途中で切れている・形が新しすぎる・大きすぎるときは例外 ([IOException]) */
     fun read(input: InputStream): Contents {
+        val entries = try {
+            readEntries(input)
+        } catch (e: EOFException) {
+            throw IOException(BROKEN, e)
+        } catch (e: ZipException) {
+            throw IOException(BROKEN, e)
+        }
+        val manifest = entries[MANIFEST] ?: throw IOException("Shitate IME のバックアップではありません")
+        val lines = manifest.lines()
+        if (lines.firstOrNull()?.trim() != MAGIC) throw IOException("Shitate IME のバックアップではありません")
+        val fields = lines.drop(1).mapNotNull { l -> l.split('\t', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
+        val format = fields["format"]?.trim()?.toIntOrNull() ?: throw IOException("バックアップの形が分かりません")
+        if (format > FORMAT) throw IOException("新しい版のアプリで書き出したバックアップです。アプリを更新してください")
+        val settings = entries[SETTINGS] ?: throw IOException(BROKEN)
+        val files = FILES.mapNotNull { n -> entries[n]?.takeIf { it.isNotBlank() }?.let { n to it } }.toMap()
+        return Contents(files, parseSettings(settings), fields["app"]?.let { unescape(it) })
+    }
+
+    /** zip の中の、知っている名前の項目 (名前 → 中身) */
+    private fun readEntries(input: InputStream): Map<String, String> {
         val entries = HashMap<String, String>()
         var total = 0L
         ZipInputStream(input).use { zip ->
@@ -95,14 +119,7 @@ object Backup {
                 entries[name] = decode(bytes)
             }
         }
-        val manifest = entries[MANIFEST] ?: throw IOException("Shitate IME のバックアップではありません")
-        val lines = manifest.lines()
-        if (lines.firstOrNull()?.trim() != MAGIC) throw IOException("Shitate IME のバックアップではありません")
-        val fields = lines.drop(1).mapNotNull { l -> l.split('\t', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
-        val format = fields["format"]?.trim()?.toIntOrNull() ?: throw IOException("バックアップの形が分かりません")
-        if (format > FORMAT) throw IOException("新しい版のアプリで書き出したバックアップです。アプリを更新してください")
-        val files = FILES.mapNotNull { n -> entries[n]?.takeIf { it.isNotBlank() }?.let { n to it } }.toMap()
-        return Contents(files, parseSettings(entries[SETTINGS].orEmpty()), fields["app"]?.let { unescape(it) })
+        return entries
     }
 
     /** 設定の値を [SETTINGS] の中身にする (知らない名前・種類の合わない値は書かない) */
@@ -136,7 +153,7 @@ object Backup {
         return out
     }
 
-    private fun escape(s: String): String = buildString {
+    internal fun escape(s: String): String = buildString {
         for (c in s) when (c) {
             '\\' -> append("\\\\")
             '\t' -> append("\\t")
@@ -146,7 +163,7 @@ object Backup {
         }
     }
 
-    private fun unescape(s: String): String = buildString {
+    internal fun unescape(s: String): String = buildString {
         var i = 0
         while (i < s.length) {
             val c = s[i]

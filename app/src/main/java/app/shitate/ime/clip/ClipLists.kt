@@ -95,6 +95,12 @@ class PhraseList(items: List<String> = emptyList()) {
     /** [other] のうち、まだ無いものを末尾に足す (入りきらない分は足さない)。足した数 */
     fun merge(other: PhraseList): Int = other.list.count { add(it) == null }
 
+    /** 中身を [other] と同じにする (このオブジェクトを持っているところからも、そう見える) */
+    fun resetTo(other: PhraseList) {
+        list.clear()
+        list.addAll(other.list)
+    }
+
     /** ファイルの中身 */
     fun serialize(): String = buildString {
         append("# Shitate IME の定型文。1 行に 1 つ (改行は \\n、タブは \\t、\\ は \\\\ と書く)\n")
