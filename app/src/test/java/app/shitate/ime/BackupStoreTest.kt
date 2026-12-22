@@ -219,6 +219,7 @@ class BackupStoreTest {
             { KeyboardPrefs.setAllLabels(context, true) }, { KeyboardPrefs.setPreview(context, false) }, { KeyboardPrefs.setVibrate(context, false) },
             { KeyboardPrefs.setSound(context, true) }, { KeyboardPrefs.setBarTextPercent(context, 120) }, { KeyboardPrefs.setHeightPercent(context, 120) },
             { KeyboardPrefs.setSide(context, KeyboardSide.LEFT) }, { KeyboardPrefs.setTheme(context, KeyboardTheme.DARK) },
+            { KeyboardPrefs.setEnterCommitsSegment(context, true) },
             { KeyboardPrefs.updateCustom(context, { false }) { CustomColors(1, 2, 3, 4, 5) } },
         )
         for ((i, set) in setters.withIndex()) {

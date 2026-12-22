@@ -219,6 +219,9 @@ class ShitateInputMethodService : InputMethodService() {
     private var clipPanel: ClipPanelView? = null
     private var softPage = SoftPage.KANA
 
+    /** 画面のキーボードの変換中の ↵ で、選んでいる文節までだけを確定するか (設定。上フリックはもう一方の確定) */
+    private var enterCommitsSegment = false
+
     /** 英字の大文字: 0 = 小文字、1 = 次の 1 字だけ大文字、2 = ずっと大文字 */
     private var shift = 0
 
@@ -377,6 +380,7 @@ class ShitateInputMethodService : InputMethodService() {
             vibrate = KeyboardPrefs.vibrate(this@ShitateInputMethodService)
         }
         keySound.enabled = KeyboardPrefs.sound(this)
+        enterCommitsSegment = KeyboardPrefs.enterCommitsSegment(this)
         hidePalette()
         // 外付けキーボードをつないだ・外したときに、候補の帯の下の余白と設定のボタンを付け直す
         candidateBar?.requestApplyInsets()
@@ -1675,6 +1679,9 @@ class ShitateInputMethodService : InputMethodService() {
                 if (state == ImeState.CONVERSION) {
                     put(FlickKeyboardView.ActionKey.LEFT, FlickDirection.DOWN to getString(R.string.key_shrink))
                     put(FlickKeyboardView.ActionKey.RIGHT, FlickDirection.UP to getString(R.string.key_extend))
+                    // ↵ の上: 設定で選ばなかった方の確定
+                    val other = if (enterCommitsSegment) R.string.key_commit_all else R.string.key_commit_segment
+                    put(FlickKeyboardView.ActionKey.ENTER, FlickDirection.UP to getString(other))
                 }
                 // かなの面の「あa1」の上: 入力中の読みを残したまま数字の面へ
                 if (!passthrough && softPage == SoftPage.KANA) {
@@ -1906,7 +1913,13 @@ class ShitateInputMethodService : InputMethodService() {
                 ImeState.DIRECT -> ic.commitText(" ", 1)
             }
             FlickKeyboardView.ActionKey.ENTER -> when (state) {
-                ImeState.COMPOSITION, ImeState.CONVERSION -> perform(state, KeyAction.COMMIT)
+                ImeState.COMPOSITION -> perform(state, KeyAction.COMMIT)
+                // 変換中: 設定で選んだ方 (全体か、選んでいる文節まで) を確定し、上フリックはもう一方。
+                // ほかの向きは真ん中と同じ (指が少しずれても確定できるように)
+                ImeState.CONVERSION -> {
+                    val segment = enterCommitsSegment != (dir == FlickDirection.UP)
+                    perform(state, if (segment) KeyAction.COMMIT_SEGMENT else KeyAction.COMMIT)
+                }
                 else -> editorEnter()
             }
         }

@@ -7,7 +7,8 @@ import android.os.Build
 import app.shitate.ime.AppFiles
 
 /**
- * 画面のキーボードの設定 (アプリの設定 SharedPreferences に保存する): 押していないキーの字の出し方、押したキーの上下左右の字の表示、キーの振動と音、最近使った記号、
+ * 画面のキーボードの設定 (アプリの設定 SharedPreferences に保存する): 押していないキーの字の出し方、押したキーの上下左右の字の表示、キーの振動と音、
+ * 変換中の ↵ の確定の範囲、最近使った記号、
  * 配色 ([KeyboardTheme]) と高さ、候補の帯の字の大きさ、広い画面での置き場所 ([KeyboardSide])。
  * 変えるもの (set…・update…) は、前の復元を元に戻し終えていなければ例外で、何も変えない ([AppFiles.editSettings])。
  */
@@ -21,6 +22,7 @@ object KeyboardPrefs {
     private const val KEY_CUSTOM = "keyboard_custom_colors"
     private const val KEY_HEIGHT = "keyboard_height_percent"
     private const val KEY_SOUND = "keyboard_sound"
+    private const val KEY_ENTER_SEGMENT = "keyboard_enter_segment"
     private const val KEY_BAR_TEXT = "bar_text_percent"
     private const val KEY_SIDE = "keyboard_side"
 
@@ -66,6 +68,13 @@ object KeyboardPrefs {
 
     fun setSound(context: Context, on: Boolean) {
         AppFiles.editSettings(context).putBoolean(KEY_SOUND, on).apply()
+    }
+
+    /** 変換中の ↵ で、選んでいる文節までだけを確定するか (既定は全体を確定する)。もう一方の確定は ↵ の上フリック */
+    fun enterCommitsSegment(context: Context): Boolean = prefs(context).getBoolean(KEY_ENTER_SEGMENT, false)
+
+    fun setEnterCommitsSegment(context: Context, on: Boolean) {
+        AppFiles.editSettings(context).putBoolean(KEY_ENTER_SEGMENT, on).apply()
     }
 
     /** 候補の帯の字の大きさ (標準の大きさに対する %。[BAR_TEXT_MIN]〜[BAR_TEXT_MAX])。外付けキーボードのときの帯にも効く */
