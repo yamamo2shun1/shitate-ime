@@ -65,6 +65,8 @@
     <string name="settings_file_too_large">ファイルが大きすぎます (1MB まで)</string>
     <string name="settings_export_empty">編集欄が空なので、書き出すものがありません。</string>
     <string name="settings_exported">編集欄の中身を書き出しました。</string>
+    <string name="settings_start_empty">空から始める</string>
+    <string name="settings_became_readable">読めるようになったので、消さずに元の中身を出しました。</string>
     <string name="settings_export_failed">書き出せませんでした: %1$s</string>
     <string name="settings_no_file_picker">ファイルを選ぶ画面を開けません。</string>
 
@@ -97,6 +99,7 @@
     <string name="menu_learning_desc">選び直した候補を覚えて、次から変換の 1 位と予測の前に出します。覚えた中身はこの端末の中にだけ保存します。パスワードの欄など、覚えないよう求められた欄では覚えません。</string>
     <string name="menu_learning_reset">学習をリセット</string>
     <string name="menu_learning_reset_desc">これまでに覚えた候補をすべて消します。</string>
+    <string name="menu_learning_reset_unreadable">学習のファイルを読めないため、いまは覚えた候補を使えず、新しく覚えることもできません。続くときは、リセットすると空からまた使えます (覚えた候補は消えます)。</string>
     <string name="menu_learning_reset_confirm">覚えた候補をすべて消します。元には戻せません。消しますか？</string>
     <string name="menu_learning_reset_ok">消す</string>
     <string name="menu_learning_reset_done">学習をリセットしました</string>
@@ -125,6 +128,8 @@
     <string name="phrases_edit">定型文を直す</string>
     <string name="phrases_hint">文 (改行も入れられます)</string>
     <string name="phrases_empty">定型文はまだありません。</string>
+    <string name="phrases_unreadable">定型文のファイルを読めませんでした。中身は消していません。開き直しても読めないときは、「バックアップから戻す」か、下のボタンで空から始められます。</string>
+    <string name="phrases_start_empty_confirm">読めない定型文のファイルを消して、空から始めます。いまの定型文は元に戻せません。空から始めますか？</string>
     <string name="phrases_count">%1$d 個</string>
     <string name="phrases_delete_confirm">この定型文を消しますか？\n\n%1$s</string>
     <string name="phrases_move_top">先頭へ</string>
@@ -235,6 +240,8 @@
     <string name="dict_delete_confirm">「%1$s」(%2$s) を削除しますか？</string>
     <string name="dict_item_sub">%1$s　・　%2$s</string>
     <string name="dict_empty">まだ単語を登録していません。</string>
+    <string name="dict_unreadable">ユーザー辞書のファイルを読めませんでした。中身は消していません。開き直しても読めないときは、「バックアップから戻す」か、下のボタンで空から始められます。</string>
+    <string name="dict_start_empty_confirm">読めないユーザー辞書のファイルを消して、空から始めます。いまの単語は元に戻せません。空から始めますか？</string>
     <string name="dict_count">%1$d 語</string>
     <string name="dict_problem_empty">読みと単語を入れてください。</string>
     <string name="dict_problem_reading">読みはひらがなで入れてください (カタカナはひらがなに直します)。</string>

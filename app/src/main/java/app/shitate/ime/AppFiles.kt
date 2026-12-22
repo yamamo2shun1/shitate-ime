@@ -6,6 +6,7 @@ import android.util.Log
 import app.shitate.ime.backup.Backup
 import app.shitate.ime.backup.RestoreTransaction
 import java.io.File
+import java.io.IOException
 
 /**
  * 学習・ユーザー辞書・定型文・履歴・ユーザーの表のファイル (filesDir) を使うときの窓口。
@@ -16,12 +17,15 @@ import java.io.File
 object AppFiles {
     private const val TAG = "ShitateFiles"
 
+    /** ディスクの操作 (単体テストで、読み取りなどの失敗を差し込めるように分ける) */
+    internal var ops = RestoreTransaction.FileOps()
+
     private var transaction: RestoreTransaction? = null
 
     /** 初めて使うとき (起動したとき。[ShitateApp]) に、途中で終わった復元を元に戻す */
     fun restoreTransaction(context: Context): RestoreTransaction = transaction ?: run {
         val app = context.applicationContext ?: context
-        RestoreTransaction(app.filesDir, PrefsSettings(app)).also {
+        RestoreTransaction(app.filesDir, PrefsSettings(app), ops).also {
             transaction = it
             it.start()
             if (it.pending) Log.w(TAG, "途中で終わった復元を元に戻せませんでした (次に使うときにやり直します)")
@@ -48,6 +52,19 @@ object AppFiles {
     /** [name] を読むファイル (無いこともある)。元の中身か分からなければ例外 */
     fun readable(context: Context, name: String): File = restoreTransaction(context).readable(name)
 
+    /**
+     * [name] の中身。null は、無いと確かめられたときだけ。読めない・あるか確かめられないときは例外 ([label] は理由に出す名前)。
+     * 呼ぶ側は、例外を空とみなして保存してはいけない (残っている元のファイルを消してしまう)
+     */
+    fun read(context: Context, name: String, label: String): String? {
+        val f = readable(context, name)
+        try {
+            return if (ops.exists(f)) String(ops.read(f), Charsets.UTF_8) else null
+        } catch (e: IOException) {
+            throw IOException("${label}のファイルを読めません", e)
+        }
+    }
+
     /** 書いてよいか (復元を元に戻し終えているか) を確かめる。だめなら例外 */
     fun requireWritable(context: Context) = restoreTransaction(context).requireRecovered()
 
@@ -55,13 +72,17 @@ object AppFiles {
     fun write(context: Context, name: String, text: String?) {
         val f = restoreTransaction(context).writable(name)
         if (text == null) {
-            if (f.exists() && !f.delete()) throw java.io.IOException("$name を消せませんでした")
+            try {
+                ops.deleteIfPresent(f)
+            } catch (e: IOException) {
+                throw IOException("$name を消せませんでした", e)
+            }
             return
         }
         val tmp = File(f.parentFile, f.name + ".tmp")
         try {
             tmp.writeText(text)
-            RestoreTransaction.replaceFile(tmp, f)
+            ops.move(tmp, f)
         } catch (e: Exception) {
             tmp.delete()
             throw e

@@ -44,7 +44,14 @@ class RestoreTransactionTest {
         }
     }
 
-    private class FakeOps(private val disk: Disk) : RestoreTransaction.FileOps() {
+    /** 読み取りが失敗する・有無が分からないファイル (「フォルダー/名前」) */
+    private val unreadable = HashSet<String>()
+    private val unknown = HashSet<String>()
+
+    private inner class FakeOps(private val disk: Disk) : RestoreTransaction.FileOps() {
+        private fun name(f: File) = if (f.parentFile == dir) f.name else "${f.parentFile.name}/${f.name}"
+        override fun read(file: File) = if (name(file) in unreadable) throw IOException("EIO") else super.read(file)
+        override fun exists(file: File) = if (name(file) in unknown) throw IOException("有無が分からない") else super.exists(file)
         override fun write(file: File, text: ByteArray) =
             disk.op("write ${file.parentFile.name}/${file.name}", { file.writeBytes(text.copyOf(text.size / 2)) }) { super.write(file, text) }
         override fun move(from: File, to: File) = disk.op("move ${from.parentFile.name}/${from.name}") { super.move(from, to) }
@@ -308,5 +315,105 @@ class RestoreTransactionTest {
         restart()
         assertEquals(newState, stored())
         assertFalse(work().exists())
+    }
+
+    // ---- 読めない・有無が分からないファイル
+
+    /** 元のファイルを読めないときは、控えを書く代わりに、印を書いた後で元のファイルそのものを移す */
+    @Test fun unreadableOriginalsAreMovedAsideAfterTheMarker() {
+        unreadable.addAll(listOf("a", "b"))
+        val steps = steps()
+        assertEquals(newState, stored())
+        assertTrue(steps.none { it == "write old/a" || it == "write old/b" })
+        val marker = steps.indexOf("move ${RestoreTransaction.DIR}/${RestoreTransaction.MARKER}.tmp")
+        val aside = steps.indexOf("move ${dir.name}/a")
+        val placed = steps.indexOf("move new/a")
+        assertTrue("$steps", marker in 0 until aside && aside < placed)
+        assertTrue("移したことを確定させてから置く: $steps", steps.subList(aside, placed).containsAll(listOf("sync old", "sync ${dir.name}")))
+    }
+
+    @Test fun unreadableOriginalsSurviveAnyFailureOrStop() {
+        unreadable.addAll(listOf("a", "b"))
+        val steps = steps()
+        val commit = steps.indexOf("delete ${RestoreTransaction.MARKER}")
+        for (fault in listOf(Fault.FAIL, Fault.STOP_BEFORE, Fault.STOP_AFTER)) for (i in steps.indices) {
+            reset()
+            disk.arm(i, fault)
+            restoreFails(transaction())
+            disk.disarm()
+            restart()
+            val done = i > commit || (i == commit && fault == Fault.STOP_AFTER)
+            assertEquals("$fault $i ${steps[i]}", if (done) newState else oldState, stored())
+            assertFalse(work().exists())
+        }
+    }
+
+    /** 控えがあるか確かめられない間は、戻し終えたとみなさず、印と控えを残して読み書きを断る */
+    @Test fun unknownBackupIsNotTakenForRecovered() {
+        unreadable.add("a")
+        val steps = steps()
+        for (stop in listOf("move ${dir.name}/a", "move new/a", "settings")) {
+            reset()
+            disk.arm(steps.indexOf(stop), Fault.STOP_AFTER)
+            restoreFails(transaction())
+            disk.disarm()
+            unknown.add("old/a")
+            val t = restart()
+            assertTrue(stop, t.pending)
+            assertTrue(stop, marker().exists())
+            assertEquals(stop, "旧a\n", File(work(), "old/a").readText())
+            for (action in listOf<() -> Unit>({ t.readable("a") }, { t.writable("a") }, { t.run(newFiles, newSettings) })) {
+                try { action(); fail("断らなかった: $stop") } catch (e: IOException) { }
+            }
+            assertEquals("ほかは元の中身を読める", "旧b\n", t.readable("b").readText())
+            unknown.clear()
+            assertEquals(stop, "旧a\n", t.readable("a").readText())
+            assertRecovered(stop, t)
+        }
+    }
+
+    /** 控えが無くても、元の場所にあると確かめられなければ、戻し終えたとみなさない */
+    @Test fun missingOriginalIsNotTakenForRecovered() {
+        val steps = steps()
+        reset()
+        disk.arm(steps.indexOf("move new/a"), Fault.STOP_BEFORE)
+        restoreFails(transaction())
+        disk.disarm()
+        File(work(), "old/a").delete()
+        unknown.add("a")
+        val t = restart()
+        assertTrue(t.pending)
+        try { t.readable("a"); fail("断らなかった") } catch (e: IOException) { }
+        unknown.clear()
+        assertEquals("旧a\n", t.readable("a").readText())
+        assertRecovered("元の場所にある", t)
+    }
+
+    /** 控えを書けないとき・有無が分からないとき・普通のファイルでないときは、印を書く前に断る */
+    @Test fun refusesBeforeTheMarker() {
+        val steps = steps()
+        fun refuses(message: String) {
+            val t = transaction()
+            assertTrue(message, restoreFails(t))
+            assertTrue(message, disk.log.none { it.startsWith("move") })
+            assertFalse(message, t.pending)
+            disk.disarm()
+        }
+        reset()
+        disk.arm(steps.indexOf("write old/a"), Fault.FAIL)
+        refuses("控えを書けない")
+        assertRecovered("控えを書けない", restart())
+        for (name in newFiles.keys) {
+            reset()
+            unknown.add(name)
+            refuses("有無が分からない $name")
+            unknown.clear()
+            assertRecovered("有無が分からない $name", restart())
+        }
+        reset()
+        File(dir, "a").delete()
+        File(dir, "a/中").mkdirs()
+        refuses("フォルダー")
+        assertTrue(File(dir, "a/中").isDirectory)
     }
 }

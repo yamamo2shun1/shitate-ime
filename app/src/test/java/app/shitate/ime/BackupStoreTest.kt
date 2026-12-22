@@ -31,7 +31,7 @@ import java.nio.file.Files
 /** バックアップの復元と、学習・辞書・定型文・履歴・表の保存先のつながり (メモリの中身と、起動し直した後の中身) */
 class BackupStoreTest {
     /** commit の失敗を選べる SharedPreferences。[disk] が保存済みの値 */
-    private class Prefs : SharedPreferences {
+    internal class Prefs : SharedPreferences {
         var disk: Map<String, Any?> = emptyMap()
         var memory = HashMap<String, Any?>()
         var commitFails = false
@@ -310,7 +310,7 @@ class BackupStoreTest {
         assertFalse(LearningStore.isEnabled(context))
         assertFalse(ClipHistoryStore.enabled(context))
         assertFalse(ClipHistoryStore.accepts(context, skip = false))
-        try { BackupStore.export(context, ByteArrayOutputStream()); fail("書き出した") } catch (e: IOException) { }
+        try { BackupStore.export(context); fail("書き出した") } catch (e: IOException) { }
         marker().writeText(text)
         // 同じプロセスで読めるようになれば、元の値 (オフ) に従う
         assertFalse(LearningStore.isEnabled(context))
@@ -319,7 +319,7 @@ class BackupStoreTest {
         assertEquals(false, prefs.disk["learning"])
         LearningStore.setEnabled(context, true)
         assertTrue(LearningStore.isEnabled(context))
-        BackupStore.export(context, ByteArrayOutputStream())
+        BackupStore.export(context)
         restart()
         assertTrue(LearningStore.isEnabled(context))
         assertFalse(ClipHistoryStore.enabled(context))
@@ -335,7 +335,7 @@ class BackupStoreTest {
             assertTrue(AppFiles.restoreTransaction(context).pending)
             assertEquals(on, LearningStore.isEnabled(context))
             assertEquals(on, ClipHistoryStore.enabled(context))
-            BackupStore.export(context, ByteArrayOutputStream())
+            BackupStore.export(context)
             blockFiles(false)
             tearDown(); setUp()
         }
@@ -381,7 +381,7 @@ class BackupStoreTest {
         dict.add("べつ", "別", UserDictionary.Pos.NOUN)
         try { UserDictionaryStore.save(context); fail("断らなかった") } catch (e: IOException) { }
         assertEquals("断った追加は残さない", 0, dict.size)
-        for (action in listOf<() -> Unit>({ BackupStore.export(context, ByteArrayOutputStream()) }, { UserConfig.readUser(context, ConfigKind.KEYMAP) })) {
+        for (action in listOf<() -> Unit>({ BackupStore.export(context) }, { UserConfig.readUser(context, ConfigKind.KEYMAP) })) {
             try { action(); fail("断らなかった") } catch (e: IOException) { }
         }
         val stamp = UserConfig.stamp(context)

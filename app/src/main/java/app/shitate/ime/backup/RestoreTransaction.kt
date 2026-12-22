@@ -14,9 +14,11 @@ import java.nio.file.StandardOpenOption
  *
  * 作業フォルダー ([DIR]) に新しい中身 (new/) といまの中身の控え (old/) をそろえてから、「元に戻す」印 ([MARKER]) を書き、
  * ファイルと設定を置き換え、最後に印を消す。**印が消えたときに復元が成立する。**
+ * 読めなくて控えを取れないファイルは、印を書いた後に、元のファイルそのものを old/ へ移す。
  * 印がある間は、理由によらず元に戻す対象とする: 途中で失敗したらその場で、プロセスが終わったら次の起動 ([start]) で控えから戻す。
  *
  * 元に戻せない間 ([pending]) は、読むときは控えを読み ([readable])、書くのは断る ([writable])。どちらも、先に元に戻すのをやり直す。
+ * 控えや元のファイルがあるか確かめられないときは、戻し終えたとみなさない (唯一の元のファイルを片付けてしまわないように)。
  * 設定も、次の起動でもう一度元の値を書くので、この間は変えない (呼ぶ側が [requireRecovered] で確かめる)。
  * メインスレッドだけで使う。
  */
@@ -54,6 +56,20 @@ class RestoreTransaction(
         open fun move(from: File, to: File) = replaceFile(from, to)
 
         open fun delete(file: File) = Files.delete(file.toPath())
+
+        open fun read(file: File): ByteArray = file.readBytes()
+
+        /** あるか。「無い」は無いと確かめられたときだけで、確かめられなければ例外 ([File.exists] は、どちらも false) */
+        open fun exists(file: File): Boolean = when {
+            Files.exists(file.toPath()) -> true
+            Files.notExists(file.toPath()) -> false
+            else -> throw IOException("${file.name} があるか確かめられません")
+        }
+
+        /** 消す (無ければ何もしない)。消せたか、無いと確かめられたとき以外は例外 */
+        fun deleteIfPresent(file: File) {
+            if (exists(file)) delete(file)
+        }
 
         /** フォルダーの中の名前の変更・削除をディスクに確定させる */
         open fun syncDir(dir: File) {
@@ -102,9 +118,16 @@ class RestoreTransaction(
         undo = null
         settingsPut = false
         try {
-            prepare(files)
+            val unreadable = prepare(files)
+            // 読めなくて控えを取れなかったものは、元のファイルそのものを控えの場所へ移す (名前の変更だけなので、読めなくてもできる)。
+            // 移したことを確定させてから、新しい中身を置く
+            for (name in unreadable) ops.move(target(name), File(oldDir, name))
+            if (unreadable.isNotEmpty()) {
+                ops.syncDir(oldDir)
+                ops.syncDir(filesDir)
+            }
             for ((name, text) in files) {
-                if (text != null) ops.move(File(newDir, name), target(name)) else if (target(name).exists()) ops.delete(target(name))
+                if (text != null) ops.move(File(newDir, name), target(name)) else ops.deleteIfPresent(target(name))
             }
             ops.syncDir(filesDir)
             if (!settings.write(values)) throw IOException("設定を保存できませんでした")
@@ -130,8 +153,10 @@ class RestoreTransaction(
             var saved = if (settingsPut) settings.flush() else settings.write(u.settings).also { settingsPut = true }
             for ((name, existed) in u.files) {
                 val old = File(oldDir, name)
-                // 控えが無ければ、もう戻してある
-                if (existed) { if (old.exists()) ops.move(old, target(name)) } else if (target(name).exists()) ops.delete(target(name))
+                if (!existed) ops.deleteIfPresent(target(name))
+                else if (ops.exists(old)) ops.move(old, target(name))
+                // 控えが無ければ、もう戻してあるか、まだ移していない。どちらでも元の場所にあるはず
+                else if (!ops.exists(target(name))) throw IOException("$name の元のファイルが見つかりません")
             }
             ops.syncDir(filesDir)
             // 新しいファイルを除いて空きができたかもしれないので、もう一度だけ試す
@@ -153,14 +178,18 @@ class RestoreTransaction(
 
     /**
      * [name] を読むファイル (無いこともある)。元に戻せていなければ、元の中身のあるところ。
-     * 印を読めず、置いてあるのが元の中身か新しい中身か分からなければ例外
+     * 印を読めないか、控えがあるか確かめられず、置いてあるのが元の中身か新しい中身か分からなければ例外
      */
     fun readable(name: String): File {
         if (recover()) return target(name)
         val old = File(oldDir, name)
-        if (old.exists()) return old
+        if (ops.exists(old)) return old
         val u = undo ?: throw IOException("前の復元を元に戻し終えていないので、読めません")
-        return if (u.files[name] == false) old else target(name)
+        return when (u.files[name]) {
+            null -> target(name)
+            false -> old
+            true -> target(name).also { if (!ops.exists(it)) throw IOException("$name の元のファイルが見つかりません") }
+        }
     }
 
     /** [name] を書く・消すファイル。元に戻せていなければ例外 */
@@ -182,13 +211,26 @@ class RestoreTransaction(
         }
     }
 
-    /** 新しい中身と控えをそろえ、印を書く (元のファイルと設定にはまだ触らない) */
-    private fun prepare(files: Map<String, String?>) {
+    /**
+     * 新しい中身と控えをそろえ、印を書く (元のファイルと設定にはまだ触らない)。
+     * 返すのは、元のファイルを読めず、控えを取れなかったもの
+     */
+    private fun prepare(files: Map<String, String?>): List<String> {
         if (work.exists() && !work.deleteRecursively()) throw IOException("前の復元の作業フォルダーを消せません")
         for (d in listOf(newDir, oldDir)) if (!d.mkdirs()) throw IOException("復元の作業フォルダーを作れません")
         for ((name, text) in files) if (text != null) ops.write(File(newDir, name), text.toByteArray(Charsets.UTF_8))
-        val existed = files.keys.associateWith { target(it).exists() }
-        for ((name, e) in existed) if (e) ops.write(File(oldDir, name), target(name).readBytes())
+        val existed = files.keys.associateWith { ops.exists(target(it)) }
+        val unreadable = ArrayList<String>()
+        for ((name, e) in existed) if (e) {
+            val text = try {
+                ops.read(target(name))
+            } catch (x: IOException) {
+                if (!target(name).isFile) throw x
+                unreadable.add(name)
+                continue
+            }
+            ops.write(File(oldDir, name), text)
+        }
         val u = Undo(existed, settings.current())
         val tmp = File(work, "$MARKER.tmp")
         ops.write(tmp, serializeUndo(u).toByteArray(Charsets.UTF_8))
@@ -198,6 +240,7 @@ class RestoreTransaction(
         undo = u
         ops.syncDir(work)
         ops.syncDir(filesDir)
+        return unreadable
     }
 
     /**

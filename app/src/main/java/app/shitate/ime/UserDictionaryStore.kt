@@ -13,17 +13,19 @@ import java.io.IOException
 object UserDictionaryStore {
     private const val FILE = "userdict.tsv"
     private const val TAG = "ShitateUserDict"
+    private const val LABEL = "ユーザー辞書"
+    private const val UNREADABLE = "${LABEL}のファイルを読めません"
 
     private var cached: UserDictionary? = null
 
-    /** 前の復元を元に戻し終えていなくて読めず、[cached] が空のままか (次に使うときに読み直す) */
+    /** 読めず、[cached] が空のままか (次に使うときに読み直す)。この間の [cached] は保存しない */
     private var unread = false
 
     /** 中身が変わるたびに増える (IME がエンジンに入れ直すかを決めるのに使う) */
     var version = 0
         private set
 
-    /** 辞書 (初めて使うときにファイルから読む。読めない行は飛ばす) */
+    /** 辞書 (初めて使うときにファイルから読む。読めない行は飛ばす)。ファイルを読めない間は空で、使うたびに読み直す ([unreadable]) */
     fun get(context: Context): UserDictionary {
         cached?.let {
             if (unread) reload(context, it)
@@ -32,8 +34,8 @@ object UserDictionaryStore {
         val d = try {
             read(context)
         } catch (e: Exception) {
-            Log.w(TAG, "ユーザー辞書のファイルを読めませんでした: $e")
-            unread = AppFiles.pending(context)
+            Log.w(TAG, "ユーザー辞書のファイルを読めませんでした: $e (${e.cause})")
+            unread = true
             UserDictionary()
         }
         cached = d
@@ -53,10 +55,38 @@ object UserDictionaryStore {
     }
 
     private fun read(context: Context): UserDictionary {
-        val f = AppFiles.readable(context, FILE)
-        return if (f.exists()) UserDictionary.parse(f.readText()).also {
+        val text = AppFiles.read(context, FILE, LABEL) ?: return UserDictionary()
+        return UserDictionary.parse(text).also {
             if (it.errors.isNotEmpty()) Log.w(TAG, "ユーザー辞書の読めない行: ${it.errors}")
-        }.dictionary else UserDictionary()
+        }.dictionary
+    }
+
+    /** ファイルを読めないか (先に読み直す) */
+    fun unreadable(context: Context): Boolean {
+        get(context)
+        return unread
+    }
+
+    /** 辞書。ファイルを読めなければ例外 */
+    fun require(context: Context): UserDictionary {
+        val d = get(context)
+        if (unread) throw IOException(UNREADABLE)
+        return d
+    }
+
+    /**
+     * ずっと読めないファイルを消して、空から始める。先にもう一度読み、読めたら消さずに false。消せなければ例外。
+     * 前の復元を元に戻し終えてから読み直す (読んだ後に元に戻ると、戻ったばかりの元のファイルを消してしまう)
+     */
+    fun discardUnreadable(context: Context): Boolean {
+        AppFiles.requireWritable(context)
+        val d = get(context)
+        if (!unread) return false
+        AppFiles.write(context, FILE, null)
+        d.resetTo(UserDictionary())
+        unread = false
+        version++
+        return true
     }
 
     /** メモリの中身を [d] に差し替える (バックアップから戻し、ファイルを置き換えた後に呼ぶ) */
@@ -68,7 +98,7 @@ object UserDictionaryStore {
 
     /**
      * 保存する (別名で書いてから置き換える)。空ならファイルを消す。できなければ例外。
-     * 前の復元を元に戻し終えていなくて断るときは、変えた中身を元に戻す (後の保存に混ざらないように)
+     * ファイルを読めていないか、前の復元を元に戻し終えていなくて断るときは、変えた中身を元に戻す (後の保存に混ざらないように)
      */
     fun save(context: Context) {
         val d = cached ?: return
@@ -82,7 +112,7 @@ object UserDictionaryStore {
         if (unread) {
             // 空と見えていたところに加えた変更なので、元の中身を出し直して、やり直してもらう
             reload(context, d)
-            throw IOException("前の復元を元に戻しました。もう一度やり直してください")
+            throw IOException(if (unread) UNREADABLE else "ユーザー辞書を読み直しました。もう一度やり直してください")
         }
         AppFiles.write(context, FILE, if (d.size == 0) null else d.serialize())
     }

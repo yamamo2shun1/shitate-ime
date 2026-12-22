@@ -12,9 +12,9 @@ import java.io.IOException
  * 既定の表は assets にあり、ユーザーの表はアプリの内部領域 (filesDir) に置く。
  * IME はユーザーの表の項目で既定の表を上書きして使う。ユーザーの表が空なら既定の表だけを使う。
  */
-enum class ConfigKind(val defaultAsset: String, val userFile: String) {
-    ROMAJI("romaji_default.tsv", "romaji_user.tsv"),
-    KEYMAP("keymap_default.tsv", "keymap_user.tsv");
+enum class ConfigKind(val defaultAsset: String, val userFile: String, internal val label: String) {
+    ROMAJI("romaji_default.tsv", "romaji_user.tsv", "ローマ字テーブル"),
+    KEYMAP("keymap_default.tsv", "keymap_user.tsv", "キーバインド設定");
 
     /** 書かれた中身を読んだときの、項目の数と読めない行 (Android に依存しないので単体テストできる) */
     fun check(text: String): Check = when (this) {
@@ -30,9 +30,9 @@ object UserConfig {
     fun readDefault(context: Context, kind: ConfigKind): String =
         context.assets.open(kind.defaultAsset).bufferedReader().use { it.readText() }
 
-    /** ユーザーの表 (無ければ空)。前の復元を元に戻し終えていなくて読めなければ例外 */
+    /** ユーザーの表 (無ければ空)。読めないか、あるか確かめられなければ例外 */
     fun readUser(context: Context, kind: ConfigKind): String =
-        AppFiles.readable(context, kind.userFile).takeIf { it.exists() }?.readText() ?: ""
+        AppFiles.read(context, kind.userFile, kind.label) ?: ""
 
     /**
      * ユーザーの表を保存する。空 (空白だけ) ならファイルを消して既定の表に戻す。

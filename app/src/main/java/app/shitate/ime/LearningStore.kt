@@ -3,6 +3,7 @@ package app.shitate.ime
 import android.content.Context
 import android.util.Log
 import app.shitate.ime.conversion.Learning
+import java.io.IOException
 
 /**
  * 変換の学習 ([Learning]) を、アプリの中のファイル (filesDir/learning.tsv) に保存して読み出す。
@@ -14,9 +15,13 @@ object LearningStore {
     private const val PREFS = "app_settings"
     private const val KEY_ENABLED = "learning"
     private const val TAG = "ShitateLearning"
+    private const val LABEL = "学習"
 
     private var cached: Learning? = null
     private var dirty = false
+
+    /** 前の読み取りに失敗したか (同じ記録を繰り返さない) */
+    private var failed = false
 
     /** 学習を使うか (覚える・覚えた表記を前に出す)。既定は使う。元の設定が分からない間は使わない ([AppFiles.settingsKnown]) */
     fun isEnabled(context: Context): Boolean =
@@ -28,22 +33,48 @@ object LearningStore {
     }
 
     /**
-     * 覚えた中身 (初めて使うときにファイルから読む。読めなければ空から始める)。
-     * 前の復元を元に戻し終えていなくて読めないときは、その場かぎりの空を返し、次に使うときに読み直す
+     * 覚えた中身 (初めて使うときにファイルから読む)。
+     * 読めないときは、その場かぎりの空を返し、次に使うときに読み直す。空は覚えないので、元のファイルを上書きしない
      */
     fun get(context: Context): Learning {
         cached?.let { return it }
-        val l = try {
-            val f = AppFiles.readable(context, FILE)
-            if (f.exists()) Learning.parse(f.readText()) else Learning()
+        return try {
+            (AppFiles.read(context, FILE, LABEL)?.let { Learning.parse(it) } ?: Learning()).also {
+                cached = it
+                failed = false
+            }
         } catch (e: Exception) {
-            Log.w(TAG, "学習のファイルを読めませんでした: $e")
-            if (AppFiles.pending(context)) return Learning()
+            if (!failed) Log.w(TAG, "学習を読めませんでした: $e (${e.cause})")
+            failed = true
             Learning()
         }
-        cached = l
-        return l
     }
+
+    /** ファイルを読めないか (先に読み直す) */
+    fun unreadable(context: Context): Boolean {
+        get(context)
+        return cached == null
+    }
+
+    /** 覚えた中身。読めなければ例外 */
+    fun require(context: Context): Learning {
+        get(context)
+        return cached ?: throw IOException("${LABEL}のファイルを読めません")
+    }
+
+    /**
+     * [l] ([get] で得たもの) を [action] で変える (次の [save] で書く)。変えたら true。
+     * [l] が、読めなかったときの仮の空か、もう差し替わった古いものなら、何もしない
+     */
+    fun update(l: Learning, action: (Learning) -> Unit): Boolean {
+        if (l !== cached) return false
+        action(l)
+        markDirty()
+        return true
+    }
+
+    /** 確定で覚える前の控え [s] に戻す。戻したら true。いまの中身から取った控えでなければ、何もしない ([update]) */
+    fun restore(s: Learning.Snapshot): Boolean = update(s.owner) { it.restore(s) }
 
     /** 覚えた中身が変わった (次の [save] で書く) */
     fun markDirty() {
@@ -70,11 +101,11 @@ object LearningStore {
 
     /**
      * 覚えた中身から [action] で忘れる ([action] は忘れたら true)。忘れたら true (次の [save] で書く)。
-     * 前の復元を元に戻し終えていなければ例外で、何も忘れない
+     * 前の復元を元に戻し終えていないか、ファイルを読めなければ例外で、何も忘れない
      */
     fun forget(context: Context, action: (Learning) -> Boolean): Boolean {
         AppFiles.requireWritable(context)
-        if (!action(get(context))) return false
+        if (!action(require(context))) return false
         markDirty()
         return true
     }

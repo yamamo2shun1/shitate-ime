@@ -124,12 +124,18 @@ class SettingsActivity : ThemedActivity() {
         ui.switchRow(learning, getString(R.string.menu_learning), getString(R.string.menu_learning_desc), LearningStore.isEnabled(this)) {
             saveSetting { LearningStore.setEnabled(this, it) }
         }
-        ui.row(learning, getString(R.string.menu_learning_reset), getString(R.string.menu_learning_reset_desc),
+        val learningUnreadable = LearningStore.unreadable(this)
+        ui.row(learning, getString(R.string.menu_learning_reset),
+            getString(if (learningUnreadable) R.string.menu_learning_reset_unreadable else R.string.menu_learning_reset_desc),
             titleColor = getColor(if (isNight) R.color.ui_danger_night else R.color.ui_danger)) {
             AlertDialog.Builder(this)
                 .setMessage(R.string.menu_learning_reset_confirm)
                 .setPositiveButton(R.string.menu_learning_reset_ok) { _, _ ->
-                    if (clearing { LearningStore.clear(this) }) Toast.makeText(this, R.string.menu_learning_reset_done, Toast.LENGTH_SHORT).show()
+                    if (clearing { LearningStore.clear(this) }) {
+                        Toast.makeText(this, R.string.menu_learning_reset_done, Toast.LENGTH_SHORT).show()
+                        // 「読めません」の説明を出し直す
+                        if (learningUnreadable) recreate()
+                    }
                 }
                 .setNegativeButton(android.R.string.cancel, null)
                 .show()
@@ -243,6 +249,13 @@ class SettingsActivity : ThemedActivity() {
     }
 
     private fun startBackupExport() {
+        // 保存先を選ぶ前に、書き出すものがすべて読めるか確かめる (選んだ後で断ると、空のファイルが残る)
+        try {
+            BackupStore.export(this)
+        } catch (e: Exception) {
+            Toast.makeText(this, getString(R.string.settings_export_failed, e.message), Toast.LENGTH_LONG).show()
+            return
+        }
         val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
         launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
@@ -253,13 +266,15 @@ class SettingsActivity : ThemedActivity() {
 
     private fun finishBackupExport(uri: Uri) {
         try {
+            // 書き出す中身を作ってから保存先を開く (読めないときに、選んだファイルを空にしない)
+            val bytes = BackupStore.export(this)
             // "wt" は上書きのときに前の中身を切り詰める。対応していない保存先では "w" で開く
             val out = try {
                 contentResolver.openOutputStream(uri, "wt")
             } catch (e: Exception) {
                 contentResolver.openOutputStream(uri, "w")
             } ?: throw java.io.IOException(getString(R.string.settings_file_unwritable))
-            out.use { BackupStore.export(this, it) }
+            out.use { it.write(bytes) }
         } catch (e: Exception) {
             Toast.makeText(this, getString(R.string.settings_export_failed, e.message), Toast.LENGTH_LONG).show()
             return

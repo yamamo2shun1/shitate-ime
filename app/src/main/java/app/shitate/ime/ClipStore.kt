@@ -16,12 +16,15 @@ import java.io.IOException
 object PhraseStore {
     private const val FILE = "phrases.txt"
     private const val TAG = "ShitatePhrases"
+    private const val LABEL = "定型文"
+    private const val UNREADABLE = "${LABEL}のファイルを読めません"
 
     private var cached: PhraseList? = null
 
-    /** 前の復元を元に戻し終えていなくて読めず、[cached] が空のままか (次に使うときに読み直す) */
+    /** 読めず、[cached] が空のままか (次に使うときに読み直す)。この間の [cached] は保存しない */
     private var unread = false
 
+    /** 定型文 (初めて使うときにファイルから読む)。ファイルを読めない間は空で、使うたびに読み直す ([unreadable]) */
     fun get(context: Context): PhraseList {
         cached?.let {
             if (unread) reload(context, it)
@@ -30,8 +33,8 @@ object PhraseStore {
         val p = try {
             read(context)
         } catch (e: Exception) {
-            Log.w(TAG, "定型文のファイルを読めませんでした: $e")
-            unread = AppFiles.pending(context)
+            Log.w(TAG, "定型文のファイルを読めませんでした: $e (${e.cause})")
+            unread = true
             PhraseList()
         }
         cached = p
@@ -50,8 +53,35 @@ object PhraseStore {
     }
 
     private fun read(context: Context): PhraseList {
-        val f = AppFiles.readable(context, FILE)
-        return if (f.exists()) PhraseList.parse(f.readText()).phrases else PhraseList()
+        val text = AppFiles.read(context, FILE, LABEL) ?: return PhraseList()
+        return PhraseList.parse(text).phrases
+    }
+
+    /** ファイルを読めないか (先に読み直す) */
+    fun unreadable(context: Context): Boolean {
+        get(context)
+        return unread
+    }
+
+    /** 定型文。ファイルを読めなければ例外 */
+    fun require(context: Context): PhraseList {
+        val p = get(context)
+        if (unread) throw IOException(UNREADABLE)
+        return p
+    }
+
+    /**
+     * ずっと読めないファイルを消して、空から始める。先にもう一度読み、読めたら消さずに false。消せなければ例外。
+     * 前の復元を元に戻し終えてから読み直す (読んだ後に元に戻ると、戻ったばかりの元のファイルを消してしまう)
+     */
+    fun discardUnreadable(context: Context): Boolean {
+        AppFiles.requireWritable(context)
+        val p = get(context)
+        if (!unread) return false
+        AppFiles.write(context, FILE, null)
+        p.resetTo(PhraseList())
+        unread = false
+        return true
     }
 
     /** メモリの中身を [p] に差し替える (バックアップから戻し、ファイルを置き換えた後に呼ぶ) */
@@ -62,7 +92,7 @@ object PhraseStore {
 
     /**
      * 保存する。できなければ例外。
-     * 前の復元を元に戻し終えていなくて断るときは、変えた中身を元に戻す (後の保存に混ざらないように)
+     * ファイルを読めていないか、前の復元を元に戻し終えていなくて断るときは、変えた中身を元に戻す (後の保存に混ざらないように)
      */
     fun save(context: Context) {
         val p = cached ?: return
@@ -75,7 +105,7 @@ object PhraseStore {
         if (unread) {
             // 空と見えていたところに加えた変更なので、元の中身を出し直して、やり直してもらう
             reload(context, p)
-            throw IOException("前の復元を元に戻しました。もう一度やり直してください")
+            throw IOException(if (unread) UNREADABLE else "定型文を読み直しました。もう一度やり直してください")
         }
         AppFiles.write(context, FILE, if (p.size == 0) null else p.serialize())
     }
@@ -93,6 +123,7 @@ object PhraseStore {
 object ClipHistoryStore {
     const val FILE = "clip_history.tsv"
     private const val TAG = "ShitateClip"
+    private const val LABEL = "クリップボードの履歴"
     private const val PREFS = "app_settings"
     const val KEY_ENABLED = "clip_history_enabled"
 
@@ -111,15 +142,21 @@ object ClipHistoryStore {
     /** 保存できなかった中身が [cached] にあるか (次の [get] でまた書く) */
     private var unsaved = false
 
+    /** 前の読み取りに失敗したか (同じ記録を繰り返さない) */
+    private var failed = false
+
     /** 履歴を残すか。既定は残す。元の設定が分からない間は残さない ([AppFiles.settingsKnown]) */
     fun enabled(context: Context): Boolean =
         AppFiles.settingsKnown(context) && context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, true)
 
-    /** 前の復元を元に戻し終えていなければ例外で、何も変えない */
+    /** 前の復元を元に戻し終えていないか、切るときに履歴を消せなければ例外で、何も変えない */
     fun setEnabled(context: Context, on: Boolean) {
-        AppFiles.editSettings(context).putBoolean(KEY_ENABLED, on).apply()
-        // 切ったら履歴を消す。入れたら、切っていた間のコピーを拾わない
-        if (!on) clear(context) else ignoreCopiesUntilNow(context)
+        val e = AppFiles.editSettings(context)
+        // 切るときは、先に履歴を消す (消せないのに切れたように見せない)
+        if (!on) clear(context)
+        e.putBoolean(KEY_ENABLED, on).apply()
+        // 入れたら、切っていた間のコピーを拾わない
+        if (on) ignoreCopiesUntilNow(context)
     }
 
     /**
@@ -139,22 +176,29 @@ object ClipHistoryStore {
 
     /**
      * 履歴 (1 時間たったものは消してから返す)。
-     * 前の復元を元に戻し終えていなくて読めないときは、その場かぎりの空を返し、次に使うときに読み直す
+     * 読めないときは、その場かぎりの空を返し、次に使うときに読み直す。空は覚えないので、元のファイルを上書きしない
      */
     fun get(context: Context): ClipHistory {
         val h = cached ?: run {
             val loaded = try {
-                val f = AppFiles.readable(context, FILE)
-                if (f.exists()) ClipHistory.parse(f.readText()) else ClipHistory()
+                AppFiles.read(context, FILE, LABEL)?.let { ClipHistory.parse(it) } ?: ClipHistory()
             } catch (e: Exception) {
-                Log.w(TAG, "クリップボードの履歴のファイルを読めませんでした: $e")
-                if (AppFiles.pending(context)) return ClipHistory()
-                ClipHistory()
+                if (!failed) Log.w(TAG, "クリップボードの履歴を読めませんでした: $e (${e.cause})")
+                failed = true
+                return ClipHistory()
             }
+            failed = false
             cached = loaded
             loaded
         }
         if (h.trim(System.currentTimeMillis()) || unsaved) save(context)
+        return h
+    }
+
+    /** 履歴。読めなければ例外 */
+    private fun require(context: Context): ClipHistory {
+        val h = get(context)
+        if (cached == null) throw IOException("${LABEL}のファイルを読めません")
         return h
     }
 
@@ -176,25 +220,25 @@ object ClipHistoryStore {
         unsaved = false
     }
 
-    /** 履歴を消す (クリップボードに残っているものも、後から拾わない)。前の復元を元に戻し終えていなければ例外で、何も消さない */
+    /** 履歴を消す (クリップボードに残っているものも、後から拾わない)。読めないファイルも消す。できなければ例外で、何も消さない */
     fun clear(context: Context) {
-        AppFiles.requireWritable(context)
-        get(context).clear()
-        save(context)
+        AppFiles.write(context, FILE, null)
+        cached?.clear()
+        unsaved = false
         ignoreCopiesUntilNow(context)
     }
 
-    /** ピン留めするか外す。前の復元を元に戻し終えていなければ例外で、何も変えない */
+    /** ピン留めするか外す。前の復元を元に戻し終えていないか、読めなければ例外で、何も変えない */
     fun setPinned(context: Context, text: String, pinned: Boolean) {
         AppFiles.requireWritable(context)
-        get(context).setPinned(text, pinned)
+        require(context).setPinned(text, pinned)
         save(context)
     }
 
-    /** 履歴から 1 件消す (クリップボードに残っていても、後から拾わない)。前の復元を元に戻し終えていなければ例外で、何も消さない */
+    /** 履歴から 1 件消す (クリップボードに残っていても、後から拾わない)。前の復元を元に戻し終えていないか、読めなければ例外で、何も消さない */
     fun remove(context: Context, text: String) {
         AppFiles.requireWritable(context)
-        get(context).remove(text)
+        require(context).remove(text)
         save(context)
         ignoreCopiesUntilNow(context)
     }
