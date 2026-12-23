@@ -97,7 +97,6 @@ img { max-width: 100%; height: auto; }
 .btn-primary:hover { background: #ffc94f; color: var(--sumi-deep); }
 .btn-ghost { color: var(--gold); }
 .btn-ghost:hover { background: rgba(248, 182, 45, .12); color: var(--gold); }
-.btn-soon { border-style: dashed; color: var(--on-sumi); border-color: #8a837f; cursor: default; }
 
 /* トップの各節 */
 .section { padding: 72px 0; }
