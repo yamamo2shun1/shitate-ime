@@ -1,0 +1,112 @@
+# 日本語 JIS 配列 (109 キーなど)。
+# Android の既定の配列 (Generic.kcm、US 配列) に重ねる。違うキーだけを書き、ほかは既定の配列のまま。
+# 書き間違えると Android はこの配列を使わない (ビルドでは分からない)。KeyboardLayoutsTest で中身を確かめている。
+
+type OVERLAY
+
+### キーの番号 (Linux のスキャンコード) とキーコードの対応
+# 半角/全角: 多くのキーボードは US 配列の ` と同じ番号を送る
+map key 41 ZENKAKU_HANKAKU
+# @ [ ]: US 配列の [ ] \ の位置にある
+map key 26 AT
+map key 27 LEFT_BRACKET
+map key 43 RIGHT_BRACKET
+
+### 数字の段
+
+key 2 {
+    label:                              '2'
+    base:                               '2'
+    shift:                              '"'
+}
+
+key 6 {
+    label:                              '6'
+    base:                               '6'
+    shift:                              '&'
+}
+
+key 7 {
+    label:                              '7'
+    base:                               '7'
+    shift:                              '\''
+}
+
+key 8 {
+    label:                              '8'
+    base:                               '8'
+    shift:                              '('
+}
+
+key 9 {
+    label:                              '9'
+    base:                               '9'
+    shift:                              ')'
+}
+
+# Shift を書かないと、Shift を押しても 0 のまま
+key 0 {
+    label:                              '0'
+    base:                               '0'
+}
+
+key MINUS {
+    label:                              '-'
+    base:                               '-'
+    shift:                              '='
+}
+
+key EQUALS {
+    label:                              '^'
+    base:                               '^'
+    shift:                              '~'
+}
+
+# ¥ のキー。¥ (U+00A5) はかな入力で打てないので \ にする (Windows の日本語キーボードと同じ)
+key YEN {
+    label:                              '\\'
+    base:                               '\\'
+    shift:                              '|'
+}
+
+### Q の段
+
+key AT {
+    label:                              '@'
+    base:                               '@'
+    shift:                              '`'
+}
+
+key LEFT_BRACKET {
+    label:                              '['
+    base:                               '['
+    shift:                              '{'
+}
+
+### A の段
+
+key SEMICOLON {
+    label:                              ';'
+    base:                               ';'
+    shift:                              '+'
+}
+
+key APOSTROPHE {
+    label:                              ':'
+    base:                               ':'
+    shift:                              '*'
+}
+
+key RIGHT_BRACKET {
+    label:                              ']'
+    base:                               ']'
+    shift:                              '}'
+}
+
+### Z の段
+
+key RO {
+    label:                              '\\'
+    base:                               '\\'
+    shift:                              '_'
+}
