@@ -48,7 +48,7 @@ Composition	Ctrl+Backspace	ToggleMode
 
 - `#` で始まる行はコメントです。空の行と一緒に読み飛ばします。
 - 状態・キー・動作の名前は、大文字と小文字を区別しません。動作は `ToggleMode`・`toggle_mode`・`TOGGLE_MODE` のどれでも読みます。
-- 同じ状態・同じキーの行が 2 つあれば、後の行が勝ちます。
+- 同じ状態・同じキーの行が 2 つあれば、後の行が勝ちます。名前で書いた行と記号で書いた行が同じキーに当たるときも同じです ([記号](#記号))。
 
 ## 状態
 
@@ -65,13 +65,14 @@ Composition	Ctrl+Backspace	ToggleMode
 
 ## キーの書き方
 
-修飾キーとキーの名前を `+` でつなぎます。キーの名前は最後に書きます。
+修飾キーとキーの名前を `+` でつなぎます。キーの名前は最後に書きます。記号は、`\` を付けてそのまま書けます ([記号](#記号))。
 
 ```
 Ctrl+Space
 Ctrl+Shift+V
 Shift+Left
 F7
+Ctrl+\(
 ```
 
 ### 修飾キー
@@ -85,6 +86,7 @@ F7
 
 - 修飾キーは、書いたものだけを押しているときに合います。
   `Tab` と `Shift+Tab` は別のキーとして扱います。`Ctrl+Space` は、Ctrl と Shift を押しながら Space を押したときには合いません。
+  記号の行だけは、Shift を書きません ([記号](#記号))。
 - 左右の修飾キーは区別しません。
 - Caps Lock は見ません。
 
@@ -96,10 +98,42 @@ F7
 | ファンクションキー | `F1`〜`F12` |
 | 空白・改行・削除 | `Space`、`Enter`、`NumpadEnter` (テンキーの Enter)、`Backspace`、`Delete`、`Tab`、`Escape` |
 | 矢印・移動 | `Left`、`Right`、`Up`、`Down`、`Home`、`End`、`PageUp`、`PageDown`、`Insert` |
-| 記号 | `Grave` (`)、`Minus` (-)、`Comma` (,)、`Period` (.)、`Slash` (/)、`Semicolon` (;) |
+| 記号 (名前で書くとき) | `Grave` (`)、`Minus` (-)、`Comma` (,)、`Period` (.)、`Slash` (/)、`Semicolon` (;) |
 | 日本語キーボード | `Henkan` (変換)、`Muhenkan` (無変換)、`Eisu` (英数)、`Kana` (かな)、`KatakanaHiragana` (カタカナ/ひらがな)、`ZenkakuHankaku` (半角/全角)、`Yen` (¥)、`Ro` (ろ)、`LanguageSwitch` |
 
-ここに無いキー (`=`、`[`、`'` など) は、今は割り当てられません。
+名前で書いた行は、キーの位置で合わせます。キーボードの配列によっては、名前と刻印が食い違うことがあります。
+ここに名前の無い記号は、次の書き方で書きます。
+
+### 記号
+
+1.0.3 から、半角の記号に `\` を付けて、そのまま書けます。
+
+```
+Ctrl+\(
+Ctrl+\@
+\&
+```
+
+- キーの位置ではなく、そのキーで打たれる文字で合わせます。`Ctrl+\@` は、US 配列なら Ctrl+Shift+2、JIS 配列なら Ctrl+@ に合います。
+- どの文字が打たれるかは、刻印ではなく、Android の物理キーボードの設定で選んでいる配列で決まります。日本語キーボードでも、設定が US 配列なら、US 配列の文字で合わせます。
+- Shift は記号の中に含まれるので、書きません。`Ctrl+Shift+\(` は読めない行になります。Ctrl・Alt・Meta は付けられます。
+- `+` のキーは `\+`、`\` のキーは `\\` と書きます。
+- テンキーの記号も、同じ文字が打たれれば合います。
+
+名前で書いた行と記号で書いた行が同じキーに当たるときは、後の行が勝ちます。ユーザーの表の行は、どちらの書き方でも既定の表に勝ちます。
+たとえば US 配列では、次の 2 行はどちらも Ctrl+Shift+9 に合うので、`Cancel` になります。
+
+```
+Composition	Ctrl+Shift+9	Commit
+Composition	Ctrl+\(	Cancel
+```
+
+次のキーは、記号の行には合いません。
+
+- デッドキー (次に打つ字にアクセントを付けるキー)
+- AltGr (右 Alt) を押して打つ記号。AltGr は普通の Alt として扱い、AltGr を離したときに打たれる文字で合わせます。
+  たとえば US International 配列の AltGr+- は、`¥` ではなく `Alt+\-` の行に合います
+- `¥` のキーで、`\` ではなく `¥` が打たれるとき (名前の `Yen` で書きます)
 
 ## 動作
 
@@ -168,6 +202,21 @@ Conversion	Ctrl+P	PrevCandidate
 ```
 Conversion	Ctrl+T	ToHalfAlnum
 ```
+
+### Alt+\` の切り替えを、キーの位置で決める
+
+既定の表の Alt+\` (かな入力と直接入力の切り替え) は、1.0.3 から記号で書いてあり、「\` が打たれるキー」に合います。
+\` が別のキーにある配列 (JIS など) や、\` がデッドキーの配列 (US International・UK など) で、
+前と同じ位置のキー (数字の 1 の左) を使いたいときは、名前で書きます。
+
+```
+Direct	Alt+Grave	ToggleMode
+Precomposition	Alt+Grave	ToggleMode
+Composition	Alt+Grave	ToggleMode
+Conversion	Alt+Grave	ToggleMode
+```
+
+この 4 行を足しても、既定の Alt+\` の行も残ります。\` が別の位置で打たれる配列では、どちらのキーでも切り替わります。
 
 ### 既定の割り当てを止める
 

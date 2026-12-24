@@ -83,10 +83,14 @@ enum class KeyAction {
  *     状態 <TAB> キー <TAB> 動作
  *
  * 状態は [ImeState] の名前 (Direct / Precomposition / Composition / Conversion、大文字小文字は区別しない)。
- * キーは [KeyStroke.parse] の書き方 (「Ctrl+Space」)、動作は [KeyAction] の名前 (ToggleMode のような書き方も可)。
+ * キーは [KeyStroke.parse] の書き方 (「Ctrl+Space」「Ctrl+\(」)、動作は [KeyAction] の名前 (ToggleMode のような書き方も可)。
  * `#` で始まる行と空行は読み飛ばす。同じ状態・キーが複数あれば後の行が勝つ。
+ * 名前の行 (キーの位置) と記号の行 (打たれる文字) が同じキーに当たるときも、後の行が勝つ。
  */
-class KeyMap private constructor(private val bindings: Map<Pair<ImeState, KeyStroke>, KeyAction>) {
+class KeyMap private constructor(private val bindings: Map<Pair<ImeState, KeyStroke>, Binding>) {
+
+    /** [order] は行の順番 (大きいほど後)。同じキーを書き直した行では新しくなる (Map の並びは変わらないので使えない) */
+    private class Binding(val action: KeyAction, val order: Int)
 
     /** 読めなかった行 (行番号と内容)。設定画面で知らせるため */
     var errors: List<String> = emptyList()
@@ -94,33 +98,41 @@ class KeyMap private constructor(private val bindings: Map<Pair<ImeState, KeyStr
 
     val size: Int get() = bindings.size
 
-    fun lookup(state: ImeState, stroke: KeyStroke): KeyAction? = bindings[state to stroke]
+    /** [stroke] は押したキーの位置、[symbol] はそのキーで打たれる記号 (無ければ null)。両方に行があれば後の行が勝つ */
+    fun lookup(state: ImeState, stroke: KeyStroke, symbol: KeyStroke? = null): KeyAction? =
+        listOfNotNull(bindings[state to stroke], symbol?.let { bindings[state to it] }).maxByOrNull { it.order }?.action
 
-    fun overriddenBy(other: KeyMap): KeyMap = KeyMap(bindings + other.bindings).also { it.errors = errors + other.errors }
+    /** [other] の行を、この表の最後の行より後に足す (どの行にも [other] が勝つ) */
+    fun overriddenBy(other: KeyMap): KeyMap {
+        val offset = (bindings.values.maxOfOrNull { it.order } ?: -1) + 1
+        val added = other.bindings.mapValues { (_, b) -> Binding(b.action, b.order + offset) }
+        return KeyMap(bindings + added).also { it.errors = errors + other.errors }
+    }
 
     companion object {
         fun parse(tsv: String): KeyMap {
-            val map = LinkedHashMap<Pair<ImeState, KeyStroke>, KeyAction>()
+            val map = LinkedHashMap<Pair<ImeState, KeyStroke>, Binding>()
             val errors = ArrayList<String>()
             tsv.lineSequence().forEachIndexed { index, raw ->
                 val line = raw.trimEnd('\r')
                 if (line.isBlank() || line.startsWith("#")) return@forEachIndexed
                 val cols = line.split('\t').map { it.trim() }
                 val state = cols.getOrNull(0)?.let { parseEnum<ImeState>(it) }
-                val stroke = cols.getOrNull(1)?.let { KeyStroke.parse(it) }
+                val key = cols.getOrNull(1)?.let { KeyStroke.read(it) }
+                val stroke = key?.stroke
                 val action = cols.getOrNull(2)?.let { parseEnum<KeyAction>(it) }
                 val problem = when {
                     cols.size < 3 -> "タブ (TAB) で区切った「状態」「キー」「動作」の 3 つがありません"
                     cols.size > 3 -> "列が多すぎます (状態・キー・動作の 3 つ)"
                     state == null -> "状態「${cols[0]}」が分かりません"
-                    stroke == null -> "キー「${cols[1]}」が分かりません"
+                    stroke == null -> "キー「${cols[1]}」が分かりません" + (key?.hint?.let { " ($it)" } ?: "")
                     action == null -> "動作「${cols[2]}」が分かりません"
                     else -> null
                 }
                 if (problem != null || state == null || stroke == null || action == null) {
                     errors.add("${index + 1} 行目: $problem: $line")
                 } else {
-                    map[state to stroke] = action
+                    map[state to stroke] = Binding(action, index)
                 }
             }
             return KeyMap(map).also { it.errors = errors }
