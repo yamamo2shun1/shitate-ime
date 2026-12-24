@@ -131,7 +131,8 @@ Composition	Ctrl+\(	Cancel
 次のキーは、記号の行には合いません。
 
 - デッドキー (次に打つ字にアクセントを付けるキー)
-- AltGr (右 Alt) を押して打つ記号
+- AltGr (右 Alt) を押して打つ記号。AltGr は普通の Alt として扱い、AltGr を離したときに打たれる文字で合わせます。
+  たとえば US International 配列の AltGr+- は、`¥` ではなく `Alt+\-` の行に合います
 - `¥` のキーで、`\` ではなく `¥` が打たれるとき (名前の `Yen` で書きます)
 
 ## 動作
@@ -214,6 +215,8 @@ Precomposition	Alt+Grave	ToggleMode
 Composition	Alt+Grave	ToggleMode
 Conversion	Alt+Grave	ToggleMode
 ```
+
+この 4 行を足しても、既定の Alt+\` の行も残ります。\` が別の位置で打たれる配列では、どちらのキーでも切り替わります。
 
 ### 既定の割り当てを止める
 
