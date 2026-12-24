@@ -1704,7 +1704,7 @@ class ShitateInputMethodService : InputMethodService() {
             EditorInfo.IME_ACTION_SEND -> getString(R.string.key_send)
             EditorInfo.IME_ACTION_GO -> getString(R.string.key_go)
             EditorInfo.IME_ACTION_NEXT -> getString(R.string.key_next)
-            EditorInfo.IME_ACTION_DONE -> getString(R.string.key_done)
+            // 完了 (IME_ACTION_DONE。1 行の欄の多くがこれ) も、矢印で出す
             else -> "↵"
         }
     }
