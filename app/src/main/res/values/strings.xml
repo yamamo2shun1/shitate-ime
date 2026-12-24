@@ -25,7 +25,6 @@
     <string name="key_send">送信</string>
     <string name="key_go">移動</string>
     <string name="key_next">次へ</string>
-    <string name="key_done">完了</string>
     <string name="ime_candidate">%1$d %2$s</string>
     <string name="forget_candidate">「%1$s」を忘れる</string>
 

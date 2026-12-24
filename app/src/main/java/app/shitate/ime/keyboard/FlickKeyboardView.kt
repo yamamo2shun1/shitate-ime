@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Handler
@@ -29,6 +30,7 @@ import android.widget.PopupWindow
  * キーを押したら [Listener] に知らせる (文字のキーはフリックの向きも)。⌫・◀・▶ は押し続けると繰り返す。
  * ふだんはキーの真ん中の字だけを出す (英字の面はキーの英字をまとめて出す)。[keyLabels] で選べば上下左右の字も小さく添える
  * (キーが低い・端末の字が大きいなどで収まらなければ、縮めるか、出さない。[KeyboardFit.placeLabels])。
+ * ↶・⌫・↵ は、字のかわりに図 ([KeyIcon]) を描く。
  * 押している間はキーの色を変え、
  * [showPreview] なら押したキーの上下左右にフリックで入る字を十字に出して、いまの向きのマスの色を変える
  * (一番上の段の上のマスはキーボードの外に出るので、IME の窓の上に重ねる小窓 [PopupWindow] に描く)。
@@ -119,6 +121,14 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val rect = RectF()
+
+    /** 動作のキーの図 ([KeyIcon]) を描く筆 */
+    private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeJoin = Paint.Join.ROUND
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val iconPath = Path()
 
     /** 字の外形を測る筆 (左の端から測るので、真ん中揃えの [textPaint] と分ける) */
     private val inkPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -223,7 +233,9 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
         val cells = restCells(col, row)
         val side = cells?.let { if (flick != null) faceFit().side else placeSides(rect.width(), rect.height(), listOf(keyInk(it, false))) }
         val scale = side?.scale ?: ownScale(label, flick)
-        drawText(canvas, label, rect.centerX(), rect.centerY(), centerSp(label, flick != null), color, scale)
+        val icon = if (flick == null) KeyIcon.of(label) else null
+        if (icon != null) drawIcon(canvas, icon, rect.centerX(), rect.centerY(), color, scale)
+        else drawText(canvas, label, rect.centerX(), rect.centerY(), centerSp(label, flick != null), color, scale)
         // ↵ は地が差し色なので、薄い字の色では読めない
         if (side != null) drawSideLabels(canvas, cells, side, if (action == ActionKey.ENTER) colors.accentText else colors.hint)
     }
@@ -291,9 +303,10 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
 
     /** 真ん中の字の大きさ (sp)。[letter] は文字のキーか */
     private fun centerSp(label: String, letter: Boolean): Float =
-        if (letter) (if (label.length > 2) 17f else 22f) else (if (label.length > 2) 13f else 17f)
+        if (letter) (if (label.length > 2) 17f else 22f) else (if (label.length > 2) 13f else ACTION_SP)
 
-    private fun centerInk(texts: List<String>, letter: Boolean) = texts.map { ink(it, centerSp(it, letter)) }.reduce { a, b -> a.union(b) }
+    private fun centerInk(texts: List<String>, letter: Boolean) =
+        texts.map { (if (letter) null else KeyIcon.of(it)?.ink(iconUnit())) ?: ink(it, centerSp(it, letter)) }.reduce { a, b -> a.union(b) }
 
     private fun sideInk(texts: List<String>) = texts.map { ink(it, SIDE_SP) }.reduce { a, b -> a.union(b) }
 
@@ -442,6 +455,22 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
         canvas.drawText(s, x, y + baseline(textPaint), textPaint)
     }
 
+    private fun drawIcon(canvas: Canvas, icon: KeyIcon, x: Float, y: Float, color: Int, scale: Float) {
+        val unit = iconUnit() * scale
+        iconPath.rewind()
+        for (line in icon.lines) for (i in line.indices step 2) {
+            val px = x + line[i] * unit
+            val py = y + line[i + 1] * unit
+            if (i == 0) iconPath.moveTo(px, py) else iconPath.lineTo(px, py)
+        }
+        iconPaint.color = color
+        iconPaint.strokeWidth = icon.stroke * unit
+        canvas.drawPath(iconPath, iconPaint)
+    }
+
+    /** [KeyIcon] の 1 単位の長さ (px)。端末の字の大きさに合わせて、隣のキーの字 (「空白」など) と同じ割合で変える */
+    private fun iconUnit(): Float = px(ACTION_SP) / ACTION_SP
+
     private fun px(sp: Float): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, resources.displayMetrics)
 
     /** 字を置く点から、字の下の線 (ベースライン) までの長さ */
@@ -554,6 +583,9 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
         const val CASE_UNLOCK = "a"
         private val CASE_LABELS = listOf(CASE_OFF, CASE_ONCE, CASE_LOCK)
         private val CASE_UP_LABELS = listOf(CASE_LOCK, CASE_UNLOCK)
+
+        /** 動作のキーの字 (2 字まで) の大きさ (sp) */
+        private const val ACTION_SP = 17f
 
         /** 上下左右に添える字の大きさ (sp) と、縮めるときの下限 (dp。これより小さいと読めない) */
         private const val SIDE_SP = 10f
