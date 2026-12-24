@@ -40,23 +40,35 @@
 <pre><code>状態&lt;TAB&gt;キー&lt;TAB&gt;動作</code></pre>
 <p>例 (かな入力の入力中に、Ctrl+Backspace でかな入力と直接入力を切り替える):</p>
 <pre><code>Composition	Ctrl+Backspace	ToggleMode</code></pre>
-<ul><li><code>#</code> で始まる行はコメントです。空の行と一緒に読み飛ばします。</li><li>状態・キー・動作の名前は、大文字と小文字を区別しません。動作は <code>ToggleMode</code>・<code>toggle_mode</code>・<code>TOGGLE_MODE</code> のどれでも読みます。</li><li>同じ状態・同じキーの行が 2 つあれば、後の行が勝ちます。</li></ul>
+<ul><li><code>#</code> で始まる行はコメントです。空の行と一緒に読み飛ばします。</li><li>状態・キー・動作の名前は、大文字と小文字を区別しません。動作は <code>ToggleMode</code>・<code>toggle_mode</code>・<code>TOGGLE_MODE</code> のどれでも読みます。</li><li>同じ状態・同じキーの行が 2 つあれば、後の行が勝ちます。名前で書いた行と記号で書いた行が同じキーに当たるときも同じです (<a href="#記号">記号</a>)。</li></ul>
 <h2 id="状態">状態</h2>
 <p>同じキーでも、そのときの状態ごとに別の動作を割り当てられます (たとえば Space は、入力中なら変換、変換中なら次の候補)。</p>
 <div class="table"><table><thead><tr><th>名前</th><th>いつ</th></tr></thead><tbody><tr><td><code>Direct</code></td><td>直接入力 (英字のまま打っているとき)</td></tr><tr><td><code>Precomposition</code></td><td>かな入力で、まだ何も打っていないとき (入力前)</td></tr><tr><td><code>Composition</code></td><td>かな入力で、変換前の文字列があるとき (入力中)</td></tr><tr><td><code>Conversion</code></td><td>変換して、候補を選んでいるとき (変換中)</td></tr></tbody></table></div>
 <p>どの状態でも同じにしたいキーは、4 つの状態のそれぞれに 1 行ずつ書きます。</p>
 <h2 id="キーの書き方">キーの書き方</h2>
-<p>修飾キーとキーの名前を <code>+</code> でつなぎます。キーの名前は最後に書きます。</p>
+<p>修飾キーとキーの名前を <code>+</code> でつなぎます。キーの名前は最後に書きます。記号は、<code>\</code> を付けてそのまま書けます (<a href="#記号">記号</a>)。</p>
 <pre><code>Ctrl+Space
 Ctrl+Shift+V
 Shift+Left
-F7</code></pre>
+F7
+Ctrl+\(</code></pre>
 <h3 id="修飾キー">修飾キー</h3>
 <div class="table"><table><thead><tr><th>書き方</th><th>キー</th></tr></thead><tbody><tr><td><code>Ctrl</code> (<code>Control</code> でも可)</td><td>Ctrl</td></tr><tr><td><code>Alt</code></td><td>Alt</td></tr><tr><td><code>Shift</code></td><td>Shift</td></tr><tr><td><code>Meta</code> (<code>Win</code>・<code>Cmd</code>・<code>Super</code> でも可)</td><td>Windows キー・Command キーなど</td></tr></tbody></table></div>
-<ul><li>修飾キーは、書いたものだけを押しているときに合います。<code>Tab</code> と <code>Shift+Tab</code> は別のキーとして扱います。<code>Ctrl+Space</code> は、Ctrl と Shift を押しながら Space を押したときには合いません。</li><li>左右の修飾キーは区別しません。</li><li>Caps Lock は見ません。</li></ul>
+<ul><li>修飾キーは、書いたものだけを押しているときに合います。<code>Tab</code> と <code>Shift+Tab</code> は別のキーとして扱います。<code>Ctrl+Space</code> は、Ctrl と Shift を押しながら Space を押したときには合いません。記号の行だけは、Shift を書きません (<a href="#記号">記号</a>)。</li><li>左右の修飾キーは区別しません。</li><li>Caps Lock は見ません。</li></ul>
 <h3 id="キーの名前">キーの名前</h3>
-<div class="table"><table><thead><tr><th>種類</th><th>書き方</th></tr></thead><tbody><tr><td>英字・数字</td><td><code>A</code>〜<code>Z</code>、<code>0</code>〜<code>9</code></td></tr><tr><td>ファンクションキー</td><td><code>F1</code>〜<code>F12</code></td></tr><tr><td>空白・改行・削除</td><td><code>Space</code>、<code>Enter</code>、<code>NumpadEnter</code> (テンキーの Enter)、<code>Backspace</code>、<code>Delete</code>、<code>Tab</code>、<code>Escape</code></td></tr><tr><td>矢印・移動</td><td><code>Left</code>、<code>Right</code>、<code>Up</code>、<code>Down</code>、<code>Home</code>、<code>End</code>、<code>PageUp</code>、<code>PageDown</code>、<code>Insert</code></td></tr><tr><td>記号</td><td><code>Grave</code> (<code>`</code>)、<code>Minus</code> (-)、<code>Comma</code> (,)、<code>Period</code> (.)、<code>Slash</code> (/)、<code>Semicolon</code> (;)</td></tr><tr><td>日本語キーボード</td><td><code>Henkan</code> (変換)、<code>Muhenkan</code> (無変換)、<code>Eisu</code> (英数)、<code>Kana</code> (かな)、<code>KatakanaHiragana</code> (カタカナ/ひらがな)、<code>ZenkakuHankaku</code> (半角/全角)、<code>Yen</code> (¥)、<code>Ro</code> (ろ)、<code>LanguageSwitch</code></td></tr></tbody></table></div>
-<p>ここに無いキー (<code>=</code>、<code>[</code>、<code>&#x27;</code> など) は、今は割り当てられません。</p>
+<div class="table"><table><thead><tr><th>種類</th><th>書き方</th></tr></thead><tbody><tr><td>英字・数字</td><td><code>A</code>〜<code>Z</code>、<code>0</code>〜<code>9</code></td></tr><tr><td>ファンクションキー</td><td><code>F1</code>〜<code>F12</code></td></tr><tr><td>空白・改行・削除</td><td><code>Space</code>、<code>Enter</code>、<code>NumpadEnter</code> (テンキーの Enter)、<code>Backspace</code>、<code>Delete</code>、<code>Tab</code>、<code>Escape</code></td></tr><tr><td>矢印・移動</td><td><code>Left</code>、<code>Right</code>、<code>Up</code>、<code>Down</code>、<code>Home</code>、<code>End</code>、<code>PageUp</code>、<code>PageDown</code>、<code>Insert</code></td></tr><tr><td>記号 (名前で書くとき)</td><td><code>Grave</code> (<code>`</code>)、<code>Minus</code> (-)、<code>Comma</code> (,)、<code>Period</code> (.)、<code>Slash</code> (/)、<code>Semicolon</code> (;)</td></tr><tr><td>日本語キーボード</td><td><code>Henkan</code> (変換)、<code>Muhenkan</code> (無変換)、<code>Eisu</code> (英数)、<code>Kana</code> (かな)、<code>KatakanaHiragana</code> (カタカナ/ひらがな)、<code>ZenkakuHankaku</code> (半角/全角)、<code>Yen</code> (¥)、<code>Ro</code> (ろ)、<code>LanguageSwitch</code></td></tr></tbody></table></div>
+<p>名前で書いた行は、キーの位置で合わせます。キーボードの配列によっては、名前と刻印が食い違うことがあります。ここに名前の無い記号は、次の書き方で書きます。</p>
+<h3 id="記号">記号</h3>
+<p>1.0.3 から、半角の記号に <code>\</code> を付けて、そのまま書けます。</p>
+<pre><code>Ctrl+\(
+Ctrl+\@
+\&amp;</code></pre>
+<ul><li>キーの位置ではなく、そのキーで打たれる文字で合わせます。<code>Ctrl+\@</code> は、US 配列なら Ctrl+Shift+2、JIS 配列なら Ctrl+@ に合います。</li><li>どの文字が打たれるかは、刻印ではなく、Android の物理キーボードの設定で選んでいる配列で決まります。日本語キーボードでも、設定が US 配列なら、US 配列の文字で合わせます。</li><li>Shift は記号の中に含まれるので、書きません。<code>Ctrl+Shift+\(</code> は読めない行になります。Ctrl・Alt・Meta は付けられます。</li><li><code>+</code> のキーは <code>\+</code>、<code>\</code> のキーは <code>\\</code> と書きます。</li><li>テンキーの記号も、同じ文字が打たれれば合います。</li></ul>
+<p>名前で書いた行と記号で書いた行が同じキーに当たるときは、後の行が勝ちます。ユーザーの表の行は、どちらの書き方でも既定の表に勝ちます。たとえば US 配列では、次の 2 行はどちらも Ctrl+Shift+9 に合うので、<code>Cancel</code> になります。</p>
+<pre><code>Composition	Ctrl+Shift+9	Commit
+Composition	Ctrl+\(	Cancel</code></pre>
+<p>次のキーは、記号の行には合いません。</p>
+<ul><li>デッドキー (次に打つ字にアクセントを付けるキー)</li><li>AltGr (右 Alt) を押して打つ記号</li><li><code>¥</code> のキーで、<code>\</code> ではなく <code>¥</code> が打たれるとき (名前の <code>Yen</code> で書きます)</li></ul>
 <h2 id="動作">動作</h2>
 <div class="table"><table><thead><tr><th>名前</th><th>すること</th><th>使う状態</th></tr></thead><tbody><tr><td><code>Commit</code></td><td>確定します (入力中は変換前の文字列、変換中は選んでいる候補)。直接入力では、選んでいる英単語の予測を入れます</td><td>入力中・変換中・直接入力</td></tr><tr><td><code>CommitSegment</code></td><td>先頭から選んでいる文節までを確定します (残りは変換中のまま)</td><td>変換中</td></tr><tr><td><code>Convert</code></td><td>変換します (変換中なら次の候補)</td><td>入力中・変換中</td></tr><tr><td><code>NextCandidate</code> / <code>PrevCandidate</code></td><td>次の候補・前の候補を選びます (変換中は選んでいる文節の候補、入力中は予測の候補、直接入力は英単語の予測)</td><td>入力中・変換中・直接入力</td></tr><tr><td><code>NextCandidatePage</code> / <code>PrevCandidatePage</code></td><td>候補を 10 個先の組・10 個前の組の頭へ送ります</td><td>変換中</td></tr><tr><td><code>FocusLeft</code> / <code>FocusRight</code></td><td>左の文節・右の文節へ移ります</td><td>変換中</td></tr><tr><td><code>ShrinkSegment</code> / <code>ExtendSegment</code></td><td>選んでいる文節を 1 字縮めます・伸ばします</td><td>変換中</td></tr><tr><td><code>ToHiragana</code></td><td>ひらがなにします (入力中は読み全体、変換中は選んでいる文節。以下の字の種類も同じ)</td><td>入力中・変換中</td></tr><tr><td><code>ToKatakana</code></td><td>全角カタカナにします</td><td>入力中・変換中</td></tr><tr><td><code>ToHalfKatakana</code></td><td>半角カタカナにします</td><td>入力中・変換中</td></tr><tr><td><code>ToFullAlnum</code> / <code>ToHalfAlnum</code></td><td>打ったキーのまま、全角英数・半角英数にします。続けて押すと、大文字・頭だけ大文字に変わっていきます</td><td>入力中・変換中</td></tr><tr><td><code>ToHalf</code></td><td>いま出している字を半角にします (全角英数なら半角英数、ひらがな・カタカナなどなら半角カタカナ)</td><td>入力中・変換中</td></tr><tr><td><code>Backspace</code></td><td>1 字消します (予測を選んでいれば読みに戻り、変換中は変換をやめて読みに戻ります)</td><td>入力中・変換中</td></tr><tr><td><code>Cancel</code></td><td>取り消します (入力中は変換前の文字列を消し、変換中は変換をやめて読みに戻ります)</td><td>入力中・変換中</td></tr><tr><td><code>ToggleMode</code></td><td>かな入力と直接入力を切り替えます (入力中・変換中なら確定してから)</td><td>どの状態でも</td></tr><tr><td><code>KanaMode</code> / <code>DirectMode</code></td><td>かな入力にします・直接入力にします</td><td>どの状態でも</td></tr><tr><td><code>Reconvert</code></td><td>再変換します。選んでいる文字列を、選んでいなければカーソルの前の直前に確定した文字列を変換し直します</td><td>入力前</td></tr><tr><td><code>UndoCommit</code></td><td>確定を取り消します。確定の直後に押すと、確定した文字列を消して変換中 (かなのまま確定したときは入力中) に戻ります</td><td>入力前</td></tr><tr><td><code>ShowClipboard</code></td><td>クリップボードの履歴と定型文を候補の帯に並べます (矢印・Tab で選び、Enter か数字で入れ、Esc でやめる)</td><td>入力前・直接入力</td></tr><tr><td><code>None</code></td><td>何もしません。キーはアプリにも渡しません</td><td>どの状態でも</td></tr></tbody></table></div>
 <p>「使う状態」以外の状態に割り当てても、たいていは何もしません (キーはアプリにも渡しません)。</p>
@@ -77,6 +89,12 @@ Conversion	Ctrl+N	NextCandidate
 Conversion	Ctrl+P	PrevCandidate</code></pre>
 <h3 id="変換中の-F10-の代わりに、Ctrl+T-で半角英数にする">変換中の F10 の代わりに、Ctrl+T で半角英数にする</h3>
 <pre><code>Conversion	Ctrl+T	ToHalfAlnum</code></pre>
+<h3 id="Alt+`-の切り替えを、キーの位置で決める">Alt+` の切り替えを、キーの位置で決める</h3>
+<p>既定の表の Alt+` (かな入力と直接入力の切り替え) は、1.0.3 から記号で書いてあり、「` が打たれるキー」に合います。` が別のキーにある配列 (JIS など) や、` がデッドキーの配列 (US International・UK など) で、前と同じ位置のキー (数字の 1 の左) を使いたいときは、名前で書きます。</p>
+<pre><code>Direct	Alt+Grave	ToggleMode
+Precomposition	Alt+Grave	ToggleMode
+Composition	Alt+Grave	ToggleMode
+Conversion	Alt+Grave	ToggleMode</code></pre>
 <h3 id="既定の割り当てを止める">既定の割り当てを止める</h3>
 <p>既定の表にある割り当てを止めたいときは、同じ状態・同じキーに <code>None</code> を書きます。たとえば、入力前の Shift+Space の再変換を止めます。</p>
 <pre><code>Precomposition	Shift+Space	None</code></pre>

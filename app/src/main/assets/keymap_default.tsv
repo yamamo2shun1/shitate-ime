@@ -2,6 +2,7 @@
 # 1 行 1 項目: 状態 <TAB> キー <TAB> 動作。# で始まる行と空行は読み飛ばす。
 #   状態: Direct (直接入力) / Precomposition (かな入力・入力前) / Composition (かな入力・入力中) / Conversion (変換中)
 #   キー: Ctrl+Space のように修飾キー (Ctrl / Alt / Shift / Meta) と + でつなぐ
+#         記号は Ctrl+\( のように \ を付けて書く (+ は \+、\ は \\)。その記号が出るキーに合う。Shift は付けない
 #   動作: Commit / CommitSegment / Convert / NextCandidate / PrevCandidate / NextCandidatePage / PrevCandidatePage / FocusLeft / FocusRight / ShrinkSegment / ExtendSegment /
 #         ToHiragana / ToKatakana / ToHalfKatakana / ToFullAlnum / ToHalfAlnum / ToHalf /
 #         Backspace / Cancel / ToggleMode / KanaMode / DirectMode / Reconvert / UndoCommit / ShowClipboard / None
@@ -16,10 +17,10 @@ Direct	ZenkakuHankaku	ToggleMode
 Precomposition	ZenkakuHankaku	ToggleMode
 Composition	ZenkakuHankaku	ToggleMode
 Conversion	ZenkakuHankaku	ToggleMode
-Direct	Alt+Grave	ToggleMode
-Precomposition	Alt+Grave	ToggleMode
-Composition	Alt+Grave	ToggleMode
-Conversion	Alt+Grave	ToggleMode
+Direct	Alt+\`	ToggleMode
+Precomposition	Alt+\`	ToggleMode
+Composition	Alt+\`	ToggleMode
+Conversion	Alt+\`	ToggleMode
 
 # 日本語キーボードの「変換」「かな」でかな入力、「無変換」「英数」で直接入力 (Mac の英数/かなと同じ考え方)
 Direct	Henkan	KanaMode

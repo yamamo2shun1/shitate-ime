@@ -33,7 +33,7 @@ class KeyMapTest {
     }
 
     @Test fun keyStrokeRoundTrip() {
-        for (text in listOf("Ctrl+Space", "Alt+Grave", "Ctrl+Shift+Left", "ZenkakuHankaku", "Enter", "A", "F12")) {
+        for (text in listOf("Ctrl+Space", "Alt+Grave", "Ctrl+\\(", "Ctrl+Alt+Meta+\\+", "\\\\", "Ctrl+Shift+Left", "ZenkakuHankaku", "Enter", "A", "F12")) {
             assertEquals(text, KeyStroke.parse(text).toString())
         }
     }
@@ -84,5 +84,100 @@ class KeyMapTest {
         val user = KeyMap.parse("Conversion\tCtrl+N\tNextCandidatePage")
         assertTrue(user.errors.isEmpty())
         assertEquals(KeyAction.NEXT_CANDIDATE_PAGE, user.lookup(ImeState.CONVERSION, KeyStroke.parse("Ctrl+N")!!))
+    }
+
+    // ---- 記号で書いた行 (打たれる文字で合わせる) ----
+
+    /** US 配列の Ctrl+Shift+9 (「(」が打たれる) */
+    private val ctrlShift9 = KeyStroke(KeyEvent.KEYCODE_9, ctrl = true, shift = true)
+    private val ctrlParen = KeyStroke.ofChar('('.code, ctrl = true)
+
+    private fun composition(vararg lines: String) = KeyMap.parse(lines.joinToString("\n") { "Composition\t$it" })
+
+    @Test fun parseEverySymbol() {
+        val symbols = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
+        assertEquals(32, symbols.length)
+        for (c in symbols) {
+            val stroke = KeyStroke.parse("Ctrl+\\$c")
+            assertEquals(KeyStroke.ofChar(c.code, ctrl = true), stroke)
+            assertEquals("Ctrl+\\$c", stroke.toString())
+            assertEquals(c, KeyStroke.parse("\\$c")!!.symbol)
+        }
+        assertEquals(KeyStroke.ofChar('+'.code, ctrl = true, alt = true), KeyStroke.parse(" alt + Control + \\+ "))
+        assertEquals(KeyStroke.ofChar('('.code, meta = true), KeyStroke.parse("Win+\\("))
+    }
+
+    @Test fun namesStillReadAsPositions() {
+        assertEquals(KeyStroke(KeyEvent.KEYCODE_GRAVE, alt = true), KeyStroke.parse("Alt+Grave"))
+        assertEquals(KeyStroke(KeyEvent.KEYCODE_MINUS), KeyStroke.parse("minus"))
+        assertEquals(KeyStroke(KeyEvent.KEYCODE_9, ctrl = true, shift = true), KeyStroke.parse("Ctrl+Shift+9"))
+        assertEquals(KeyStroke(KeyEvent.KEYCODE_YEN), KeyStroke.parse("Yen"))
+        // 余分な + は、今までどおり読み飛ばす
+        assertEquals(KeyStroke(KeyEvent.KEYCODE_SPACE, ctrl = true), KeyStroke.parse("Ctrl++Space"))
+        assertEquals(KeyStroke(KeyEvent.KEYCODE_SPACE, ctrl = true), KeyStroke.parse("+Ctrl+Space+"))
+    }
+
+    @Test fun symbolMatchesTypedCharacterOnAnyLayout() {
+        val map = composition("Ctrl+\\@\tCancel")
+        val at = KeyStroke.ofChar('@'.code, ctrl = true)
+        // US: Ctrl+Shift+2、JIS: Ctrl+@ (キーコードは LEFT_BRACKET)
+        assertEquals(KeyAction.CANCEL, map.lookup(ImeState.COMPOSITION, KeyStroke(KeyEvent.KEYCODE_2, ctrl = true, shift = true), at))
+        assertEquals(KeyAction.CANCEL, map.lookup(ImeState.COMPOSITION, KeyStroke(KeyEvent.KEYCODE_LEFT_BRACKET, ctrl = true), at))
+        assertNull(map.lookup(ImeState.CONVERSION, KeyStroke(KeyEvent.KEYCODE_LEFT_BRACKET, ctrl = true), at))
+        // 修飾キーが違えば合わない
+        assertNull(map.lookup(ImeState.COMPOSITION, KeyStroke(KeyEvent.KEYCODE_2, shift = true), KeyStroke.ofChar('@'.code)))
+        assertNull(map.lookup(ImeState.COMPOSITION, KeyStroke(KeyEvent.KEYCODE_2, ctrl = true, alt = true, shift = true),
+            KeyStroke.ofChar('@'.code, ctrl = true, alt = true)))
+        // テンキーの + も、同じ文字なら合う
+        assertEquals(KeyAction.COMMIT, composition("Ctrl+\\+\tCommit").lookup(ImeState.COMPOSITION,
+            KeyStroke(KeyEvent.KEYCODE_NUMPAD_ADD, ctrl = true), KeyStroke.ofChar('+'.code, ctrl = true)))
+    }
+
+    @Test fun onlySymbolCharactersMakeSymbolStrokes() {
+        assertNull(KeyStroke.ofChar(0))
+        for (c in "a9 \t\n¥（é") assertNull("$c", KeyStroke.ofChar(c.code))
+        // デッドキー (KeyCharacterMap.COMBINING_ACCENT が付いた負の値)
+        assertNull(KeyStroke.ofChar('`'.code or 0x80000000.toInt()))
+    }
+
+    @Test fun charactersAreLookedUpWithShiftAndNumLockOnly() {
+        val kept = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON or KeyEvent.META_NUM_LOCK_ON
+        val dropped = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON or KeyEvent.META_ALT_ON or KeyEvent.META_ALT_RIGHT_ON or
+            KeyEvent.META_META_ON or KeyEvent.META_CAPS_LOCK_ON
+        assertEquals(kept, KeyStroke.charMeta(kept or dropped))
+        assertEquals(0, KeyStroke.charMeta(dropped))
+    }
+
+    @Test fun laterLineWinsBetweenPositionAndSymbol() {
+        val position = "Ctrl+Shift+9"
+        val symbol = "Ctrl+\\("
+        fun action(vararg lines: String) = composition(*lines).lookup(ImeState.COMPOSITION, ctrlShift9, ctrlParen)
+        assertEquals(KeyAction.CANCEL, action("$position\tCommit", "$symbol\tCancel"))
+        assertEquals(KeyAction.COMMIT, action("$symbol\tCancel", "$position\tCommit"))
+        // 同じキーを書き直した行は、間にある行より後になる
+        assertEquals(KeyAction.CONVERT, action("$position\tCommit", "$symbol\tCancel", "$position\tConvert"))
+        assertEquals(KeyAction.CONVERT, action("$symbol\tCommit", "$position\tCancel", "$symbol\tConvert"))
+    }
+
+    @Test fun userTableWinsOverDefaultInEitherStyle() {
+        // 既定の表の最後の行と、ユーザーの表の最初の行が同じキーに当たる
+        val position = "Ctrl+Shift+9"
+        val symbol = "Ctrl+\\("
+        for ((base, user) in listOf(position to symbol, symbol to position)) {
+            val merged = composition("Space\tConvert", "Enter\tCommit", "$base\tCommit").overriddenBy(composition("$user\tCancel"))
+            assertEquals("$base → $user", KeyAction.CANCEL, merged.lookup(ImeState.COMPOSITION, ctrlShift9, ctrlParen))
+        }
+    }
+
+    @Test fun defaultToggleIsTheKeyThatTypesBacktick() {
+        val altGrave = KeyStroke(KeyEvent.KEYCODE_GRAVE, alt = true)
+        val altBacktick = KeyStroke.ofChar('`'.code, alt = true)
+        val none = keyMap.overriddenBy(KeyMap.parse(ImeState.entries.joinToString("\n") { "$it\tAlt+Grave\tNone" }))
+        for (s in ImeState.entries) {
+            assertEquals(KeyAction.TOGGLE_MODE, keyMap.lookup(s, altGrave, altBacktick))
+            // 位置だけが同じで ` が打たれないキーには合わない
+            assertNull(keyMap.lookup(s, altGrave))
+            assertEquals(KeyAction.NONE, none.lookup(s, altGrave, altBacktick))
+        }
     }
 }

@@ -568,7 +568,7 @@ class ShitateInputMethodService : InputMethodService() {
         // 画面のキーボードの英字の面で打ちかけの英単語は、外付けキーボードのキーが来たら確定する
         if (alphaWord.isNotEmpty()) commitAlphaWord(null)
         val state = currentState()
-        val action = keyMap.lookup(state, KeyStroke.from(event))
+        val action = keyMap.lookup(state, KeyStroke.from(event), KeyStroke.symbolFrom(event))
         // 確定の取り消しは確定の直後だけ: ほかのキーを押したら控えを消す (確定するキーなら、下で新しい控えを作る)
         val undo = lastCommit
         lastCommit = null

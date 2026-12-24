@@ -5,6 +5,10 @@ import android.view.KeyEvent
 /**
  * キーと修飾キーの組み合わせ (「Ctrl+Space」など)。キーバインド設定の表の 1 項目の左側。
  *
+ * 名前で書いたキーは、キーの位置 ([keyCode]) で合わせる。
+ * 記号で書いたキー (「Ctrl+\(」) は、配列にかかわらず、そのキーで打たれる文字 ([symbol]) で合わせる。
+ * Shift は記号の中に含まれるので、記号のときの [shift] はいつも false、[keyCode] は KEYCODE_UNKNOWN。
+ *
  * 名前との変換 ([parse] / [toString]) は Android の実行時に頼らない (KeyEvent の定数だけを使う) ので、単体テストで確かめられる。
  */
 data class KeyStroke(
@@ -13,14 +17,18 @@ data class KeyStroke(
     val alt: Boolean = false,
     val shift: Boolean = false,
     val meta: Boolean = false,
+    val symbol: Char? = null,
 ) {
     override fun toString(): String = buildString {
         if (ctrl) append("Ctrl+")
         if (alt) append("Alt+")
         if (shift) append("Shift+")
         if (meta) append("Meta+")
-        append(NAMES_BY_CODE[keyCode] ?: "Keycode$keyCode")
+        if (symbol != null) append('\\').append(symbol) else append(NAMES_BY_CODE[keyCode] ?: "Keycode$keyCode")
     }
+
+    /** [read] の結果。読めなければ [stroke] は null で、理由が分かれば [hint] に入る */
+    data class Reading(val stroke: KeyStroke?, val hint: String? = null)
 
     companion object {
         /** キーの名前 (大文字小文字は区別しない) -> キーコード */
@@ -66,28 +74,98 @@ data class KeyStroke(
 
         private val LOWER_CODES: Map<String, Int> = CODES_BY_NAME.mapKeys { it.key.lowercase() }
 
-        /** 「Ctrl+Shift+Space」のような書き方を読む。読めなければ null */
-        fun parse(text: String): KeyStroke? {
-            val parts = text.split('+').map { it.trim() }.filter { it.isNotEmpty() }
-            if (parts.isEmpty()) return null
+        /** 文字を引くときに残す修飾キー (Ctrl・Alt・Meta が付いたままだと、Android は文字を返さない) */
+        private const val CHAR_META = KeyEvent.META_SHIFT_MASK or KeyEvent.META_NUM_LOCK_ON
+
+        /** 「Ctrl+Shift+Space」「Ctrl+\(」のような書き方を読む。読めなければ null */
+        fun parse(text: String): KeyStroke? = read(text).stroke
+
+        /** [parse] と同じ。読めないときは、分かれば理由も返す */
+        fun read(text: String): Reading {
+            val parts = split(text)
+            // 「+」や「Ctrl++」: 区切りの + だけで、キーが無い
+            val barePlus = text.filterNot { it.isWhitespace() }.let { it == "+" || it.endsWith("++") }
+            if (parts.isEmpty()) return Reading(null, if (barePlus) PLUS_HINT else null)
             var ctrl = false
             var alt = false
             var shift = false
             var meta = false
             for (mod in parts.dropLast(1)) {
-                when (mod.lowercase()) {
-                    "ctrl", "control" -> ctrl = true
+                when (modifier(mod)) {
+                    "ctrl" -> ctrl = true
                     "alt" -> alt = true
                     "shift" -> shift = true
-                    "meta", "win", "cmd", "super" -> meta = true
-                    else -> return null
+                    "meta" -> meta = true
+                    else -> return Reading(null)
                 }
             }
-            val code = LOWER_CODES[parts.last().lowercase()] ?: return null
-            return KeyStroke(code, ctrl, alt, shift, meta)
+            val key = parts.last()
+            if (key.startsWith('\\')) {
+                val symbol = key.drop(1)
+                return when {
+                    symbol.isEmpty() -> Reading(null, "\\ の後に記号がありません")
+                    symbol.length != 1 || !isSymbol(symbol[0]) -> Reading(null, "\\ の後に書けるのは、半角の記号 1 つです")
+                    shift -> Reading(null, "記号に Shift は付けません")
+                    else -> Reading(KeyStroke(KeyEvent.KEYCODE_UNKNOWN, ctrl, alt, meta = meta, symbol = symbol[0]))
+                }
+            }
+            val code = LOWER_CODES[key.lowercase()]
+            return when {
+                code != null -> Reading(KeyStroke(code, ctrl, alt, shift, meta))
+                key.length == 1 && isSymbol(key[0]) -> Reading(null, "記号は \\$key と書きます")
+                barePlus && modifier(key) != null -> Reading(null, PLUS_HINT)
+                else -> Reading(null)
+            }
         }
 
+        private const val PLUS_HINT = "+ のキーは \\+ と書きます"
+
+        /** + で分ける。\ のすぐ後の字は記号なので、区切りとみなさない */
+        private fun split(text: String): List<String> {
+            val parts = ArrayList<String>()
+            val part = StringBuilder()
+            var escaped = false
+            for (c in text) {
+                if (c == '+' && !escaped) {
+                    parts.add(part.toString())
+                    part.clear()
+                } else {
+                    part.append(c)
+                }
+                escaped = c == '\\' && !escaped
+            }
+            parts.add(part.toString())
+            return parts.map { it.trim() }.filter { it.isNotEmpty() }
+        }
+
+        private fun modifier(name: String): String? = when (name.lowercase()) {
+            "ctrl", "control" -> "ctrl"
+            "alt" -> "alt"
+            "shift" -> "shift"
+            "meta", "win", "cmd", "super" -> "meta"
+            else -> null
+        }
+
+        /** 半角 (ASCII) の記号か */
+        private fun isSymbol(c: Char): Boolean = c in '!'..'~' && !c.isLetterOrDigit()
+
+        /** 押したキーの位置 (名前で書いた行と合わせる) */
         fun from(event: KeyEvent): KeyStroke =
             KeyStroke(event.keyCode, event.isCtrlPressed, event.isAltPressed, event.isShiftPressed, event.isMetaPressed)
+
+        /** 押したキーで打たれる記号 (記号で書いた行と合わせる)。記号を打つキーでなければ null */
+        fun symbolFrom(event: KeyEvent): KeyStroke? =
+            ofChar(event.getUnicodeChar(charMeta(event.metaState)), event.isCtrlPressed, event.isAltPressed, event.isMetaPressed)
+
+        /** 文字を引くときの修飾キーの状態: Shift と Num Lock だけを残す (Caps Lock は見ない) */
+        internal fun charMeta(metaState: Int): Int = metaState and CHAR_META
+
+        /** [char] は [KeyEvent.getUnicodeChar] の値。文字が無い (0)・デッドキー (負)・英数字・空白なら null */
+        internal fun ofChar(char: Int, ctrl: Boolean = false, alt: Boolean = false, meta: Boolean = false): KeyStroke? =
+            if (char in 0x21..0x7e && isSymbol(char.toChar())) {
+                KeyStroke(KeyEvent.KEYCODE_UNKNOWN, ctrl, alt, meta = meta, symbol = char.toChar())
+            } else {
+                null
+            }
     }
 }

@@ -54,6 +54,29 @@ class ConfigCheckTest {
         assertTrue(check.errors[3], check.errors[3].startsWith("5 行目: タブ"))
     }
 
+    @Test fun symbolKeyErrorsSayHowToWriteThem() {
+        val keys = listOf(
+            "Ctrl+Shift+\\(" to "Shift は付けません",
+            "Ctrl+\\" to "記号がありません",
+            "\\a" to "半角の記号 1 つ",
+            "\\((" to "半角の記号 1 つ",
+            "\\（" to "半角の記号 1 つ",
+            "Ctrl+(" to "記号は \\( と書きます",
+            "Ctrl++" to "\\+ と書きます",
+            "+" to "\\+ と書きます",
+        )
+        // 読めない行の間にある正しい行は、そのまま使う (\# はコメントではない)
+        val text = keys.joinToString("\n") { (key, _) -> "Composition\t$key\tCommit\nComposition\tCtrl+\\#\tCancel" }
+        val check = ConfigKind.KEYMAP.check(text)
+        assertEquals(1, check.entries)
+        assertEquals(keys.size, check.errors.size)
+        keys.forEachIndexed { i, (key, hint) ->
+            val error = check.errors[i]
+            assertTrue(error, error.startsWith("${i * 2 + 1} 行目: キー「$key」が分かりません ("))
+            assertTrue(error, error.contains(hint))
+        }
+    }
+
     @Test fun windowsLineEndingsAreFine() {
         val check = ConfigKind.ROMAJI.check("ca\tか\r\nci\tき\r\n")
         assertEquals(2, check.entries)
