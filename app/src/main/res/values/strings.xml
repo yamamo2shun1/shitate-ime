@@ -2,6 +2,9 @@
 <resources>
     <string name="app_name">Shitate IME</string>
     <string name="subtype_ja">日本語</string>
+    <!-- 物理キーボードの配列 (Android の設定に、ほかのアプリの配列と並んで出る) -->
+    <string name="physical_layout_jis">日本語 JIS 配列 (Shitate IME)</string>
+    <string name="physical_layout_us">英語 US 配列 (Shitate IME)</string>
     <string name="ime_hint_kana">かな入力</string>
     <string name="ime_hint_direct">英字入力</string>
     <string name="ime_hint_number">数字入力</string>

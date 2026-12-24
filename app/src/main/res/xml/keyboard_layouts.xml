@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    物理キーボードの配列。Android の「物理キーボード」の設定で、Shitate IME の配列として選べる。
+
+    ・android:keyboardLocale は書かない。書かなければ一覧には出るが、自動では選ばれない。
+      ja と書くと、US 配列のキーボードを使っている人も、自動で JIS 配列に変わってしまう
+    ・android:name は変えない。Android は選んだ配列を、パッケージ・receiver・この名前の組で覚えているので、変えると選択が外れる
+-->
+<keyboard-layouts xmlns:android="http://schemas.android.com/apk/res/android">
+    <keyboard-layout
+        android:name="jis"
+        android:label="@string/physical_layout_jis"
+        android:keyboardLayout="@raw/keyboard_layout_jis" />
+    <keyboard-layout
+        android:name="us"
+        android:label="@string/physical_layout_us"
+        android:keyboardLayout="@raw/keyboard_layout_us" />
+</keyboard-layouts>

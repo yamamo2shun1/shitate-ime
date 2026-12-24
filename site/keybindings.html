@@ -63,12 +63,18 @@ Ctrl+\(</code></pre>
 <pre><code>Ctrl+\(
 Ctrl+\@
 \&amp;</code></pre>
-<ul><li>キーの位置ではなく、そのキーで打たれる文字で合わせます。<code>Ctrl+\@</code> は、US 配列なら Ctrl+Shift+2、JIS 配列なら Ctrl+@ に合います。</li><li>どの文字が打たれるかは、刻印ではなく、Android の物理キーボードの設定で選んでいる配列で決まります。日本語キーボードでも、設定が US 配列なら、US 配列の文字で合わせます。</li><li>Shift は記号の中に含まれるので、書きません。<code>Ctrl+Shift+\(</code> は読めない行になります。Ctrl・Alt・Meta は付けられます。</li><li><code>+</code> のキーは <code>\+</code>、<code>\</code> のキーは <code>\\</code> と書きます。</li><li>テンキーの記号も、同じ文字が打たれれば合います。</li></ul>
+<ul><li>キーの位置ではなく、そのキーで打たれる文字で合わせます。<code>Ctrl+\@</code> は、US 配列なら Ctrl+Shift+2、JIS 配列なら Ctrl+@ に合います。</li><li>どの文字が打たれるかは、刻印ではなく、Android の物理キーボードの設定で選んでいる配列で決まります。日本語キーボードでも、設定が US 配列なら、US 配列の文字で合わせます。JIS 配列の選び方は <a href="#日本語-(JIS)-キーボードを使う">日本語 (JIS) キーボードを使う</a> を見てください。</li><li>Shift は記号の中に含まれるので、書きません。<code>Ctrl+Shift+\(</code> は読めない行になります。Ctrl・Alt・Meta は付けられます。</li><li><code>+</code> のキーは <code>\+</code>、<code>\</code> のキーは <code>\\</code> と書きます。</li><li>テンキーの記号も、同じ文字が打たれれば合います。</li></ul>
 <p>名前で書いた行と記号で書いた行が同じキーに当たるときは、後の行が勝ちます。ユーザーの表の行は、どちらの書き方でも既定の表に勝ちます。たとえば US 配列では、次の 2 行はどちらも Ctrl+Shift+9 に合うので、<code>Cancel</code> になります。</p>
 <pre><code>Composition	Ctrl+Shift+9	Commit
 Composition	Ctrl+\(	Cancel</code></pre>
 <p>次のキーは、記号の行には合いません。</p>
 <ul><li>デッドキー (次に打つ字にアクセントを付けるキー)</li><li>AltGr (右 Alt) を押して打つ記号。AltGr は普通の Alt として扱い、AltGr を離したときに打たれる文字で合わせます。たとえば US International 配列の AltGr+- は、<code>¥</code> ではなく <code>Alt+\-</code> の行に合います</li><li><code>¥</code> のキーで、<code>\</code> ではなく <code>¥</code> が打たれるとき (名前の <code>Yen</code> で書きます)</li></ul>
+<h3 id="日本語-(JIS)-キーボードを使う">日本語 (JIS) キーボードを使う</h3>
+<p>1.0.3 から、Android の設定で JIS 配列を選べます。選ぶまでは、日本語キーボードも US 配列として扱われます。</p>
+<ol><li>キーボードをつないだまま、Android の設定で「システム」→「キーボード」→「物理キーボード」を開き、つないでいるキーボードを選びます。</li><li>「レイアウト: Shitate IME」の「日本語」を押します。</li><li>「日本語 JIS 配列 (Shitate IME)」を選びます。</li></ol>
+<ul><li>画面の名前は、端末や Android のバージョンによって少し違います。</li><li>配列は、キーボードごと、入力方法ごとに選びます。ほかの入力方法で JIS 配列を選んでいても、Shitate IME には効きません (Android 12・13 では、キーボードごとに選びます)。</li><li>US 配列に戻すときは、同じ画面で「英語 US 配列 (Shitate IME)」を選びます。</li><li><code>¥</code> のキーでは <code>\</code> が打たれます。<code>ろ</code> のキーも <code>\</code> です。</li></ul>
+<p><code>¥</code> と <code>ろ</code> のキーに別々の動作を割り当てたいときは、名前で書きます。</p>
+<div class="table"><table><thead><tr><th>書き方</th><th>合うキー</th></tr></thead><tbody><tr><td><code>Ctrl+\\</code></td><td>Ctrl+¥ と Ctrl+ろ の両方</td></tr><tr><td><code>Ctrl+Yen</code></td><td>Ctrl+¥ だけ</td></tr><tr><td><code>Ctrl+Ro</code></td><td>Ctrl+ろ だけ</td></tr></tbody></table></div>
 <h2 id="動作">動作</h2>
 <div class="table"><table><thead><tr><th>名前</th><th>すること</th><th>使う状態</th></tr></thead><tbody><tr><td><code>Commit</code></td><td>確定します (入力中は変換前の文字列、変換中は選んでいる候補)。直接入力では、選んでいる英単語の予測を入れます</td><td>入力中・変換中・直接入力</td></tr><tr><td><code>CommitSegment</code></td><td>先頭から選んでいる文節までを確定します (残りは変換中のまま)</td><td>変換中</td></tr><tr><td><code>Convert</code></td><td>変換します (変換中なら次の候補)</td><td>入力中・変換中</td></tr><tr><td><code>NextCandidate</code> / <code>PrevCandidate</code></td><td>次の候補・前の候補を選びます (変換中は選んでいる文節の候補、入力中は予測の候補、直接入力は英単語の予測)</td><td>入力中・変換中・直接入力</td></tr><tr><td><code>NextCandidatePage</code> / <code>PrevCandidatePage</code></td><td>候補を 10 個先の組・10 個前の組の頭へ送ります</td><td>変換中</td></tr><tr><td><code>FocusLeft</code> / <code>FocusRight</code></td><td>左の文節・右の文節へ移ります</td><td>変換中</td></tr><tr><td><code>ShrinkSegment</code> / <code>ExtendSegment</code></td><td>選んでいる文節を 1 字縮めます・伸ばします</td><td>変換中</td></tr><tr><td><code>ToHiragana</code></td><td>ひらがなにします (入力中は読み全体、変換中は選んでいる文節。以下の字の種類も同じ)</td><td>入力中・変換中</td></tr><tr><td><code>ToKatakana</code></td><td>全角カタカナにします</td><td>入力中・変換中</td></tr><tr><td><code>ToHalfKatakana</code></td><td>半角カタカナにします</td><td>入力中・変換中</td></tr><tr><td><code>ToFullAlnum</code> / <code>ToHalfAlnum</code></td><td>打ったキーのまま、全角英数・半角英数にします。続けて押すと、大文字・頭だけ大文字に変わっていきます</td><td>入力中・変換中</td></tr><tr><td><code>ToHalf</code></td><td>いま出している字を半角にします (全角英数なら半角英数、ひらがな・カタカナなどなら半角カタカナ)</td><td>入力中・変換中</td></tr><tr><td><code>Backspace</code></td><td>1 字消します (予測を選んでいれば読みに戻り、変換中は変換をやめて読みに戻ります)</td><td>入力中・変換中</td></tr><tr><td><code>Cancel</code></td><td>取り消します (入力中は変換前の文字列を消し、変換中は変換をやめて読みに戻ります)</td><td>入力中・変換中</td></tr><tr><td><code>ToggleMode</code></td><td>かな入力と直接入力を切り替えます (入力中・変換中なら確定してから)</td><td>どの状態でも</td></tr><tr><td><code>KanaMode</code> / <code>DirectMode</code></td><td>かな入力にします・直接入力にします</td><td>どの状態でも</td></tr><tr><td><code>Reconvert</code></td><td>再変換します。選んでいる文字列を、選んでいなければカーソルの前の直前に確定した文字列を変換し直します</td><td>入力前</td></tr><tr><td><code>UndoCommit</code></td><td>確定を取り消します。確定の直後に押すと、確定した文字列を消して変換中 (かなのまま確定したときは入力中) に戻ります</td><td>入力前</td></tr><tr><td><code>ShowClipboard</code></td><td>クリップボードの履歴と定型文を候補の帯に並べます (矢印・Tab で選び、Enter か数字で入れ、Esc でやめる)</td><td>入力前・直接入力</td></tr><tr><td><code>None</code></td><td>何もしません。キーはアプリにも渡しません</td><td>どの状態でも</td></tr></tbody></table></div>
 <p>「使う状態」以外の状態に割り当てても、たいていは何もしません (キーはアプリにも渡しません)。</p>
@@ -90,12 +96,13 @@ Conversion	Ctrl+P	PrevCandidate</code></pre>
 <h3 id="変換中の-F10-の代わりに、Ctrl+T-で半角英数にする">変換中の F10 の代わりに、Ctrl+T で半角英数にする</h3>
 <pre><code>Conversion	Ctrl+T	ToHalfAlnum</code></pre>
 <h3 id="Alt+`-の切り替えを、キーの位置で決める">Alt+` の切り替えを、キーの位置で決める</h3>
-<p>既定の表の Alt+` (かな入力と直接入力の切り替え) は、1.0.3 から記号で書いてあり、「` が打たれるキー」に合います。` が別のキーにある配列 (JIS など) や、` がデッドキーの配列 (US International・UK など) で、前と同じ位置のキー (数字の 1 の左) を使いたいときは、名前で書きます。</p>
+<p>既定の表の Alt+` (かな入力と直接入力の切り替え) は、1.0.3 から記号で書いてあり、「` が打たれるキー」に合います。` がデッドキーの配列 (US International・UK など) で、前と同じ位置のキー (数字の 1 の左) を使いたいときは、名前で書きます。</p>
 <pre><code>Direct	Alt+Grave	ToggleMode
 Precomposition	Alt+Grave	ToggleMode
 Composition	Alt+Grave	ToggleMode
 Conversion	Alt+Grave	ToggleMode</code></pre>
 <p>この 4 行を足しても、既定の Alt+` の行も残ります。` が別の位置で打たれる配列では、どちらのキーでも切り替わります。</p>
+<p>JIS 配列を選んでいるときは、数字の 1 の左は半角/全角のキーなので、<code>Alt+Grave</code> ではなく <code>Alt+ZenkakuHankaku</code> と書きます (半角/全角だけを押しても切り替わります)。</p>
 <h3 id="既定の割り当てを止める">既定の割り当てを止める</h3>
 <p>既定の表にある割り当てを止めたいときは、同じ状態・同じキーに <code>None</code> を書きます。たとえば、入力前の Shift+Space の再変換を止めます。</p>
 <pre><code>Precomposition	Shift+Space	None</code></pre>
