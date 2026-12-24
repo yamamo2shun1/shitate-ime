@@ -120,10 +120,10 @@ class KeyMapTest {
     @Test fun symbolMatchesTypedCharacterOnAnyLayout() {
         val map = composition("Ctrl+\\@\tCancel")
         val at = KeyStroke.ofChar('@'.code, ctrl = true)
-        // US: Ctrl+Shift+2、JIS: Ctrl+@ (キーコードは LEFT_BRACKET)
+        // US: Ctrl+Shift+2、JIS: Ctrl+@ (キーコードは AT)
         assertEquals(KeyAction.CANCEL, map.lookup(ImeState.COMPOSITION, KeyStroke(KeyEvent.KEYCODE_2, ctrl = true, shift = true), at))
-        assertEquals(KeyAction.CANCEL, map.lookup(ImeState.COMPOSITION, KeyStroke(KeyEvent.KEYCODE_LEFT_BRACKET, ctrl = true), at))
-        assertNull(map.lookup(ImeState.CONVERSION, KeyStroke(KeyEvent.KEYCODE_LEFT_BRACKET, ctrl = true), at))
+        assertEquals(KeyAction.CANCEL, map.lookup(ImeState.COMPOSITION, KeyStroke(KeyEvent.KEYCODE_AT, ctrl = true), at))
+        assertNull(map.lookup(ImeState.CONVERSION, KeyStroke(KeyEvent.KEYCODE_AT, ctrl = true), at))
         // 修飾キーが違えば合わない
         assertNull(map.lookup(ImeState.COMPOSITION, KeyStroke(KeyEvent.KEYCODE_2, shift = true), KeyStroke.ofChar('@'.code)))
         assertNull(map.lookup(ImeState.COMPOSITION, KeyStroke(KeyEvent.KEYCODE_2, ctrl = true, alt = true, shift = true),
