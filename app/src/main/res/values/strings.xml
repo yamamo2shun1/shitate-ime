@@ -202,7 +202,7 @@
     <string name="kb_side">広い画面での置き場所</string>
     <string name="kb_side_right">右に寄せる</string>
     <string name="kb_side_left">左に寄せる</string>
-    <string name="kb_side_desc">横画面や折りたたみを開いたときなど、幅の広い画面 (600dp 以上) では、キーボードを縦持ちくらいの幅にして、ここで選んだ側に寄せます。上の候補の帯の代わりに、反対の側の空いたところにモード・読み・候補・📋・⚙ を出します。スマートフォンの横画面のように高さが足りないときは、キーボードを自動で低くします。</string>
+    <string name="kb_side_desc">横画面や折りたたみを開いたときなど、幅の広い画面 (600dp 以上) では、キーボードを縦持ちくらいの幅にして、ここで選んだ側に寄せます。上の候補の帯の代わりに、反対の側の空いたところにモード・候補・📋・⚙ を出します。スマートフォンの横画面のように高さが足りないときは、キーボードを自動で低くします。</string>
     <string name="kb_bar_text">候補の帯</string>
     <string name="kb_bar_text_title">字の大きさ</string>
     <string name="kb_bar_text_desc">標準 (100%) に対する、候補の帯と候補の一覧の字の大きさです。外付けキーボードのときの帯にも効きます。次に入力欄を選んだときから変わります。</string>

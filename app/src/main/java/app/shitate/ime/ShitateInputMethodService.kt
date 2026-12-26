@@ -176,10 +176,10 @@ class ShitateInputMethodService : InputMethodService() {
     /** 候補の帯の 📋 (入力前に、クリップボードの履歴と定型文を出す) */
     private var clipButton: TextView? = null
 
-    /** 広い画面で、キーボードの横の空いた側に出す欄 ([sideMode]): モード・読み・📋・⚙ の行と、候補を折り返して並べるところ */
+    /** 広い画面で、キーボードの横の空いた側に出す欄 ([sideMode]): モード・📋・⚙ の行と、候補を折り返して並べるところ */
     private var sideModeLabel: TextView? = null
     private var sideModifierLabel: TextView? = null
-    private var sideLead: TextView? = null
+    private var sideHint: TextView? = null
     private var sideClipButton: View? = null
     private var sideScroll: ScrollView? = null
     private var sideFlow: FlowLayout? = null
@@ -483,7 +483,7 @@ class ShitateInputMethodService : InputMethodService() {
 
     /**
      * 広い画面で画面のキーボードを出しているか。このときはキーボードの幅を抑えて片側に寄せ、上の候補の帯の代わりに
-     * 反対の側の空いたところ (横の欄) にモード・読み・候補・📋・⚙ を出す ([KeyboardFrame])
+     * 反対の側の空いたところ (横の欄) にモード・候補・📋・⚙ を出す ([KeyboardFrame])
      */
     private fun sideMode(): Boolean =
         onEvaluateInputViewShown() && resources.configuration.screenWidthDp >= KeyboardFit.WIDE_MIN_DP
@@ -1079,7 +1079,7 @@ class ShitateInputMethodService : InputMethodService() {
 
     // ---- 画面 ----
 
-    /** 候補の帯 (物理キーボードのときも出る): モードと、変換前の文字列か候補の並び。画面のキーボードのときは右端に設定のボタン */
+    /** 候補の帯 (物理キーボードのときも出る): モードと、案内か候補の並び。画面のキーボードのときは右端に設定のボタン */
     override fun onCreateCandidatesView(): View {
         appliedBarAppearance = KeyboardPrefs.barAppearanceKey(this, isNight())
         barTextScale = KeyboardPrefs.barTextPercent(this) / 100f
@@ -1100,7 +1100,7 @@ class ShitateInputMethodService : InputMethodService() {
         candidateRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            // 帯の高さを、候補を並べたときの高さにそろえる (入力前の案内や読みだけのときに帯が低くならないように)
+            // 帯の高さを、候補を並べたときの高さにそろえる (入力前の案内のときや、候補がまだ無いときに帯が低くならないように)
             val probe = candidateChip(0, "あ", false) {}
             probe.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
             minimumHeight = probe.measuredHeight
@@ -2183,41 +2183,37 @@ class ShitateInputMethodService : InputMethodService() {
     /** 帯・横の欄の候補 1 つ ([onLongClick] があれば長押しで呼ぶ) */
     private class BarChip(val text: String, val selected: Boolean, val onLongClick: ((View) -> Unit)?, val onClick: () -> Unit)
 
-    /** 帯・横の欄に並べる中身: 先頭の字 ([lead]。打ちかけの読みか案内。[leadHint] なら案内の色) と、番号つきの候補 */
-    private class BarContent(val lead: String?, val leadHint: Boolean, val chips: List<BarChip>)
+    /** 帯・横の欄に並べる中身: 案内 ([hint]。無ければ null) と、番号つきの候補 */
+    private class BarContent(val hint: String?, val chips: List<BarChip>)
 
     /**
      * いまの帯の中身: クリップボードの履歴と定型文 (タップで入れる)、変換中なら選んでいる文節の候補 (タップでその文節までを確定)、
-     * 入力中なら打ちかけ (かなの読み、または英単語) と予測 (タップで確定)。何も打っていなければ案内
+     * 入力中なら予測 (タップで確定)。何も打っていなければ案内。
+     * 打ちかけの文字は入力欄に出ているので、ここには出さない (候補と並ぶと、押せると思ってタップしてしまう)
      */
     private fun barContent(): BarContent {
         clipChoices?.let { items ->
-            if (items.isEmpty()) return BarContent(getString(R.string.clip_bar_empty), true, emptyList())
-            return BarContent(null, false, items.mapIndexed { i, text ->
+            if (items.isEmpty()) return BarContent(getString(R.string.clip_bar_empty), emptyList())
+            return BarContent(null, items.mapIndexed { i, text ->
                 BarChip(ClipText.preview(text, CLIP_PREVIEW_CHARS), i == clipIndex, null) { pickClip(text) }
             })
         }
         val c = conversion
         if (c == null) {
-            val typing = when {
-                alphaWord.isNotEmpty() -> alphaWord.toString()
-                directWord.isNotEmpty() -> directWord
-                else -> composer.display
-            }
-            if (typing.isEmpty()) {
+            if (alphaWord.isEmpty() && directWord.isEmpty() && composer.isEmpty) {
                 val hint = when (shownPage()) {
                     SoftPage.KANA -> R.string.ime_hint_kana
                     SoftPage.ALPHA -> R.string.ime_hint_direct
                     SoftPage.NUMBER -> R.string.ime_hint_number
                 }
-                return BarContent(getString(hint), true, emptyList())
+                return BarContent(getString(hint), emptyList())
             }
-            return BarContent(typing, false, predictions.items.mapIndexed { i, text ->
+            return BarContent(null, predictions.items.mapIndexed { i, text ->
                 BarChip(text, i == predictions.index, { v -> showForgetMenu(v, i, text) }) { pickPrediction(i) }
             })
         }
         val seg = c.focused
-        return BarContent(null, false, seg.candidates.mapIndexed { i, text ->
+        return BarContent(null, seg.candidates.mapIndexed { i, text ->
             BarChip(text, i == seg.index, { v -> showForgetMenu(v, i, text) }) {
                 conversion?.select(i)
                 commitSegment()
@@ -2229,11 +2225,11 @@ class ShitateInputMethodService : InputMethodService() {
     private fun renderBar(row: LinearLayout, content: BarContent) {
         row.removeAllViews()
         val pad = dp(10)
-        content.lead?.let { row.addView(leadText(it, content.leadHint)) }
+        content.hint?.let { row.addView(hintText(it)) }
         var selectedView: View? = null
         content.chips.forEachIndexed { i, chip ->
             val v = candidateChip(i, chip.text, chip.selected, chip.onLongClick, chip.onClick)
-            row.addView(v, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { if (i == 0 && content.lead != null) marginStart = pad })
+            row.addView(v, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
             if (chip.selected) selectedView = v
         }
         val scroll = candidateScroll ?: return
@@ -2241,13 +2237,10 @@ class ShitateInputMethodService : InputMethodService() {
         if (sel == null) scroll.scrollTo(0, 0) else scroll.post { scroll.smoothScrollTo(maxOf(0, sel.left - pad * 2), 0) }
     }
 
-    /** 横の欄に [content] を出す: 先頭の字は上の行に、候補は折り返して並べ、選んでいる候補が見えるように送る */
+    /** 横の欄に [content] を出す: 案内は上の行に、候補は折り返して並べ、選んでいる候補が見えるように送る */
     private fun renderSide(content: BarContent) {
         val flow = sideFlow ?: return
-        sideLead?.apply {
-            text = content.lead.orEmpty()
-            setTextColor(if (content.leadHint) colors.hint else colors.text)
-        }
+        sideHint?.text = content.hint.orEmpty()
         flow.removeAllViews()
         var selectedView: View? = null
         content.chips.forEachIndexed { i, chip ->
@@ -2263,16 +2256,16 @@ class ShitateInputMethodService : InputMethodService() {
         scroll.post { scroll.scrollTo(0, if (sel == null) 0 else maxOf(0, sel.top - dp(8))) }
     }
 
-    /** 帯の先頭の字 (打ちかけの読みか案内) */
-    private fun leadText(text: String, hint: Boolean): TextView = TextView(this).apply {
+    /** 帯の案内 */
+    private fun hintText(text: String): TextView = TextView(this).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, barSp(16f))
         isSingleLine = true
-        setTextColor(if (hint) colors.hint else colors.text)
+        setTextColor(colors.hint)
         this.text = text
     }
 
     /**
-     * 横の欄を作る ([sideMode] のとき、キーボードの横の空いた側に出す): 上の行にモード・押している修飾キー・打ちかけの読み・📋・⚙、
+     * 横の欄を作る ([sideMode] のとき、キーボードの横の空いた側に出す): 上の行にモード・押している修飾キー・案内・📋・⚙、
      * その下に候補を折り返して並べる (多ければ縦に送る)
      */
     private fun createSidePanel(): LinearLayout {
@@ -2298,7 +2291,8 @@ class ShitateInputMethodService : InputMethodService() {
             setBackgroundColor(SELECTED_COLOR)
             visibility = View.GONE
         }
-        val lead = TextView(this).apply {
+        val hint = TextView(this).apply {
+            setTextColor(colors.hint)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, barSp(16f))
             isSingleLine = true
             ellipsize = android.text.TextUtils.TruncateAt.START
@@ -2315,7 +2309,7 @@ class ShitateInputMethodService : InputMethodService() {
         }
         header.addView(mode, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         header.addView(modifier, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = pad })
-        header.addView(lead, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        header.addView(hint, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         header.addView(clip, LinearLayout.LayoutParams(dp(BAR_BUTTON_WIDTH), dp(BAR_BUTTON_WIDTH)))
         header.addView(gear, LinearLayout.LayoutParams(dp(BAR_BUTTON_WIDTH), dp(BAR_BUTTON_WIDTH)))
         val flow = FlowLayout(this)
@@ -2325,7 +2319,7 @@ class ShitateInputMethodService : InputMethodService() {
         }
         sideModeLabel = mode
         sideModifierLabel = modifier
-        sideLead = lead
+        sideHint = hint
         sideClipButton = clip
         sideScroll = scroll
         sideFlow = flow
