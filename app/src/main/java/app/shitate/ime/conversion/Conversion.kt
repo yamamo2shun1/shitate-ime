@@ -301,8 +301,12 @@ class Conversion private constructor(
         segs.addAll(tail)
     }
 
-    /** 候補の並び: 覚えた表記、ユーザー辞書の登録語、エンジンの候補、数字の形、絵文字・顔文字の表の順に寄せる */
-    private fun order(reading: String, candidates: List<String>): List<String> {
+    /**
+     * 候補の並び: 覚えた表記、ユーザー辞書の登録語、エンジンの候補、数字の形、絵文字・顔文字の表の順に寄せる。
+     * エンジンの候補は、後ろに回った数字を前に戻してから使う ([NumberForms.liftTrailingDigits])
+     */
+    private fun order(reading: String, engineCandidates: List<String>): List<String> {
+        val candidates = NumberForms.liftTrailingDigits(engineCandidates)
         val extra = NumberForms.extras(reading) + emoji?.lookup(reading).orEmpty()
         val withEmoji = if (extra.isEmpty()) candidates else candidates + extra.filter { it !in candidates }
         val user = dictionary?.lookup(reading).orEmpty()

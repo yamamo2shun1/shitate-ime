@@ -42,14 +42,15 @@ class EngineWorker(private val openEngine: () -> KkcEngine?) : Conversion.Conver
      */
     override fun convertPhrases(left: String, reading: String, right: String, keys: String, spanEnd: IntArray): List<Phrase> =
         call(emptyList()) { e ->
-            if (keys.isNotEmpty() && spanEnd.size == reading.length) e.setKeys(keys, spanEnd)
-            if (right.isNotEmpty() && e.usesRightContext) e.setRightContext(right.take(RIGHT_CONTEXT))
             val t0 = System.nanoTime()
-            val r = e.convert(left.takeLast(LEFT_CONTEXT), reading, max = 1)
-            val top = r.candidates.firstOrNull() ?: return@call emptyList()
-            val seg = r.segments
-            val words = Phrases.words(reading, top, seg.ends, seg.lens, seg.lids, seg.rids)
-            val phrases = if (words == null) listOf(Phrase(reading, top)) else Phrases.group(words, posClass)
+            val r = convertTop(
+                prepare = {
+                    if (keys.isNotEmpty() && spanEnd.size == reading.length) e.setKeys(keys, spanEnd)
+                    if (right.isNotEmpty() && e.usesRightContext) e.setRightContext(right.take(RIGHT_CONTEXT))
+                },
+                convert = { max -> e.convert(left.takeLast(LEFT_CONTEXT), reading, max = max) },
+            )
+            val phrases = phrasesOf(reading, r) { posClass(it) }
             // 読みと変換の結果 (打った内容) はログに出さない。デバッグ版でだけ、かかった時間を出す
             if (BuildConfig.DEBUG) Log.d(TAG, "変換 (%.1f ms)".format((System.nanoTime() - t0) / 1e6))
             phrases
@@ -117,16 +118,40 @@ class EngineWorker(private val openEngine: () -> KkcEngine?) : Conversion.Conver
         executor.shutdown()
     }
 
-    private companion object {
-        const val TAG = "ShitateEngine"
+    internal companion object {
+        /**
+         * 1 位だけを求める変換。空のときだけ、候補を [RETRY_CANDIDATES] 個まで求めて 1 回だけやり直す
+         * (エンジンは、小さい数の読みで数字のほかの候補が少ないと数字を捨てるので、1 個だけ求めると「ぜろ」が空になることがある)。
+         * [prepare] は打ったキーの並びと右の文脈をエンジンに渡す処理。変換 1 回で消えるので、変換のたびに呼ぶ
+         */
+        fun convertTop(prepare: () -> Unit, convert: (max: Int) -> KkcEngine.Result): KkcEngine.Result {
+            prepare()
+            val r = convert(1)
+            if (r.candidates.isNotEmpty()) return r
+            prepare()
+            return convert(RETRY_CANDIDATES)
+        }
+
+        /** 変換の結果の 1 位を文節に分ける。語の区切りが 1 位の表記と合わなければ全体で 1 文節、候補が無ければ空 */
+        fun phrasesOf(reading: String, r: KkcEngine.Result, posClass: (Int) -> Char): List<Phrase> {
+            val top = r.candidates.firstOrNull() ?: return emptyList()
+            val seg = r.segments
+            val words = Phrases.words(reading, top, seg.ends, seg.lens, seg.lids, seg.rids) ?: return listOf(Phrase(reading, top))
+            return Phrases.group(words, posClass)
+        }
+
+        private const val TAG = "ShitateEngine"
 
         /** 変換に使う左の文脈 (カーソルの前の文) と右の文脈 (後ろの文) の字数 */
-        const val LEFT_CONTEXT = 40
-        const val RIGHT_CONTEXT = 80
+        private const val LEFT_CONTEXT = 40
+        private const val RIGHT_CONTEXT = 80
 
         /** 文節の候補の数 */
-        const val MAX_CANDIDATES = 100
+        private const val MAX_CANDIDATES = 100
 
-        val posClass: (Int) -> Char by lazy { Phrases.classOf(KkcEngine.posClasses) }
+        /** [convertTop] でやり直すときに求める候補の数 */
+        private const val RETRY_CANDIDATES = 10
+
+        private val posClass: (Int) -> Char by lazy { Phrases.classOf(KkcEngine.posClasses) }
     }
 }

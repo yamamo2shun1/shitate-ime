@@ -7,7 +7,7 @@ shunti IME のかな漢字変換エンジン (shuntelligence の推論エンジ�
 |---|---|
 | 取得元 | https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next |
 | ブランチ | `claude/harmonyos-japanese-ime-app-3OaxO` (リポジトリの既定ブランチ) |
-| コミット | `913605be286af133c5612141ff3ec26d226aba0e` (2026-12-15) |
+| コミット | `aae49a98857718f1bf8345ad67bf0fdc8629dadf` (2026-12-26、タグ `android-v1.4.0`) |
 | ライセンス | ソース: MIT (`LICENSE`)。辞書・モデルは下記 |
 
 ## 写したファイル
@@ -30,6 +30,8 @@ shunti IME のかな漢字変換エンジン (shuntelligence の推論エンジ�
 `app/src/main/assets/keyboard_layout.tsv` (画面のキーボードの配置と記号・絵文字の一覧) も同じ `hmos_tables.json` の
 `FLICK_GRID`・`ALPHA_GRID`・`NUM_FLICK_GRID`・`SYM_TABS`・`SYMBOL_CATEGORIES`・`EMOJI_TABS`・`EMOJI_CATEGORIES`・
 `DEFAULT_RECENT_SYMBOLS` から `tools/gen_keyboard_layout.ps1` で作っています (中身は変えていない)。
+この 2 つは、前に取り込んだコミット `913605be286af133c5612141ff3ec26d226aba0e` (2026-12-15) の `hmos_tables.json` から作ったままです。
+`emoji_table.tsv` の元の表は、いまのコミットでも同じです。`keyboard_layout.tsv` は、元の絵文字の一覧が増えていますが、まだ取り込んでいません。
 
 取得元の Android 用 JNI (`android/app/src/main/cpp/jni.cpp`) は写さず、
 このアプリ用の JNI (`app/src/main/cpp/kkc_jni.cpp`) を別に書いています。

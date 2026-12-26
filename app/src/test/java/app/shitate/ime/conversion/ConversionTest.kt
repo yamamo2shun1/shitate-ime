@@ -294,6 +294,36 @@ class ConversionTest {
         assertEquals(listOf("怒る", "起こる", "😠", "😡", "(`Д´)", "おこる", "オコル"), c.focused.candidates)
     }
 
+    /** 小さい数の読みの、数字を一番後ろに回したエンジンの候補 */
+    private val ichi = FakeConverter(words = mapOf(
+        "いち" to listOf("一", "位置", "市", "イチ", "いち", "壱", "位地", "伊知", "伊地", "依千", "1", "１"),
+    ))
+
+    @Test fun digitsAreSixthWithoutLearning() {
+        val c = Conversion.start(ichi, "", "いち", "", learning = Learning(), dictionary = UserDictionary())
+        c.loadFocused()
+        assertEquals(listOf("一", "位置", "市", "イチ", "いち", "1", "１", "壱"), c.focused.candidates.take(8))
+    }
+
+    @Test fun learnedSurfacesComeBeforeDigits() {
+        val l = Learning()
+        for (s in listOf("一路", "壱", "位地", "伊知", "伊地")) l.record("いち", s, 1)
+        val c = Conversion.start(ichi, "", "いち", "", learning = l)
+        c.loadFocused()
+        assertEquals(
+            listOf("伊地", "伊知", "位地", "壱", "一路", "一", "位置", "市", "イチ", "いち", "1", "１", "依千"),
+            c.focused.candidates.take(13),
+        )
+    }
+
+    @Test fun userWordComesBeforeDigits() {
+        val d = UserDictionary()
+        d.add("いち", "壱番", UserDictionary.Pos.NOUN)
+        val c = Conversion.start(ichi, "", "いち", "", dictionary = d)
+        c.loadFocused()
+        assertEquals(listOf("壱番", "一", "位置", "市", "イチ", "いち", "1", "１", "壱"), c.focused.candidates.take(9))
+    }
+
     @Test fun candidatePages() {
         val many = (1..25).map { "候補$it" }
         val c = Conversion.start(FakeConverter(words = mapOf("こうほ" to many)), "", "こうほ", "")
