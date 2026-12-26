@@ -665,14 +665,28 @@ class ShitateInputMethodService : InputMethodService() {
         }
         val cursor = info.initialSelStart
         val text = passedKeys.take(info.packageName, cursor, info.initialSelEnd, SystemClock.uptimeMillis()) {
-            ic.getTextBeforeCursor(it, 0)
+            readBeforeCursor(ic, it)
         } ?: return
         ic.beginBatchEdit()
-        if (ic.setComposingRegion(cursor - text.length, cursor)) {
-            text.forEach { composer.input(it) }
-            updateComposing()
+        try {
+            if (ic.setComposingRegion(cursor - text.length, cursor)) {
+                text.forEach { composer.input(it) }
+                updateComposing()
+            }
+        } finally {
+            ic.endBatchEdit()
         }
-        ic.endBatchEdit()
+    }
+
+    /**
+     * カーソルの前の [length] 文字を、カーソルの位置と一緒に読む (別々に読むと、間にアプリが欄を書き換えたときに食い違う)。
+     * getSurroundingText で位置が分からない欄 (offset が -1。Compose の欄など) は、欄の全体を読む getExtractedText で読み直す
+     */
+    private fun readBeforeCursor(ic: InputConnection, length: Int): PassedKeys.Before? {
+        val near = ic.getSurroundingText(length, 0, 0) ?: return null
+        if (near.offset >= 0) return PassedKeys.Before.of(near.text, near.offset, near.selectionStart, near.selectionEnd, length)
+        val all = ic.getExtractedText(ExtractedTextRequest(), 0) ?: return null
+        return PassedKeys.Before.of(all.text, all.startOffset, all.selectionStart, all.selectionEnd, length)
     }
 
     /** キーをアプリに渡す。直接入力なら、英単語の予測のために打ったキーを見ておく */

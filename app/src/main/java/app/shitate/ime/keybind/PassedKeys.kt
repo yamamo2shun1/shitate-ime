@@ -30,7 +30,10 @@ class PassedKeys {
         if (chars.length >= MAX_CHARS) broken = true else chars.append(ch)
     }
 
-    /** カーソルが動いた知らせ。位置が分からない・文字列を選んでいる・前の知らせとつながらない・前へ進んでいないなら、受け直さない */
+    /**
+     * カーソルが動いた知らせ。位置が分からない・文字列を選んでいる・前の知らせとつながらない・前へ進んでいない・
+     * ここまでに渡した字数より多く進んだなら、受け直さない (多く進んだ分を、後から打った文字の分と数えないように)
+     */
     fun moved(oldStart: Int, oldEnd: Int, newStart: Int, newEnd: Int) {
         if (chars.isEmpty()) return
         val known = oldStart >= 0 && oldStart == oldEnd && newStart == newEnd
@@ -40,6 +43,7 @@ class PassedKeys {
         }
         if (from < 0) from = oldStart
         to = newStart
+        if (to - from > chars.length) broken = true
     }
 
     /** 別のアプリの欄が始まったら捨てる */
@@ -58,14 +62,30 @@ class PassedKeys {
 
     /**
      * 文字の欄が始まったときに、受け直す文字を返す (受け直さないなら null)。どちらでも控えは捨てる。
-     * [selStart]・[selEnd] は欄のカーソルの位置、[textBefore] はカーソルの前の文字を読む処理 (ほかの条件が合うときだけ呼ぶ)
+     * [selStart]・[selEnd] は欄が始まったときのカーソルの位置、[before] はカーソルの前の文字を読む処理 (ほかの条件が合うときだけ呼ぶ)。
+     * 読んだときのカーソルが [selStart] から動いていたら、アプリが欄を書き換えたので受け直さない
      */
-    fun take(packageName: String?, selStart: Int, selEnd: Int, now: Long, textBefore: (Int) -> CharSequence?): String? {
+    fun take(packageName: String?, selStart: Int, selEnd: Int, now: Long, before: (Int) -> Before?): String? {
         val text = chars.toString()
         val inserted = text.isNotEmpty() && !broken && packageName == this.packageName && now - lastAt <= EXPIRE_MS &&
             from >= 0 && to - from == text.length && selStart == to && selEnd == to
         clear()
-        return if (inserted && textBefore(text.length)?.toString() == text) text else null
+        val read = (if (inserted) before(text.length) else null) ?: return null
+        return if (read.cursor == selStart && read.text == text) text else null
+    }
+
+    /** カーソルの前の文字 [text] と、それを読んだときのカーソルの位置 [cursor] (欄の先頭から) */
+    class Before private constructor(val text: String, val cursor: Int) {
+        companion object {
+            /**
+             * 欄の [offset] 文字目から始まる [text] から、カーソルの前の [length] 文字を取り出す。[selStart]・[selEnd] は [text] の中の位置。
+             * 位置が分からない ([offset] が負など)・文字列を選んでいる・文字が足りないなら null
+             */
+            fun of(text: CharSequence?, offset: Int, selStart: Int, selEnd: Int, length: Int): Before? {
+                if (text == null || offset < 0 || selStart != selEnd || selStart < length || selStart > text.length) return null
+                return Before(text.substring(selStart - length, selStart), offset + selStart)
+            }
+        }
     }
 
     companion object {

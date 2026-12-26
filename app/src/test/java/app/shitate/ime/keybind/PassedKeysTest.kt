@@ -10,7 +10,7 @@ class PassedKeysTest {
 
     /** 欄の中身が [text]、カーソルが [cursor] の欄が始まった */
     private fun start(text: String, cursor: Int = text.length, now: Long = 100, app: String = APP, end: Int = cursor): String? =
-        keys.take(app, cursor, end, now) { n -> text.substring(0, cursor).takeLast(n) }
+        keys.take(app, cursor, end, now) { n -> PassedKeys.Before.of(text, 0, cursor, cursor, n) }
 
     private fun type(text: String, now: Long = 0) = text.forEach { keys.add(it, APP, now) }
 
@@ -84,6 +84,46 @@ class PassedKeysTest {
         type("c")
         keys.moved(0, 0, 3, 3)
         assertNull(start("abc"))
+    }
+
+    /** 1 文字しか渡していないのに 2 つ進んだら、後から打った文字と合わせて字数が合っても受け直さない */
+    @Test fun movedMoreThanTypedSoFar() {
+        type("c")
+        keys.moved(0, 0, 2, 2)
+        type("a")
+        assertNull(start("ca"))
+    }
+
+    /** 欄が始まってから文字を読むまでに、アプリが前に文字を足した: 末尾の文字は同じでも、位置がずれているので受け直さない */
+    @Test fun editedBeforeReading() {
+        type("a")
+        keys.moved(2, 2, 3, 3)
+        assertNull(keys.take(APP, 3, 3, 100) { n -> PassedKeys.Before.of(">aba", 0, 4, 4, n) })
+    }
+
+    @Test fun selectedBeforeReading() {
+        type("a")
+        keys.moved(2, 2, 3, 3)
+        assertNull(keys.take(APP, 3, 3, 100) { n -> PassedKeys.Before.of("abac", 0, 3, 4, n) })
+    }
+
+    /** 欄の途中からだけ読めたときも、欄の先頭からの位置で比べる */
+    @Test fun readFromMiddle() {
+        type("ka")
+        keys.moved(10, 10, 12, 12)
+        assertEquals("ka", keys.take(APP, 12, 12, 100) { n -> PassedKeys.Before.of("ka", 10, 2, 2, n) })
+    }
+
+    @Test fun beforeCursor() {
+        val read = PassedKeys.Before.of("xkay", 5, 3, 3, 2)
+        assertEquals("ka", read?.text)
+        assertEquals(8, read?.cursor)
+        assertNull("位置が分からない", PassedKeys.Before.of("ka", -1, 2, 2, 2))
+        assertNull("カーソルが無い", PassedKeys.Before.of("ka", 0, -1, -1, 2))
+        assertNull("文字列を選んでいる", PassedKeys.Before.of("ka", 0, 1, 2, 1))
+        assertNull("文字が足りない", PassedKeys.Before.of("a", 0, 1, 1, 2))
+        assertNull("読めた範囲の外", PassedKeys.Before.of("ka", 0, 3, 3, 2))
+        assertNull("読めない", PassedKeys.Before.of(null, 0, 1, 1, 1))
     }
 
     @Test fun noticesNotConnected() {
@@ -203,7 +243,7 @@ class PassedKeysTest {
     @Test fun doesNotReadWhenNotNeeded() {
         var read = false
         type("c")
-        keys.take(APP, 1, 1, 100) { read = true; "c" }
+        keys.take(APP, 1, 1, 100) { read = true; null }
         assertFalse(read)
     }
 
