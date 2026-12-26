@@ -17,6 +17,7 @@ import android.inputmethodservice.InputMethodService.Insets
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.BackgroundColorSpan
@@ -74,6 +75,7 @@ import app.shitate.ime.keyboard.PaletteView
 import app.shitate.ime.keybind.KeyMap
 import app.shitate.ime.keybind.KeyStroke
 import app.shitate.ime.keybind.Modifiers
+import app.shitate.ime.keybind.PassedKeys
 import app.shitate.ime.romaji.InputStyle
 import app.shitate.ime.romaji.KanaVariants
 import app.shitate.ime.romaji.RomajiComposer
@@ -156,6 +158,9 @@ class ShitateInputMethodService : InputMethodService() {
 
     /** onKeyDown で受け取ったキー。対になる onKeyUp もアプリに渡さない */
     private val consumedKeys = HashSet<Int>()
+
+    /** 入力欄が選ばれていないときにアプリへ渡した文字 ([reclaimPassedKeys] で使う) */
+    private val passedKeys = PassedKeys()
 
     private var modeLabel: TextView? = null
     private var modifierLabel: TextView? = null
@@ -351,6 +356,13 @@ class ShitateInputMethodService : InputMethodService() {
         // (広い画面で画面のキーボードを出すときは、帯の代わりに横の欄に出す)
         applyCandidatesShown(force = true)
         updateViews()
+        reclaimPassedKeys(attribute)
+    }
+
+    override fun onUnbindInput() {
+        // 別のアプリに移る: 前のアプリに渡した文字を持ち越さない
+        passedKeys.clear()
+        super.onUnbindInput()
     }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
@@ -409,6 +421,8 @@ class ShitateInputMethodService : InputMethodService() {
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
                                    candidatesStart: Int, candidatesEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        // 欄が始まる前に、渡した文字が欄に入った知らせが来る
+        if (passthrough) passedKeys.moved(oldSelStart, oldSelEnd, newSelStart, newSelEnd)
         // 入力中・変換中にカーソルが変換前の文字列の外へ動いた (画面をタップしたなど): 見えているまま確定扱いにする。
         // 変換前の文字列が無い (candidatesStart < 0) 知らせは見ない: 確定 (commitText) の直後に次の文字を打つと、
         // 確定のときの古い知らせが新しい入力の後に届き、打ちかけの「k」などを確定してしまうため
@@ -574,6 +588,7 @@ class ShitateInputMethodService : InputMethodService() {
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         trackModifiers(event, up = false)
         if (passthrough || currentInputConnection == null || KeyEvent.isModifierKey(keyCode)) {
+            notePassedKey(keyCode, event)
             return super.onKeyDown(keyCode, event)
         }
         // 帯にクリップボードの履歴と定型文を並べているとき: 選ぶキーはここで受ける (ほかのキーなら閉じて続ける)
@@ -619,6 +634,45 @@ class ShitateInputMethodService : InputMethodService() {
             return true
         }
         return passKey(state, keyCode, event)
+    }
+
+    /** 入力欄が無いときにアプリへ渡す、かな入力の文字を控える ([reclaimPassedKeys] で使う)。ほかのキーなら控えを捨てる */
+    private fun notePassedKey(keyCode: Int, event: KeyEvent) {
+        if (KeyEvent.isModifierKey(keyCode)) return
+        val info = currentInputEditorInfo
+        val ch = event.getUnicodeChar(event.metaState)
+        val kana = info != null && info.inputType == InputType.TYPE_NULL && mode == Mode.KANA &&
+            !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed && ch in 0x21..0x7e &&
+            keyMap.lookup(ImeState.PRECOMPOSITION, KeyStroke.from(event), KeyStroke.symbolFrom(event)) == null
+        if (kana) passedKeys.add(ch.toChar(), info.packageName, SystemClock.uptimeMillis()) else passedKeys.clear()
+    }
+
+    /**
+     * カーソルの無い画面から打ち始めたとき: 欄が選ばれる前にアプリへ渡し、そのまま欄に入った文字を、変換前の文字列として受け直す。
+     * 欄に入ったと確かめられないとき ([PassedKeys.take]) は、欄を変えない。
+     * 欄の文字は消さず、入っている範囲をそのまま変換前の文字列にする (途中で失敗しても、打った文字が消えないように)
+     */
+    private fun reclaimPassedKeys(info: EditorInfo) {
+        if (info.inputType == InputType.TYPE_NULL) {
+            // 文字の欄が始まる前に、欄の無い始まりが挟まることがあるので、同じアプリなら残す
+            passedKeys.keepFor(info.packageName)
+            return
+        }
+        val ic = currentInputConnection
+        if (passthrough || mode != Mode.KANA || ic == null) {
+            passedKeys.clear()
+            return
+        }
+        val cursor = info.initialSelStart
+        val text = passedKeys.take(info.packageName, cursor, info.initialSelEnd, SystemClock.uptimeMillis()) {
+            ic.getTextBeforeCursor(it, 0)
+        } ?: return
+        ic.beginBatchEdit()
+        if (ic.setComposingRegion(cursor - text.length, cursor)) {
+            text.forEach { composer.input(it) }
+            updateComposing()
+        }
+        ic.endBatchEdit()
     }
 
     /** キーをアプリに渡す。直接入力なら、英単語の予測のために打ったキーを見ておく */
@@ -750,6 +804,7 @@ class ShitateInputMethodService : InputMethodService() {
 
     private fun setMode(m: Mode) {
         if (m == mode) return
+        passedKeys.clear()
         clearDirectPredictions()
         if (alphaWord.isNotEmpty()) commitAlphaWord(null)
         if (conversion != null) commitConversion() else if (!composer.isEmpty) commitComposing()
