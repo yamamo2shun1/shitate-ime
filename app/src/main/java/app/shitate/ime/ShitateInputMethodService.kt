@@ -497,6 +497,22 @@ class ShitateInputMethodService : InputMethodService() {
         if (!force && want == candidatesShown) return
         candidatesShown = want
         setCandidatesViewShown(want)
+        if (want) showCandidatesParent()
+    }
+
+    /**
+     * 候補の帯の親の領域 (Android の fullscreenArea) が隠れたままなら、出し直す。
+     * Android がこの領域を帯に合わせるのは、窓を作り直した (IME の起動・画面の回転など) 後の最初の 1 回だけなので、
+     * そのときパスワードの欄などで帯を隠していると、後で帯を出しても親が隠れたままになり、どのアプリでも帯が見えない。
+     * [setExtractViewShown] は値が変わったときだけ領域の表示を合わせ直すので、false → true と続けて呼んで必ず 1 回は変える。
+     * 公開の仕様は全画面入力のときのもので、全画面入力でないときにも帯に合わせ直されるのは Android の内部の実装に依る
+     * (全画面入力のときは、この領域の表示は Android に任せる。抜けるときに帯に合わせ直される)
+     */
+    private fun showCandidatesParent() {
+        if (isFullscreenMode) return
+        if (candidateBar?.isShown == true) return   // 親まで含めて見えている
+        setExtractViewShown(false)
+        setExtractViewShown(true)
     }
 
     /**
