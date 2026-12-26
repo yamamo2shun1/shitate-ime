@@ -6,10 +6,15 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TestRule
+import org.junit.runners.model.Statement
 import java.io.File
 import java.io.IOException
+import java.nio.file.FileSystemException
 import java.nio.file.Files
+import java.nio.file.NoSuchFileException
 
 /** 復元が「全部置き換わるか、まったく変わらないか」になるかを、ディスクの操作と設定の保存の 1 つずつで失敗・停止させて確かめる */
 class RestoreTransactionTest {
@@ -44,6 +49,39 @@ class RestoreTransactionTest {
         }
     }
 
+    private val windows = File.separatorChar == '\\'
+
+    /** 差し込んだものではない、本物のディスクの操作の失敗 ([reset] から後)。テストが失敗したらメッセージに出す */
+    private val realErrors = LinkedHashSet<String>()
+
+    @get:Rule val showRealErrors = TestRule { base, _ ->
+        object : Statement() {
+            override fun evaluate() = try {
+                base.evaluate()
+            } catch (t: Throwable) {
+                throw if (realErrors.isEmpty()) t else AssertionError("${t.message}\n本物のディスクの失敗: $realErrors", t)
+            }
+        }
+    }
+
+    /**
+     * 本物のディスクの操作。Windows では、ほかのプログラム (ウイルス対策など) が一瞬開いているだけで、
+     * 名前の変更や削除が失敗するので、合わせて 1 秒ほど試し直す
+     */
+    private fun real(name: String, action: () -> Unit) {
+        var wait = 1L
+        while (true) {
+            try {
+                return action()
+            } catch (e: FileSystemException) {
+                realErrors.add("$name: $e")
+                if (!windows || e is NoSuchFileException || wait > 512) throw e
+                Thread.sleep(wait)
+                wait *= 2
+            }
+        }
+    }
+
     /** 読み取りが失敗する・有無が分からないファイル (「フォルダー/名前」) */
     private val unreadable = HashSet<String>()
     private val unknown = HashSet<String>()
@@ -54,8 +92,8 @@ class RestoreTransactionTest {
         override fun exists(file: File) = if (name(file) in unknown) throw IOException("有無が分からない") else super.exists(file)
         override fun write(file: File, text: ByteArray) =
             disk.op("write ${file.parentFile.name}/${file.name}", { file.writeBytes(text.copyOf(text.size / 2)) }) { super.write(file, text) }
-        override fun move(from: File, to: File) = disk.op("move ${from.parentFile.name}/${from.name}") { super.move(from, to) }
-        override fun delete(file: File) = disk.op("delete ${file.name}") { super.delete(file) }
+        override fun move(from: File, to: File) = disk.op("move ${from.parentFile.name}/${from.name}") { real("move ${from.name}") { super.move(from, to) } }
+        override fun delete(file: File) = disk.op("delete ${file.name}") { real("delete ${file.name}") { super.delete(file) } }
         override fun syncDir(dir: File) = disk.op("sync ${dir.name}") { }
     }
 
@@ -95,10 +133,11 @@ class RestoreTransactionTest {
     private fun stored() = dir.listFiles()!!.filter { it.isFile }.associate { it.name to it.readText() } to settings.stored
 
     private fun reset() {
-        dir.listFiles()!!.forEach { it.deleteRecursively() }
+        dir.listFiles()!!.forEach { real("reset ${it.name}") { if (!it.deleteRecursively()) throw FileSystemException(it.path) } }
         oldFiles.forEach { (n, t) -> File(dir, n).writeText(t) }
         settings.memory = oldSettings; settings.stored = oldSettings; settings.falseThoughStored = 0
         disk.disarm()
+        realErrors.clear()
     }
 
     private fun transaction() = RestoreTransaction(dir, settings, FakeOps(disk))
@@ -114,11 +153,23 @@ class RestoreTransactionTest {
     /** 何も起きないときの操作の並び */
     private fun steps(): List<String> { reset(); transaction().run(newFiles, newSettings); return disk.log.toList() }
 
+    /**
+     * 作業フォルダーが片付いている。Windows では、開かれているファイルを消せずに残ることがあるので、
+     * 印がもう無ければ、アプリと同じく次の起動の片付けに任せて確かめる (ほかでは、残っていれば失敗)
+     */
+    private fun assertCleanedUp(message: String = "") {
+        if (windows && work().exists() && !marker().exists()) real("clean up") {
+            transaction().start()
+            if (work().exists()) throw FileSystemException(work().path)
+        }
+        assertFalse(message, work().exists())
+    }
+
     private fun assertRecovered(message: String, t: RestoreTransaction) {
         assertFalse(message, t.pending)
         assertEquals(message, oldState, stored())
         assertEquals(message, oldSettings, settings.memory)
-        assertFalse(message, work().exists())
+        assertCleanedUp(message)
     }
 
     @Before fun setUp() { dir = Files.createTempDirectory("restore").toFile() }
@@ -130,7 +181,7 @@ class RestoreTransactionTest {
         t.start()
         t.run(newFiles, newSettings)
         assertEquals(newState, stored())
-        assertFalse(work().exists())
+        assertCleanedUp()
         // 続けてもう一度戻せる
         t.run(oldFiles + ("c" to null), oldSettings)
         assertEquals(oldState, stored())
@@ -161,7 +212,7 @@ class RestoreTransactionTest {
             restart()
             val done = i > commit || (i == commit && fault == Fault.STOP_AFTER)
             assertEquals("$fault $i ${steps[i]}", if (done) newState else oldState, stored())
-            assertFalse(work().exists())
+            assertCleanedUp()
         }
     }
 
@@ -314,7 +365,7 @@ class RestoreTransactionTest {
         disk.disarm()
         restart()
         assertEquals(newState, stored())
-        assertFalse(work().exists())
+        assertCleanedUp()
     }
 
     // ---- 読めない・有無が分からないファイル
@@ -344,7 +395,7 @@ class RestoreTransactionTest {
             restart()
             val done = i > commit || (i == commit && fault == Fault.STOP_AFTER)
             assertEquals("$fault $i ${steps[i]}", if (done) newState else oldState, stored())
-            assertFalse(work().exists())
+            assertCleanedUp()
         }
     }
 
