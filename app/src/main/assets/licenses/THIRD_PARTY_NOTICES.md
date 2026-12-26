@@ -12,7 +12,7 @@ Shitate IME のアプリに入っているものだけを載せています。
 
 変換エンジン・モデル・辞書の取得元:
 https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next
-(コミット 913605be286af133c5612141ff3ec26d226aba0e、辞書とモデルはリリース shuntelligence-v9)
+(コミット aae49a98857718f1bf8345ad67bf0fdc8629dadf、辞書とモデルはリリース shuntelligence-v9)
 
 ## 1. 変換エンジン shunti-kkc — MIT License
 

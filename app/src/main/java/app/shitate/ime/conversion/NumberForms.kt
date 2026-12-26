@@ -7,6 +7,8 @@ package app.shitate.ime.conversion
  * ここではエンジンに無い形を、数字だけの文節の候補の後ろに足す ([extras]):
  * - 数字だけ: 丸数字 (1〜50)、ローマ数字 (1〜12、大文字・小文字)、大字 (壱萬弐阡)
  * - 小数・カンマ付き (3.14、1,000): 全角 (３．１４、１，０００) と漢数字 (三・一四、千)
+ *
+ * エンジンは、小さい数の読み (いち・ご・じゅう など) の数字を候補の一番後ろに回すので、選べる位置に戻す ([liftTrailingDigits])。
  */
 object NumberForms {
     private const val KANJI_DIGITS = "〇一二三四五六七八九"
@@ -34,6 +36,21 @@ object NumberForms {
         if (n > 0) out.add(daiji(n))
         return out
     }
+
+    /**
+     * エンジンの候補の一番後ろに続く、数字だけ (半角・全角) の表記を、まとめて [DIGITS_INDEX] + 1 番目に移す (数字どうしの順は変えない)。
+     * 数字がそれより前にもある・後ろが数字で終わらない・ほかの候補が [DIGITS_INDEX] 個以下のときは、そのまま返す
+     */
+    fun liftTrailingDigits(candidates: List<String>): List<String> {
+        val digits = candidates.takeLastWhile { isDigits(it) }
+        val others = candidates.subList(0, candidates.size - digits.size)
+        if (digits.isEmpty() || others.size <= DIGITS_INDEX) return candidates
+        val head = others.subList(0, DIGITS_INDEX)
+        if (head.any { isDigits(it) }) return candidates
+        return head + digits + others.subList(DIGITS_INDEX, others.size)
+    }
+
+    private fun isDigits(s: String): Boolean = s.isNotEmpty() && s.all { it in '0'..'9' || it in '０'..'９' }
 
     /** 漢数字 (2026 → 二千二十六、10000 → 一万。十・百・千の前の一は付けない) */
     fun kanji(n: Long): String = positional(n, KANJI_DIGITS, listOf("", "十", "百", "千"), listOf("", "万", "億", "兆"), omitOne = true)
@@ -108,6 +125,9 @@ object NumberForms {
             )
         }
     }
+
+    /** 後ろに回った数字を移す先 (0 から数える)。取得元の決め方の「数字だけの候補は 6 位から後ろ」に合わせる */
+    private const val DIGITS_INDEX = 5
 
     private val NUMERIC = Regex("""[0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?""")
 }

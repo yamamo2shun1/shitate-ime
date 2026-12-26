@@ -48,6 +48,36 @@ class NumberFormsTest {
         assertEquals(listOf("１，０００", "千", "1,000"), NumberForms.extras("１，０００"))
     }
 
+    @Test fun trailingDigitsMoveToSixth() {
+        assertEquals(
+            listOf("一", "位置", "市", "イチ", "いち", "1", "１", "壱", "位地"),
+            NumberForms.liftTrailingDigits(listOf("一", "位置", "市", "イチ", "いち", "壱", "位地", "1", "１")),
+        )
+        // 数字どうしの順 (全角が先のとき) は変えない
+        assertEquals(
+            listOf("六", "録", "ロク", "ろく", "禄", "６", "6", "陸"),
+            NumberForms.liftTrailingDigits(listOf("六", "録", "ロク", "ろく", "禄", "陸", "６", "6")),
+        )
+        // 2 桁
+        assertEquals(
+            listOf("十", "重", "銃", "中", "獣", "10", "１０", "住"),
+            NumberForms.liftTrailingDigits(listOf("十", "重", "銃", "中", "獣", "住", "10", "１０")),
+        )
+    }
+
+    @Test fun digitsStayWhenNotPushedBack() {
+        for (c in listOf(
+            listOf("12", "１２", "十二", "重に", "銃に", "十に", "住に"),            // 数字が前にある
+            listOf("5", "五", "後", "語", "御", "誤", "５"),                        // 前にも後ろにもある
+            listOf("一", "位置", "市", "イチ", "いち", "壱", "1", "1️⃣"),              // 後ろが数字だけの表記で終わらない
+            listOf("一", "位置", "市", "イチ", "いち", "壱", "1月"),
+            listOf("零", "〇", "ゼロ", "ぜろ", "0", "０"),                          // ほかの候補が 5 個より少ない
+            listOf("零", "〇", "ゼロ", "ぜろ", "絶狼", "0", "０"),                  // ちょうど 5 個 (もう 6 番目にある)
+            listOf("1", "１"),                                                    // 全部が数字
+            emptyList(),
+        )) assertEquals(c, NumberForms.liftTrailingDigits(c))
+    }
+
     @Test fun widths() {
         assertTrue(NumberForms.hasFullDigits("２０００えん"))
         assertFalse(NumberForms.hasFullDigits("2000えん"))
