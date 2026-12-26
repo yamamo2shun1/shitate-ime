@@ -59,7 +59,7 @@ Ctrl+\(</code></pre>
 <div class="table"><table><thead><tr><th>種類</th><th>書き方</th></tr></thead><tbody><tr><td>英字・数字</td><td><code>A</code>〜<code>Z</code>、<code>0</code>〜<code>9</code></td></tr><tr><td>ファンクションキー</td><td><code>F1</code>〜<code>F12</code></td></tr><tr><td>空白・改行・削除</td><td><code>Space</code>、<code>Enter</code>、<code>NumpadEnter</code> (テンキーの Enter)、<code>Backspace</code>、<code>Delete</code>、<code>Tab</code>、<code>Escape</code></td></tr><tr><td>矢印・移動</td><td><code>Left</code>、<code>Right</code>、<code>Up</code>、<code>Down</code>、<code>Home</code>、<code>End</code>、<code>PageUp</code>、<code>PageDown</code>、<code>Insert</code></td></tr><tr><td>記号 (名前で書くとき)</td><td><code>Grave</code> (<code>`</code>)、<code>Minus</code> (-)、<code>Comma</code> (,)、<code>Period</code> (.)、<code>Slash</code> (/)、<code>Semicolon</code> (;)</td></tr><tr><td>日本語キーボード</td><td><code>Henkan</code> (変換)、<code>Muhenkan</code> (無変換)、<code>Eisu</code> (英数)、<code>Kana</code> (かな)、<code>KatakanaHiragana</code> (カタカナ/ひらがな)、<code>ZenkakuHankaku</code> (半角/全角)、<code>Yen</code> (¥)、<code>Ro</code> (ろ)、<code>LanguageSwitch</code></td></tr></tbody></table></div>
 <p>名前で書いた行は、キーの位置で合わせます。キーボードの配列によっては、名前と刻印が食い違うことがあります。ここに名前の無い記号は、次の書き方で書きます。</p>
 <h3 id="記号">記号</h3>
-<p>1.0.3 から、半角の記号に <code>\</code> を付けて、そのまま書けます。</p>
+<p>1.0.4 から、半角の記号に <code>\</code> を付けて、そのまま書けます。</p>
 <pre><code>Ctrl+\(
 Ctrl+\@
 \&amp;</code></pre>
@@ -70,7 +70,7 @@ Composition	Ctrl+\(	Cancel</code></pre>
 <p>次のキーは、記号の行には合いません。</p>
 <ul><li>デッドキー (次に打つ字にアクセントを付けるキー)</li><li>AltGr (右 Alt) を押して打つ記号。AltGr は普通の Alt として扱い、AltGr を離したときに打たれる文字で合わせます。たとえば US International 配列の AltGr+- は、<code>¥</code> ではなく <code>Alt+\-</code> の行に合います</li><li><code>¥</code> のキーで、<code>\</code> ではなく <code>¥</code> が打たれるとき (名前の <code>Yen</code> で書きます)</li></ul>
 <h3 id="日本語-(JIS)-キーボードを使う">日本語 (JIS) キーボードを使う</h3>
-<p>1.0.3 から、Android の設定で JIS 配列を選べます。選ぶまでは、日本語キーボードも US 配列として扱われます。</p>
+<p>1.0.4 から、Android の設定で JIS 配列を選べます。選ぶまでは、日本語キーボードも US 配列として扱われます。</p>
 <ol><li>キーボードをつないだまま、Android の設定で「システム」→「キーボード」→「物理キーボード」を開き、つないでいるキーボードを選びます。</li><li>「レイアウト: Shitate IME」の「日本語」を押します。</li><li>「日本語 JIS 配列 (Shitate IME)」を選びます。</li></ol>
 <ul><li>画面の名前は、端末や Android のバージョンによって少し違います。</li><li>配列は、キーボードごと、入力方法ごとに選びます。ほかの入力方法で JIS 配列を選んでいても、Shitate IME には効きません (Android 12・13 では、キーボードごとに選びます)。</li><li>Android 12・13 では、キーボードを押すと「キーボードレイアウトの選択」が開きます。「キーボードレイアウトの設定」で「日本語 JIS 配列 (Shitate IME)」をオンにして、前の画面に戻ってから選びます。</li><li>US 配列に戻すときは、同じ画面で「英語 US 配列 (Shitate IME)」を選びます。</li><li><code>¥</code> のキーでは <code>\</code> が打たれます。<code>ろ</code> のキーも <code>\</code> です。</li></ul>
 <p><code>¥</code> と <code>ろ</code> のキーに別々の動作を割り当てたいときは、名前で書きます。</p>
@@ -96,7 +96,7 @@ Conversion	Ctrl+P	PrevCandidate</code></pre>
 <h3 id="変換中の-F10-の代わりに、Ctrl+T-で半角英数にする">変換中の F10 の代わりに、Ctrl+T で半角英数にする</h3>
 <pre><code>Conversion	Ctrl+T	ToHalfAlnum</code></pre>
 <h3 id="Alt+`-の切り替えを、キーの位置で決める">Alt+` の切り替えを、キーの位置で決める</h3>
-<p>既定の表の Alt+` (かな入力と直接入力の切り替え) は、1.0.3 から記号で書いてあり、「` が打たれるキー」に合います。` がデッドキーの配列 (US International・UK など) で、前と同じ位置のキー (数字の 1 の左) を使いたいときは、名前で書きます。</p>
+<p>既定の表の Alt+` (かな入力と直接入力の切り替え) は、1.0.4 から記号で書いてあり、「` が打たれるキー」に合います。` がデッドキーの配列 (US International・UK など) で、前と同じ位置のキー (数字の 1 の左) を使いたいときは、名前で書きます。</p>
 <pre><code>Direct	Alt+Grave	ToggleMode
 Precomposition	Alt+Grave	ToggleMode
 Composition	Alt+Grave	ToggleMode
