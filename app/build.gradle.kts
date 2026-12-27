@@ -23,7 +23,7 @@ android {
         applicationId = "app.shitate.ime"
         minSdk = 31
         targetSdk = 36
-        versionCode = 52
+        versionCode = 53
         versionName = "1.0.5"
         ndk {
             // 実機 (arm64) とエミュレータ (x86_64)
