@@ -261,6 +261,7 @@ class ShitateInputMethodService : InputMethodService() {
                 if (BuildConfig.DEBUG) Log.d(TAG, "AI 学習: 学んだ ${aiLearning.learned} 回、書いた ${AiLearningStore.writes} 回")
                 return saved
             }
+            override fun retry() { AiLearningStore.flush(this@ShitateInputMethodService) }
         })
         syncUserDictionary()
         // パスワードなどの欄に入力しているときのコピーは残さない
@@ -942,18 +943,18 @@ class ShitateInputMethodService : InputMethodService() {
     }
 
     /**
-     * 確定した文節から AI 学習で学ぶ (待たずに戻る)。取り消すときの番号を返す (学ばないなら null)。
+     * [commit] で入力先に確定し、できたときだけ、確定した文節から AI 学習で学ぶ (待たずに戻る)。取り消すときの番号を返す (学ばないなら null)。
      * [left] は確定した文字列の左の文。覚えてはいけない欄では学ばない
      */
-    private fun learnAi(left: String, segments: List<Conversion.Segment>, boundaryChanged: Boolean): Long? {
-        if (!aiOn || !learnAllowed) return null
-        val (reading, text) = Conversion.aiRecord(segments, boundaryChanged) ?: return null
-        return aiLearning.learn(left.takeLast(EngineWorker.LEFT_CONTEXT), reading, text)?.also { scheduleSaveLearning() }
+    private fun commitAndLearnAi(left: String, segments: List<Conversion.Segment>, boundaryChanged: Boolean, commit: () -> Boolean): Long? {
+        val record = if (aiOn && learnAllowed) Conversion.aiRecord(segments, boundaryChanged) else null
+        return aiLearning.commitAndLearn(record?.let { (reading, text) ->
+            AiLearningSync.Record(left.takeLast(EngineWorker.LEFT_CONTEXT), reading, text)
+        }, commit)?.also { scheduleSaveLearning() }
     }
 
     private fun saveLearningNow() {
         LearningStore.save(this)
-        AiLearningStore.flush(this)
         aiLearning.save()
     }
 
@@ -971,12 +972,14 @@ class ShitateInputMethodService : InputMethodService() {
         val boundaries = c.boundaryChanges()
         val records = l?.let { Conversion.learningRecords(c.segments, boundaries, it) }.orEmpty()
         // 確定を取り消したときに戻せるように、覚える前の中身を控える (AI 学習の控えはエンジンが取る)
-        val undo = CommitUndo(c.text, c, composer.save(), l?.snapshot(records.map { it.first }),
-            learnAi(c.leftContext, c.segments, boundaries.isNotEmpty()))
+        val before = composer.save()
+        val snapshot = l?.snapshot(records.map { it.first })
         learn(l, records)
-        currentInputConnection?.let { commitPlacingCursor(it, c.text) }
+        val aiLearned = commitAndLearnAi(c.leftContext, c.segments, boundaries.isNotEmpty()) {
+            currentInputConnection?.let { commitPlacingCursor(it, c.text) } ?: false
+        }
         history.record(c.segments.map { Reconversion.Piece(it.reading, it.current) })
-        lastCommit = undo
+        lastCommit = CommitUndo(c.text, c, before, snapshot, aiLearned)
         conversion = null
         composer.clear()
         predictions = Predictions.EMPTY
@@ -995,9 +998,8 @@ class ShitateInputMethodService : InputMethodService() {
         val ic = currentInputConnection ?: return
         val l = learningToRecord()
         learn(l, l?.let { Conversion.learningRecords(split.segments, split.boundaries, it) }.orEmpty())
-        learnAi(c.leftContext, split.segments, split.boundaries.isNotEmpty())
         ic.beginBatchEdit()
-        ic.commitText(split.committed, 1)
+        commitAndLearnAi(c.leftContext, split.segments, split.boundaries.isNotEmpty()) { ic.commitText(split.committed, 1) }
         history.record(split.segments.map { Reconversion.Piece(it.reading, it.current) })
         conversion = rest
         // 変換をやめたときに残りの読みへ戻れるように、確定した分を読みからも除く
@@ -1111,16 +1113,18 @@ class ShitateInputMethodService : InputMethodService() {
 
     /**
      * [text] を確定する。括弧の対だけ (「」など) なら、カーソルをその間に置く。
-     * カーソルの位置が分からない欄では動かさない (確定した文字列の後ろのまま)
+     * カーソルの位置が分からない欄では動かさない (確定した文字列の後ろのまま)。
+     * 確定できたら true (入力先との接続が切れていれば false)
      */
-    private fun commitPlacingCursor(ic: InputConnection, text: String) {
-        ic.commitText(text, 1)
-        if (!BracketPairs.isPair(text)) return
-        if (ic.getTextBeforeCursor(text.length, 0)?.toString() != text) return
-        val extracted = ic.getExtractedText(ExtractedTextRequest(), 0) ?: return
-        if (extracted.selectionStart < text.length || extracted.selectionStart != extracted.selectionEnd) return
+    private fun commitPlacingCursor(ic: InputConnection, text: String): Boolean {
+        if (!ic.commitText(text, 1)) return false
+        if (!BracketPairs.isPair(text)) return true
+        if (ic.getTextBeforeCursor(text.length, 0)?.toString() != text) return true
+        val extracted = ic.getExtractedText(ExtractedTextRequest(), 0) ?: return true
+        if (extracted.selectionStart < text.length || extracted.selectionStart != extracted.selectionEnd) return true
         val inside = extracted.startOffset + extracted.selectionStart - 1
         ic.setSelection(inside, inside)
+        return true
     }
 
     // ---- 確定の取り消しと再変換 ----

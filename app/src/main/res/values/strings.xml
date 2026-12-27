@@ -106,7 +106,9 @@
     <string name="menu_ai_learning_desc">選び直した変換から、前の文に合った表記を選べるように、この端末の中で少しずつ育てます。残すのは表記の選ばれやすさなどの点数で、確定した文そのものは保存しません。オフにすると学ばず、変換にも使いませんが、それまでの中身は残り、バックアップにも入ります。候補の長押しの「忘れる」では消えません。消すときは、下の「学習をリセット」を使ってください。</string>
     <string name="menu_learning_reset">学習をリセット</string>
     <string name="menu_learning_reset_desc">これまでに覚えた候補と、AI 学習の中身をすべて消します。</string>
-    <string name="menu_learning_reset_unreadable">学習か AI 学習のファイルを読めないため、いまは覚えた中身を使えず、新しく覚えることもできません。続くときは、リセットすると空からまた使えます (覚えた候補も AI 学習の中身も消えます)。</string>
+    <string name="menu_learning_reset_unreadable">変換の学習のファイルを読めないため、いまは覚えた候補を使えず、新しく覚えることもできません。AI 学習には影響しません。続くときは、リセットすると空からまた使えます (覚えた候補も AI 学習の中身も、両方消えます)。</string>
+    <string name="menu_learning_reset_unreadable_ai">AI 学習のファイルを読めないため、いまは AI 学習が働きません。変換の学習には影響しません。続くときは、リセットすると空からまた使えます (覚えた候補も AI 学習の中身も、両方消えます)。</string>
+    <string name="menu_learning_reset_unreadable_both">変換の学習と AI 学習のファイルを読めないため、いまはどちらも使えず、新しく覚えることもできません。続くときは、リセットすると空からまた使えます (覚えた候補も AI 学習の中身も、両方消えます)。</string>
     <string name="menu_learning_reset_confirm">覚えた候補と、AI 学習の中身をすべて消します。元には戻せません。消しますか？</string>
     <string name="menu_learning_reset_ok">消す</string>
     <string name="menu_learning_reset_done">学習をリセットしました</string>

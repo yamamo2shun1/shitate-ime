@@ -128,9 +128,15 @@ class SettingsActivity : ThemedActivity() {
         ui.switchRow(learning, getString(R.string.menu_ai_learning), getString(R.string.menu_ai_learning_desc), AiLearningStore.isOn(this)) {
             saveSetting { AiLearningStore.setEnabled(this, it) }
         }
-        val learningUnreadable = LearningStore.unreadable(this) || AiLearningStore.unreadable(this)
+        // 読めない側だけが使えなくなる。リセットは、どの場合も両方を消す
+        val unreadableDesc = when (LearningStore.unreadable(this) to AiLearningStore.unreadable(this)) {
+            true to true -> R.string.menu_learning_reset_unreadable_both
+            true to false -> R.string.menu_learning_reset_unreadable
+            false to true -> R.string.menu_learning_reset_unreadable_ai
+            else -> null
+        }
         ui.row(learning, getString(R.string.menu_learning_reset),
-            getString(if (learningUnreadable) R.string.menu_learning_reset_unreadable else R.string.menu_learning_reset_desc),
+            getString(unreadableDesc ?: R.string.menu_learning_reset_desc),
             titleColor = getColor(if (isNight) R.color.ui_danger_night else R.color.ui_danger)) {
             AlertDialog.Builder(this)
                 .setMessage(R.string.menu_learning_reset_confirm)
@@ -138,7 +144,7 @@ class SettingsActivity : ThemedActivity() {
                     if (clearing { AiLearningStore.clear(this); LearningStore.clear(this) }) {
                         Toast.makeText(this, R.string.menu_learning_reset_done, Toast.LENGTH_SHORT).show()
                         // 「読めません」の説明を出し直す
-                        if (learningUnreadable) recreate()
+                        if (unreadableDesc != null) recreate()
                     }
                 }
                 .setNegativeButton(android.R.string.cancel, null)

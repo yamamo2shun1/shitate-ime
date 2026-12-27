@@ -73,7 +73,7 @@ object AiLearningStore {
         return cached
     }
 
-    /** エンジンから取り出した [data] を保存する。できなければ記録だけして false (次の [flush] でまた書く) */
+    /** エンジンから取り出した [data] を保存する。できなければ記録だけして false (後の [flush] で書き直す) */
     fun save(context: Context, data: AiLearningData): Boolean {
         load(context)
         if (!read) return false
@@ -82,7 +82,10 @@ object AiLearningStore {
         return flush(context)
     }
 
-    /** 書けていない中身があれば書く。残っていなければ true */
+    /**
+     * 書けていない中身があれば書く。残っていなければ true。
+     * エンジンにもっと新しい変更があると、取り消した学習を書いてしまうので、[app.shitate.ime.engine.AiLearningSync] が確かめてから呼ぶ
+     */
     fun flush(context: Context): Boolean {
         val d = cached
         if (!dirty || d == null) return true

@@ -3,6 +3,7 @@ package app.shitate.ime
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
+import app.shitate.ime.backup.RestoreTransaction
 import app.shitate.ime.conversion.AiLearningData
 import app.shitate.ime.engine.AiLearner
 import app.shitate.ime.engine.AiLearningSync
@@ -15,6 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 
 /** AI 学習の順番 ([AiLearningSync]) と保存 ([AiLearningStore])。エンジンは偽物で、専用のスレッドとメインスレッドの進みを 1 つずつ動かす */
@@ -85,7 +87,8 @@ class AiLearningSyncTest {
         forgetMemory()
         sync = AiLearningSync(worker, object : AiLearningSync.Store {
             override val version get() = AiLearningStore.version
-            override fun save(data: AiLearningData) = AiLearningStore.save(context, data)
+            override fun save(data: AiLearningData) = AiLearningStore.save(context, data).also { log() }
+            override fun retry() { AiLearningStore.flush(context); log() }
         })
         enter()
         runAll()
@@ -100,18 +103,33 @@ class AiLearningSyncTest {
     private fun saved(): Pair<Float, Float>? =
         File(dir, "ai_learning.txt").takeIf { it.exists() }?.let { AiLearningData.parse(it.readText()) }?.let { it.model[0] to it.words[0] }
 
+    /** 書き込みのたびに、ファイルにあった中身 (途中の中身も確かめる) */
+    private val written = ArrayList<Pair<Float, Float>?>()
+    private fun log() { written.add(if (File(dir, "ai_learning.txt").isDirectory) null else saved()) }
+
+    /** ファイルへの書き込みを失敗させる (前の中身は残す) */
+    private var failing = false
+    private val ops = object : RestoreTransaction.FileOps() {
+        override fun move(from: File, to: File) {
+            if (failing && to.name == "ai_learning.txt") throw IOException("書けない (試し)")
+            super.move(from, to)
+        }
+    }
+
     private val one = 0.125f to 0.125f
     private val two = 0.25f to 0.25f
     private val empty = 0f to 0f
 
     @Before fun setUp() {
         dir = Files.createTempDirectory("ailearning").toFile()
+        AppFiles.ops = ops
         prefs.memory = hashMapOf("ai_learning" to true)
         restart()
     }
 
     @After fun tearDown() {
         forgetMemory()
+        AppFiles.ops = RestoreTransaction.FileOps()
         dir.deleteRecursively()
     }
 
@@ -262,8 +280,97 @@ class AiLearningSyncTest {
         AiLearningStore.replace(null)
         enter(); learn(); sync.save(); runAll()
         blocker.deleteRecursively()
-        assertTrue(AiLearningStore.flush(context))
+        sync.save(); runAll()
         assertEquals(one, saved())
+    }
+
+    /** B の保存だけ失敗し、B を取り消してから書き直すとき、途中の書き込みにも B を入れない */
+    @Test fun retryAfterUndoNeverWritesTheUndone() {
+        learn(); sync.save(); runAll()
+        failing = true
+        val b = learn()!!
+        sync.save(); runAll()
+        assertEquals("失敗しても前の中身は残る", one, saved())
+        sync.undo(b)
+        failing = false
+        written.clear()
+        sync.save()
+        assertEquals("エンジンに聞く前には書かない", emptyList<Any>(), written)
+        runAll()
+        assertEquals(listOf(one), written)
+        restart()
+        assertEquals(one, learner.state)
+    }
+
+    /** 同じことを、欄を離れずに終わるとき・オフにするとき */
+    @Test fun finishAfterUndoNeverWritesTheUndone() {
+        for (off in listOf(false, true)) {
+            File(dir, "ai_learning.txt").delete()
+            restart()
+            learn(); sync.save(); runAll()
+            failing = true
+            val b = learn()!!
+            sync.save(); runAll()
+            sync.undo(b)
+            failing = false
+            written.clear()
+            if (off) { sync.sync(false) { null }; sync.save(); runAll() } else sync.finish()
+            assertEquals(setOf(one), written.toSet())
+        }
+    }
+
+    /** エンジンに新しい変更が無ければ、書けなかった中身を書き直す (オフにした後も) */
+    @Test fun failedWriteIsRetriedWhenNothingChanged() {
+        failing = true
+        learn(); sync.save(); runAll()
+        sync.sync(false) { null }; runAll()
+        assertNull(saved())
+        failing = false
+        sync.save(); runAll()
+        assertEquals(one, saved())
+        // オフの間も失敗し続け、またオンにしたとき
+        failing = true
+        enter(); learn(); sync.save(); runAll()
+        sync.sync(false) { null }; enter(); runAll()
+        assertEquals(two, learner.state)
+        failing = false
+        sync.save(); runAll()
+        assertEquals(two, saved())
+    }
+
+    /** 終わりにエンジンの中身を受け取れなければ、古いかもしれない書き残しを書かない */
+    @Test fun timeoutNeverRetriesAStaleWrite() {
+        learn(); sync.save(); runAll()
+        failing = true
+        val b = learn()!!
+        sync.save(); runAll()
+        sync.undo(b)
+        failing = false
+        timeout = true
+        sync.finish(); sync.save(); runAll()
+        assertEquals(one, saved())
+    }
+
+    /** 入力先に確定できたときだけ、1 回学ぶ (全体の確定も文節の確定もこれを通る) */
+    @Test fun learnsOnlyWhenCommitted() {
+        val record = AiLearningSync.Record("", "さくせい", "作製")
+        assertNull(sync.commitAndLearn(record) { false })
+        assertEquals("学習を頼まない", 0, engineQueue.size)
+        assertNull("学ばない確定も、確定はする", sync.commitAndLearn(null) { true })
+        assertEquals(0, engineQueue.size)
+        var commits = 0
+        val n = sync.commitAndLearn(record) {
+            assertEquals("確定してから頼む", 0, engineQueue.size)
+            commits++
+            true
+        }
+        assertNotNull(n)
+        assertEquals(1, commits)
+        assertEquals(1, engineQueue.size)
+        runAll()
+        assertEquals(one, learner.state)
+        sync.undo(n!!); runAll()
+        assertEquals(empty, learner.state)
     }
 
     /** 壊れたファイルは使わず、上書きもしない。リセットすれば空から使える */

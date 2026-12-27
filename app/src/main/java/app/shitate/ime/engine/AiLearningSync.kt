@@ -26,6 +26,7 @@ interface AiLearner {
  * - エンジンの操作は、頼んだ順に専用のスレッドで行う ([Worker])
  * - 学ぶ・取り消すを頼むたびに [seq] を進め、取り出した中身は、頼んだときの版と [seq] がどちらも最新のときだけ書く。
  *   取り消す前やリセットの前に取り出した古い中身が、後から届いて書かれることはない
+ * - 前に書けなかった中身を書き直す ([Store.retry]) のは、エンジンにそれより新しい変更が無いと確かめてから
  * - 版は保存先の版 (リセットと復元で増える)。違う版の中身を入れたエンジンには、学ぶ・取り消す・取り出すを頼まない
  */
 class AiLearningSync(private val worker: Worker, private val store: Store) {
@@ -46,10 +47,16 @@ class AiLearningSync(private val worker: Worker, private val store: Store) {
 
         /** 保存する。できたら true */
         fun save(data: AiLearningData): Boolean
+
+        /** 前の [save] で書けなかった中身が残っていれば、書き直す */
+        fun retry()
     }
 
-    /** 取り出した中身と、そのときの [changes] */
-    private class Exported(val data: AiLearningData, val changes: Long)
+    /** 確定した [text] (読み [reading]、左の文脈 [left]) */
+    data class Record(val left: String, val reading: String, val text: String)
+
+    /** 取り出した中身 (保存した後に変わっていなければ null) と、そのときの [changes] */
+    private class Exported(val data: AiLearningData?, val changes: Long)
 
     /** エンジンに入れた中身の版 (オフなら null) */
     private var loaded: Int? = null
@@ -57,6 +64,9 @@ class AiLearningSync(private val worker: Worker, private val store: Store) {
 
     /** 保存できている中身の [changes] */
     private var savedChanges = 0L
+
+    /** 最後の [finish] で、エンジンの中身を受け取れたか (受け取れていなければ、保存先に残る中身は最新と限らない) */
+    private var finished = true
 
     // ここからはエンジンの専用スレッドだけで触る
     /** 学べた・取り消せた回数 */
@@ -93,6 +103,10 @@ class AiLearningSync(private val worker: Worker, private val store: Store) {
         }
     }
 
+    /** [commit] で入力先に確定し、できた (true を返した) ときだけ [record] から学ぶ ([learn])。[record] が null なら確定だけする */
+    fun commitAndLearn(record: Record?, commit: () -> Boolean): Long? =
+        if (commit() && record != null) learn(record.left, record.reading, record.text) else null
+
     /** 確定した [text] から学ぶ。取り消すとき ([undo]) に使う番号を返す (学ばないなら null) */
     fun learn(left: String, reading: String, text: String): Long? {
         if (!current) return null
@@ -121,12 +135,13 @@ class AiLearningSync(private val worker: Worker, private val store: Store) {
 
     /** 変わっていれば保存する (待たずに戻る)。できなければ、次の [save] でまた書く */
     fun save() {
+        if (loaded == null && finished) store.retry()
         if (!current) return
         val version = loaded
         val asked = seq
         val saved = savedChanges
         worker.submit {
-            val x = export(it, saved) ?: return@submit
+            val x = export(it, saved)
             worker.postMain {
                 if (loaded != version || !current) return@postMain
                 // 取り出した後に、学んだか取り消した: 古い中身は捨てて、取り出し直す
@@ -139,14 +154,18 @@ class AiLearningSync(private val worker: Worker, private val store: Store) {
     fun finish() {
         if (current) {
             val saved = savedChanges
-            worker.await { export(it, saved) }?.let { write(it) }
+            val x = worker.await { export(it, saved) }
+            finished = x != null
+            x?.let { write(it) }
         }
         loaded = null
     }
 
-    private fun export(e: AiLearner, saved: Long): Exported? = if (changes == saved || changes == base) null else Exported(e.aiExport(), changes)
+    private fun export(e: AiLearner, saved: Long): Exported =
+        Exported(if (changes == saved || changes == base) null else e.aiExport(), changes)
 
     private fun write(x: Exported) {
-        if (x.changes != savedChanges && store.save(x.data)) savedChanges = x.changes
+        if (x.data == null) store.retry()
+        else if (x.changes != savedChanges && store.save(x.data)) savedChanges = x.changes
     }
 }
