@@ -11,7 +11,7 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /**
- * 学習・ユーザー辞書・定型文・ローマ字テーブルとキーバインド設定・設定の値を 1 つの zip にまとめる形 (Android に依存しないので単体テストできる)。
+ * 学習・AI 学習・ユーザー辞書・定型文・ローマ字テーブルとキーバインド設定・設定の値を 1 つの zip にまとめる形 (Android に依存しないので単体テストできる)。
  *
  * zip の中身:
  * - [MANIFEST]: 「Shitate IME backup」の 1 行目と、形の版 (format)・書き出したアプリの版 (app)
@@ -30,11 +30,12 @@ object Backup {
     private const val BROKEN = "ファイルが途中で切れているか、壊れています"
 
     const val LEARNING = "learning.tsv"
+    const val AI_LEARNING = "ai_learning.txt"
     const val USER_DICTIONARY = "userdict.tsv"
     const val PHRASES = "phrases.txt"
     const val ROMAJI = "romaji_user.tsv"
     const val KEYMAP = "keymap_user.tsv"
-    val FILES = listOf(LEARNING, USER_DICTIONARY, PHRASES, ROMAJI, KEYMAP)
+    val FILES = listOf(LEARNING, AI_LEARNING, USER_DICTIONARY, PHRASES, ROMAJI, KEYMAP)
 
     /** zip の中の 1 項目と、zip 全体の大きさの上限 (読むとき。壊れたファイルや大きすぎるファイルで止まらないように) */
     const val MAX_ENTRY_BYTES = 8_000_000
@@ -66,6 +67,7 @@ object Backup {
         "bar_text_percent" to Type.INT,
         "keyboard_recent_symbols" to Type.STRING,
         "learning" to Type.BOOL,
+        "ai_learning" to Type.BOOL,
         "theme" to Type.STRING,
     )
 
@@ -105,6 +107,8 @@ object Backup {
         val format = fields["format"]?.trim()?.toIntOrNull() ?: throw IOException("バックアップの形が分かりません")
         if (format > FORMAT) throw IOException("新しい版のアプリで書き出したバックアップです。アプリを更新してください")
         val settings = entries[SETTINGS] ?: throw IOException(BROKEN)
+        // AI 学習は中身が空になることが無いので、項目があって空白だけなら壊れている (無いのは、前の版で書き出したか、学んでいないとき)
+        if (entries[AI_LEARNING]?.isBlank() == true) throw IOException(BROKEN)
         val files = FILES.mapNotNull { n -> entries[n]?.takeIf { it.isNotBlank() }?.let { n to it } }.toMap()
         return Contents(files, parseSettings(settings), fields["app"]?.let { unescape(it) })
     }

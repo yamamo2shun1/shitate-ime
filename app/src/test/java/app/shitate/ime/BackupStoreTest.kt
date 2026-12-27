@@ -7,6 +7,7 @@ import app.shitate.ime.backup.Backup
 import app.shitate.ime.backup.RestoreTransaction
 import app.shitate.ime.config.ConfigKind
 import app.shitate.ime.config.UserConfig
+import app.shitate.ime.conversion.AiLearningData
 import app.shitate.ime.conversion.UserDictionary
 import app.shitate.ime.keyboard.CustomColors
 import app.shitate.ime.keyboard.KeyLabels
@@ -84,7 +85,8 @@ class BackupStoreTest {
 
     /** プロセスの作り直し: メモリの中身を捨て、設定を読み直し、起動したときの処理をする */
     private fun restart() {
-        for (store in listOf(LearningStore, UserDictionaryStore, PhraseStore, ClipHistoryStore)) store.setField("cached", null)
+        for (store in listOf(LearningStore, AiLearningStore, UserDictionaryStore, PhraseStore, ClipHistoryStore)) store.setField("cached", null)
+        for (name in listOf("read", "dirty")) AiLearningStore.setField(name, false)
         for (store in listOf(UserDictionaryStore, PhraseStore)) store.setField("unread", false)
         LearningStore.setField("dirty", false)
         ClipHistoryStore.setField("unsaved", false)
@@ -108,7 +110,8 @@ class BackupStoreTest {
 
     @After fun tearDown() {
         dir.deleteRecursively()
-        for (store in listOf(LearningStore, UserDictionaryStore, PhraseStore, ClipHistoryStore)) store.setField("cached", null)
+        for (store in listOf(LearningStore, AiLearningStore, UserDictionaryStore, PhraseStore, ClipHistoryStore)) store.setField("cached", null)
+        for (name in listOf("read", "dirty")) AiLearningStore.setField(name, false)
         for (store in listOf(UserDictionaryStore, PhraseStore)) store.setField("unread", false)
         AppFiles.setField("transaction", null)
     }
@@ -216,7 +219,7 @@ class BackupStoreTest {
         restart()
         val before = HashMap(prefs.memory)
         val setters = listOf<() -> Unit>(
-            { LearningStore.setEnabled(context, false) }, { ClipHistoryStore.setEnabled(context, false) }, { ClipHistoryStore.setEnabled(context, true) },
+            { LearningStore.setEnabled(context, false) }, { AiLearningStore.setEnabled(context, true) }, { ClipHistoryStore.setEnabled(context, false) }, { ClipHistoryStore.setEnabled(context, true) },
             { AppTheme.save(context, AppTheme.LIGHT) }, { InputStyleStore.update(context) { InputStyle(fullWidthDigits = true) } },
             { KeyboardPrefs.setKeyLabels(context, KeyboardLayout.KANA, KeyLabels.ALL) }, { KeyboardPrefs.setPreview(context, false) }, { KeyboardPrefs.setVibrate(context, false) },
             { KeyboardPrefs.setSound(context, true) }, { KeyboardPrefs.setBarTextPercent(context, 120) }, { KeyboardPrefs.setHeightPercent(context, 120) },
@@ -730,5 +733,70 @@ class BackupStoreTest {
         restart()
         KeyboardPrefs.initFaceLabels(context) { true }
         assertEquals(false, prefs.disk["keyboard_all_labels_number"])
+    }
+
+    // ---- AI 学習 ----
+
+    private fun ai(v: Float) = AiLearningData(1, floatArrayOf(v), FloatArray(AiLearningData.WORDS).also { it[0] = v }).serialize()
+    private fun aiValue() = AiLearningStore.require(context)?.let { it.model[0] to it.words[0] }
+
+    private fun backup(ai: String?) = ByteArrayOutputStream().also {
+        Backup.write(it, mapOf(Backup.LEARNING to "しん\t1\t20000\t新\n") + (ai?.let { t -> mapOf(Backup.AI_LEARNING to t) } ?: emptyMap()), mapOf("theme" to "light"), "1.0.5")
+    }.toByteArray()
+
+    @Test fun aiLearningIsExportedAndRestored() {
+        File(dir, "ai_learning.txt").writeText(ai(0.5f))
+        restart()
+        AiLearningStore.setEnabled(context, true)
+        val exported = BackupStore.export(context)
+        val version = AiLearningStore.version
+        File(dir, "ai_learning.txt").writeText(ai(0.25f))
+        AiLearningStore.setEnabled(context, false)
+        restart()
+        BackupStore.restore(context, BackupStore.load(ByteArrayInputStream(exported)))
+        assertTrue("エンジンに入れ直す", AiLearningStore.version > version)
+        assertTrue(AiLearningStore.isOn(context))
+        assertEquals(0.5f to 0.5f, aiValue())
+        restart()
+        assertEquals(0.5f to 0.5f, aiValue())
+    }
+
+    /** 前の版のバックアップ (項目が無い): AI 学習は空・オフになる */
+    @Test fun oldBackupEmptiesAiLearning() {
+        File(dir, "ai_learning.txt").writeText(ai(0.5f))
+        restart()
+        AiLearningStore.setEnabled(context, true)
+        BackupStore.restore(context, BackupStore.load(ByteArrayInputStream(backup(null))))
+        assertFalse(File(dir, "ai_learning.txt").exists())
+        assertEquals(null, aiValue())
+        assertFalse(AiLearningStore.isOn(context))
+    }
+
+    /** 壊れた AI 学習が入ったバックアップは、読むところで断り、ファイルも設定も変えない */
+    @Test fun brokenAiLearningChangesNothing() {
+        File(dir, "ai_learning.txt").writeText(ai(0.5f))
+        restart()
+        val files = dir.listFiles()!!.associate { it.name to it.readText() }
+        val settings = HashMap(prefs.disk)
+        for (text in listOf("壊れた中身", ai(1f).dropLast(9), ai(1f).replace("model\t00000001\t1\t", "model\t00000001\t2\t"))) {
+            try { BackupStore.load(ByteArrayInputStream(backup(text))); fail("読めてしまった") } catch (e: IOException) { }
+        }
+        assertEquals(files, dir.listFiles()!!.associate { it.name to it.readText() })
+        assertEquals(settings, prefs.disk)
+        assertEquals(0.5f to 0.5f, aiValue())
+    }
+
+    /** 復元に失敗したら、AI 学習も元のまま */
+    @Test fun failedRestoreKeepsAiLearning() {
+        File(dir, "ai_learning.txt").writeText(ai(0.5f))
+        restart()
+        prefs.commitFails = true
+        try { BackupStore.restore(context, BackupStore.load(ByteArrayInputStream(backup(ai(0.25f))))); fail("失敗しなかった") } catch (e: IOException) { }
+        assertEquals(0.5f to 0.5f, aiValue())
+        // 戻し終えるまでは書かない
+        assertFalse(AiLearningStore.save(context, AiLearningData.parse(ai(0.25f))))
+        prefs.commitFails = false
+        restart()
+        assertEquals(0.5f to 0.5f, aiValue())
     }
 }

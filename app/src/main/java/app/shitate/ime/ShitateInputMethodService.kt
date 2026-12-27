@@ -47,6 +47,7 @@ import app.shitate.ime.clip.PhraseList
 import app.shitate.ime.config.ConfigKind
 import app.shitate.ime.config.UserConfig
 import app.shitate.ime.config.UserTables
+import app.shitate.ime.conversion.AiLearningData
 import app.shitate.ime.conversion.BracketPairs
 import app.shitate.ime.conversion.CharForm
 import app.shitate.ime.conversion.CharForms
@@ -57,6 +58,7 @@ import app.shitate.ime.conversion.EnglishWords
 import app.shitate.ime.conversion.Learning
 import app.shitate.ime.conversion.Predictions
 import app.shitate.ime.conversion.Reconversion
+import app.shitate.ime.engine.AiLearningSync
 import app.shitate.ime.engine.EngineWorker
 import app.shitate.ime.engine.KkcEngine
 import app.shitate.ime.keybind.ImeState
@@ -136,6 +138,8 @@ class ShitateInputMethodService : InputMethodService() {
         val conversion: Conversion?,
         val composer: RomajiComposer.State,
         val learning: Learning.Snapshot?,
+        /** AI 学習の番号 ([AiLearningSync.learn])。学んでいなければ null */
+        val aiLearned: Long?,
     )
 
     /** 直前の確定の控え (確定の直後だけ。次のキーで消す) */
@@ -154,7 +158,11 @@ class ShitateInputMethodService : InputMethodService() {
     private var learningOn = true
     private var learnAllowed = true
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val saveLearning = Runnable { LearningStore.save(this) }
+    private val saveLearning = Runnable { saveLearningNow() }
+
+    /** この入力欄で AI 学習を使うか (設定でオン。変換の学習を切っていれば使わない) */
+    private var aiOn = false
+    private lateinit var aiLearning: AiLearningSync
 
     /** onKeyDown で受け取ったキー。対になる onKeyUp もアプリに渡さない */
     private val consumedKeys = HashSet<Int>()
@@ -245,6 +253,17 @@ class ShitateInputMethodService : InputMethodService() {
         loadSettings()
         // エンジンを開くのには 1 秒ほどかかるので、IME ができたときに裏で開いておく
         engine = EngineWorker { KkcEngine.open(assets) }.also { it.open() }
+        aiLearning = AiLearningSync(engine, object : AiLearningSync.Store {
+            override val version get() = AiLearningStore.version
+            override fun save(data: AiLearningData): Boolean {
+                val saved = AiLearningStore.save(this@ShitateInputMethodService, data)
+                // 学んだ中身はログに出さない。デバッグ版でだけ、まとめて書けているかを回数で見る
+                if (BuildConfig.DEBUG) Log.d(TAG, "AI 学習: 学んだ ${aiLearning.learned} 回、書いた ${AiLearningStore.writes} 回")
+                return saved
+            }
+            override fun retry() { AiLearningStore.flush(this@ShitateInputMethodService) }
+            override fun discard() = AiLearningStore.discardUnsaved()
+        })
         syncUserDictionary()
         // パスワードなどの欄に入力しているときのコピーは残さない
         clipListener = ClipHistoryStore.watch(this) { passthrough }
@@ -301,6 +320,8 @@ class ShitateInputMethodService : InputMethodService() {
         clipListener?.let { getSystemService(ClipboardManager::class.java)?.removePrimaryClipChangedListener(it) }
         mainHandler.removeCallbacks(saveLearning)
         LearningStore.save(this)
+        // エンジンを閉じる前に、AI 学習の中身を取り出して書く
+        aiLearning.finish()
         // 動いている予測に続きの変換を頼ませず、これから届く結果も捨てる
         predictionGen++
         predictionExecutor.shutdownNow()
@@ -352,6 +373,8 @@ class ShitateInputMethodService : InputMethodService() {
         learningOn = LearningStore.isEnabled(this)
         learnAllowed = learningOn && !passthrough &&
             (attribute.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) == 0
+        aiOn = AiLearningStore.isEnabled(this)
+        aiLearning.sync(aiOn) { AiLearningStore.require(this) }
         // 物理キーボードのときは入力の画面 (ソフトキーボード) が出ないので、候補の帯でモード・変換前の文字列・候補を見せる
         // (広い画面で画面のキーボードを出すときは、帯の代わりに横の欄に出す)
         applyCandidatesShown(force = true)
@@ -414,7 +437,7 @@ class ShitateInputMethodService : InputMethodService() {
         predictions = Predictions.EMPTY
         lastCommit = null
         mainHandler.removeCallbacks(saveLearning)
-        LearningStore.save(this)
+        saveLearningNow()
         super.onFinishInput()
     }
 
@@ -852,11 +875,11 @@ class ShitateInputMethodService : InputMethodService() {
         val (left, right) = conversionContext(ic, shownLength)
         conversion = if (form == null) {
             Conversion.start(numberConverter, left, reading, right, composer.keys, composer.spanEnd, learningOrNull(),
-                UserDictionaryStore.get(this), emojiTable)
+                UserDictionaryStore.get(this), emojiTable, aiOn)
         } else {
             // F6〜F10: 読み全体を 1 つの文節にして、その字の種類で出す (Space で漢字の候補も選べる)
             Conversion.single(numberConverter, left, reading, right, CharForms.apply(form, reading, composer.keys, reading),
-                composer.keys, composer.spanEnd, learningOrNull(), UserDictionaryStore.get(this), emojiTable)
+                composer.keys, composer.spanEnd, learningOrNull(), UserDictionaryStore.get(this), emojiTable, aiOn)
         }
         showConversion()
     }
@@ -920,6 +943,22 @@ class ShitateInputMethodService : InputMethodService() {
         if (LearningStore.update(l) { for ((reading, surface) in records) it.record(reading, surface, day) }) scheduleSaveLearning()
     }
 
+    /**
+     * [commit] で入力先に確定し、できたときだけ、確定した文節から AI 学習で学ぶ (待たずに戻る)。取り消すときの番号を返す (学ばないなら null)。
+     * [left] は確定した文字列の左の文。覚えてはいけない欄では学ばない
+     */
+    private fun commitAndLearnAi(left: String, segments: List<Conversion.Segment>, boundaryChanged: Boolean, commit: () -> Boolean): Long? {
+        val record = if (aiOn && learnAllowed) Conversion.aiRecord(segments, boundaryChanged) else null
+        return aiLearning.commitAndLearn(record?.let { (reading, text) ->
+            AiLearningSync.Record(left.takeLast(EngineWorker.LEFT_CONTEXT), reading, text)
+        }, commit)?.also { scheduleSaveLearning() }
+    }
+
+    private fun saveLearningNow() {
+        LearningStore.save(this)
+        aiLearning.save()
+    }
+
     /** 少し待ってから学習を保存する */
     private fun scheduleSaveLearning() {
         mainHandler.removeCallbacks(saveLearning)
@@ -931,13 +970,17 @@ class ShitateInputMethodService : InputMethodService() {
         val c = conversion ?: return
         val l = learningToRecord()
         // 選び直した文節 (と、もう覚えている読みの文節) の表記、その頭の語の表記、変えた文節の区切り
-        val records = l?.let { Conversion.learningRecords(c.segments, c.boundaryChanges(), it) }.orEmpty()
-        // 確定を取り消したときに戻せるように、覚える前の中身を控える
-        val undo = CommitUndo(c.text, c, composer.save(), l?.snapshot(records.map { it.first }))
+        val boundaries = c.boundaryChanges()
+        val records = l?.let { Conversion.learningRecords(c.segments, boundaries, it) }.orEmpty()
+        // 確定を取り消したときに戻せるように、覚える前の中身を控える (AI 学習の控えはエンジンが取る)
+        val before = composer.save()
+        val snapshot = l?.snapshot(records.map { it.first })
         learn(l, records)
-        currentInputConnection?.let { commitPlacingCursor(it, c.text) }
+        val aiLearned = commitAndLearnAi(c.leftContext, c.segments, boundaries.isNotEmpty()) {
+            currentInputConnection?.let { commitPlacingCursor(it, c.text) } ?: false
+        }
         history.record(c.segments.map { Reconversion.Piece(it.reading, it.current) })
-        lastCommit = undo
+        lastCommit = CommitUndo(c.text, c, before, snapshot, aiLearned)
         conversion = null
         composer.clear()
         predictions = Predictions.EMPTY
@@ -957,7 +1000,7 @@ class ShitateInputMethodService : InputMethodService() {
         val l = learningToRecord()
         learn(l, l?.let { Conversion.learningRecords(split.segments, split.boundaries, it) }.orEmpty())
         ic.beginBatchEdit()
-        ic.commitText(split.committed, 1)
+        commitAndLearnAi(c.leftContext, split.segments, split.boundaries.isNotEmpty()) { ic.commitText(split.committed, 1) }
         history.record(split.segments.map { Reconversion.Piece(it.reading, it.current) })
         conversion = rest
         // 変換をやめたときに残りの読みへ戻れるように、確定した分を読みからも除く
@@ -1018,6 +1061,7 @@ class ShitateInputMethodService : InputMethodService() {
         val worker = engine
         // 覚えた区切りは裏のスレッドで当てる (Learning は読み書きを順番にするので、裏から読んでよい)
         val learning = learningOrNull()
+        val ai = aiOn
         val gen = ++predictionGen
         try {
             predictionExecutor.execute {
@@ -1031,7 +1075,7 @@ class ShitateInputMethodService : InputMethodService() {
                     if (gen != predictionGen || conversion != null || composer.kana != prefix) return@post
                     val dictionary = UserDictionaryStore.get(this)
                     // 文全体の 1 位 (変換キーを押したときの 1 位と同じ)。読みのまま (ひらがな) なら出さない
-                    val sentence = Conversion.previewText(prefix, phrases, learning, dictionary)
+                    val sentence = Conversion.previewText(prefix, phrases, learning, dictionary, ai)
                     // 覚えた語、ユーザー辞書の語の順に前に出す (読みが打った読みで始まるもの)
                     val learned = learning?.completions(prefix, MAX_LEARNED_PREDICTIONS).orEmpty()
                     val user = dictionary.completions(prefix, MAX_USER_PREDICTIONS)
@@ -1063,23 +1107,25 @@ class ShitateInputMethodService : InputMethodService() {
             ic.finishComposingText()
         } else {
             commitPlacingCursor(ic, text)
-            lastCommit = CommitUndo(text, null, before, null)
+            lastCommit = CommitUndo(text, null, before, null, null)
         }
         updateViews()
     }
 
     /**
      * [text] を確定する。括弧の対だけ (「」など) なら、カーソルをその間に置く。
-     * カーソルの位置が分からない欄では動かさない (確定した文字列の後ろのまま)
+     * カーソルの位置が分からない欄では動かさない (確定した文字列の後ろのまま)。
+     * 確定できたら true (入力先との接続が切れていれば false)
      */
-    private fun commitPlacingCursor(ic: InputConnection, text: String) {
-        ic.commitText(text, 1)
-        if (!BracketPairs.isPair(text)) return
-        if (ic.getTextBeforeCursor(text.length, 0)?.toString() != text) return
-        val extracted = ic.getExtractedText(ExtractedTextRequest(), 0) ?: return
-        if (extracted.selectionStart < text.length || extracted.selectionStart != extracted.selectionEnd) return
+    private fun commitPlacingCursor(ic: InputConnection, text: String): Boolean {
+        if (!ic.commitText(text, 1)) return false
+        if (!BracketPairs.isPair(text)) return true
+        if (ic.getTextBeforeCursor(text.length, 0)?.toString() != text) return true
+        val extracted = ic.getExtractedText(ExtractedTextRequest(), 0) ?: return true
+        if (extracted.selectionStart < text.length || extracted.selectionStart != extracted.selectionEnd) return true
         val inside = extracted.startOffset + extracted.selectionStart - 1
         ic.setSelection(inside, inside)
+        return true
     }
 
     // ---- 確定の取り消しと再変換 ----
@@ -1102,6 +1148,10 @@ class ShitateInputMethodService : InputMethodService() {
         }
         composer.restore(u.composer)
         u.learning?.let { if (LearningStore.restore(it)) scheduleSaveLearning() }
+        u.aiLearned?.let {
+            aiLearning.undo(it)
+            scheduleSaveLearning()
+        }
         if (u.conversion != null) {
             history.removeLast()
             conversion = u.conversion

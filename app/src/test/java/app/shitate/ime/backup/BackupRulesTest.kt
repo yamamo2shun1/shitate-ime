@@ -19,7 +19,7 @@ class BackupRulesTest {
     private fun root(name: String): Element =
         DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File("src/main/res/xml/$name")).documentElement
 
-    private val expected = listOf(Backup.LEARNING, Backup.USER_DICTIONARY, Backup.PHRASES, Backup.ROMAJI, Backup.KEYMAP)
+    private val expected = listOf(Backup.LEARNING, Backup.AI_LEARNING, Backup.USER_DICTIONARY, Backup.PHRASES, Backup.ROMAJI, Backup.KEYMAP)
         .map { "file:$it" }.toSet() + "sharedpref:app_settings.xml"
 
     @Test fun rulesMatchFileBackup() {

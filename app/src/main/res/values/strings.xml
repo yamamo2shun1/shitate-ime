@@ -102,10 +102,14 @@
     <string name="settings_no_browser">ブラウザが見つかりません。</string>
     <string name="menu_learning">変換の学習を使う</string>
     <string name="menu_learning_desc">選び直した候補を覚えて、次から変換の 1 位と予測の前に出します。覚えた中身はこの端末の中にだけ保存します。パスワードの欄など、覚えないよう求められた欄では覚えません。</string>
+    <string name="menu_ai_learning">AI 学習 (変換の学習がオンのとき)</string>
+    <string name="menu_ai_learning_desc">選び直した変換から、前の文に合った表記を選べるように、この端末の中で少しずつ育てます。残すのは表記の選ばれやすさなどの点数で、確定した文そのものは保存しません。オフにすると学ばず、変換にも使いませんが、それまでの中身は残り、バックアップにも入ります。候補の長押しの「忘れる」では消えません。消すときは、下の「学習をリセット」を使ってください。</string>
     <string name="menu_learning_reset">学習をリセット</string>
-    <string name="menu_learning_reset_desc">これまでに覚えた候補をすべて消します。</string>
-    <string name="menu_learning_reset_unreadable">学習のファイルを読めないため、いまは覚えた候補を使えず、新しく覚えることもできません。続くときは、リセットすると空からまた使えます (覚えた候補は消えます)。</string>
-    <string name="menu_learning_reset_confirm">覚えた候補をすべて消します。元には戻せません。消しますか？</string>
+    <string name="menu_learning_reset_desc">これまでに覚えた候補と、AI 学習の中身をすべて消します。</string>
+    <string name="menu_learning_reset_unreadable">変換の学習のファイルを読めないため、いまは覚えた候補を使えず、新しく覚えることもできません。AI 学習には影響しません。続くときは、リセットすると空からまた使えます (覚えた候補も AI 学習の中身も、両方消えます)。</string>
+    <string name="menu_learning_reset_unreadable_ai">AI 学習のファイルを読めないため、いまは AI 学習が働きません。変換の学習には影響しません。続くときは、リセットすると空からまた使えます (覚えた候補も AI 学習の中身も、両方消えます)。</string>
+    <string name="menu_learning_reset_unreadable_both">変換の学習と AI 学習のファイルを読めないため、いまはどちらも使えず、新しく覚えることもできません。続くときは、リセットすると空からまた使えます (覚えた候補も AI 学習の中身も、両方消えます)。</string>
+    <string name="menu_learning_reset_confirm">覚えた候補と、AI 学習の中身をすべて消します。元には戻せません。消しますか？</string>
     <string name="menu_learning_reset_ok">消す</string>
     <string name="menu_learning_reset_done">学習をリセットしました</string>
     <string name="menu_theme">画面のテーマ</string>
@@ -211,7 +215,7 @@
     <string name="section_about">このアプリについて</string>
     <string name="section_backup">バックアップ</string>
     <string name="menu_backup_export">バックアップを書き出す</string>
-    <string name="menu_backup_export_desc">学習・ユーザー辞書・定型文・ローマ字テーブルとキーバインド設定・設定を 1 つのファイル (zip) にまとめて保存します。クリップボードの履歴は入れません。</string>
+    <string name="menu_backup_export_desc">学習・AI 学習・ユーザー辞書・定型文・ローマ字テーブルとキーバインド設定・設定を 1 つのファイル (zip) にまとめて保存します。クリップボードの履歴は入れません。</string>
     <string name="menu_backup_import">バックアップから戻す</string>
     <string name="menu_backup_import_desc">書き出したファイルを選び、いまの中身をそのファイルの中身に置き換えます。</string>
     <string name="backup_exported">バックアップを書き出しました</string>
@@ -219,8 +223,9 @@
     <string name="backup_restore_failed">戻せませんでした。いまの中身はそのままです (%1$s)</string>
     <string name="menu_clear_failed">消せませんでした: %1$s</string>
     <string name="backup_present">あり</string>
+    <string name="backup_ai_absent">なし (空になります)</string>
     <string name="backup_absent">なし (既定に戻す)</string>
-    <string name="backup_import_confirm">v%1$s で書き出したバックアップです。\n\n・学習: %2$d 項目\n・ユーザー辞書: %3$d 語\n・定型文: %4$d 件\n・ローマ字テーブル: %5$s\n・キーバインド設定: %6$s\n・設定: %7$d 項目\n\nいまの中身は、このファイルの中身に置き換わります (クリップボードの履歴はそのままです)。元には戻せません。置き換えますか？</string>
+    <string name="backup_import_confirm">v%1$s で書き出したバックアップです。\n\n・学習: %2$d 項目\n・AI 学習: %8$s\n・ユーザー辞書: %3$d 語\n・定型文: %4$d 件\n・ローマ字テーブル: %5$s\n・キーバインド設定: %6$s\n・設定: %7$d 項目\n\nいまの中身は、このファイルの中身に置き換わります (クリップボードの履歴はそのままです)。元には戻せません。置き換えますか？</string>
     <string name="backup_import_ok">置き換える</string>
 
     <!-- 句読点・記号・スペース -->

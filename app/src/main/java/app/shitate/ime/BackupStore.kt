@@ -5,6 +5,7 @@ import app.shitate.ime.backup.Backup
 import app.shitate.ime.clip.PhraseList
 import app.shitate.ime.config.ConfigKind
 import app.shitate.ime.config.UserConfig
+import app.shitate.ime.conversion.AiLearningData
 import app.shitate.ime.conversion.Learning
 import app.shitate.ime.conversion.UserDictionary
 import app.shitate.ime.keyboard.KeyboardPrefs
@@ -13,7 +14,7 @@ import java.io.IOException
 import java.io.InputStream
 
 /**
- * バックアップ ([Backup]) の書き出しと読み込み。中身は学習・ユーザー辞書・定型文・ローマ字テーブルとキーバインド設定・設定の値
+ * バックアップ ([Backup]) の書き出しと読み込み。中身は学習・AI 学習・ユーザー辞書・定型文・ローマ字テーブルとキーバインド設定・設定の値
  * (クリップボードの履歴は入れない)。読み込みは、いまの中身をバックアップの中身に置き換える (入っていないものは空にする)。
  */
 object BackupStore {
@@ -27,6 +28,7 @@ object BackupStore {
         if (!AppFiles.settingsKnown(context)) throw IOException("前の復元を元に戻し終えていないので、読めません")
         val files = mapOf(
             Backup.LEARNING to LearningStore.require(context).serialize(),
+            Backup.AI_LEARNING to AiLearningStore.require(context)?.serialize().orEmpty(),
             Backup.USER_DICTIONARY to UserDictionaryStore.require(context).let { if (it.size == 0) "" else it.serialize() },
             Backup.PHRASES to PhraseStore.require(context).let { if (it.size == 0) "" else it.serialize() },
             Backup.ROMAJI to UserConfig.readUser(context, ConfigKind.ROMAJI),
@@ -42,6 +44,7 @@ object BackupStore {
         val learning: Learning,
         val dictionary: UserDictionary,
         val phrases: PhraseList,
+        val aiLearning: AiLearningData?,
     )
 
     /** バックアップを読む (まだ置き換えない)。読めなければ例外 */
@@ -52,6 +55,8 @@ object BackupStore {
             c.files[Backup.LEARNING]?.let { Learning.parse(it) } ?: Learning(),
             c.files[Backup.USER_DICTIONARY]?.let { UserDictionary.parse(it).dictionary } ?: UserDictionary(),
             c.files[Backup.PHRASES]?.let { PhraseList.parse(it).phrases } ?: PhraseList(),
+            // 壊れていればここで例外になり、何も置き換えない
+            c.files[Backup.AI_LEARNING]?.let { AiLearningData.parse(it) },
         )
     }
 
@@ -63,6 +68,7 @@ object BackupStore {
         val c = b.contents
         val files = linkedMapOf(
             Backup.LEARNING to if (b.learning.size == 0) null else b.learning.serialize(),
+            Backup.AI_LEARNING to b.aiLearning?.serialize(),
             Backup.USER_DICTIONARY to if (b.dictionary.size == 0) null else b.dictionary.serialize(),
             Backup.PHRASES to if (b.phrases.size == 0) null else b.phrases.serialize(),
             Backup.ROMAJI to c.files[Backup.ROMAJI],
@@ -77,6 +83,7 @@ object BackupStore {
 
         // ここからは復元が成立した後: メモリの中身だけを差し替える
         LearningStore.replace(b.learning)
+        AiLearningStore.replace(b.aiLearning)
         UserDictionaryStore.replace(b.dictionary)
         PhraseStore.replace(b.phrases)
         if (historyOff) ClipHistoryStore.forgetCache()

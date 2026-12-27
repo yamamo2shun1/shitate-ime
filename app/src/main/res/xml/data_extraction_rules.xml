@@ -10,6 +10,7 @@
 <data-extraction-rules>
     <cloud-backup disableIfNoEncryptionCapabilities="true">
         <include domain="file" path="learning.tsv" />
+        <include domain="file" path="ai_learning.txt" />
         <include domain="file" path="userdict.tsv" />
         <include domain="file" path="phrases.txt" />
         <include domain="file" path="romaji_user.tsv" />
@@ -18,6 +19,7 @@
     </cloud-backup>
     <device-transfer>
         <include domain="file" path="learning.tsv" />
+        <include domain="file" path="ai_learning.txt" />
         <include domain="file" path="userdict.tsv" />
         <include domain="file" path="phrases.txt" />
         <include domain="file" path="romaji_user.tsv" />

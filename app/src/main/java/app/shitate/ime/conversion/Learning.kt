@@ -24,22 +24,26 @@ class Learning(private val maxReadings: Int = MAX_READINGS) {
     /** 覚えている読みか */
     @Synchronized fun contains(reading: String): Boolean = map.containsKey(reading)
 
-    /** いちばん新しく選んだ表記 (覚えていなければ null) */
-    @Synchronized fun top(reading: String): String? = map[reading]?.surfaces?.firstOrNull()
+    /**
+     * いちばん新しく選んだ表記 (覚えていなければ null)。
+     * [engine] (AI 学習を使うときの、エンジンの 1 位) が覚えた表記の中にあれば、それ: 使い分けている表記のうち、どれが合うかは文脈で決めたいため
+     */
+    @Synchronized fun top(reading: String, engine: String? = null): String? = map[reading]?.surfaces?.let { s -> engine?.takeIf { it in s } ?: s.firstOrNull() }
 
     /**
      * 付属語の付いた文節の頭の語に当てる表記: 英数記号だけのもの ([isSymbols]) を除いて、いちばん新しく選んだもの (無ければ null)。
-     * 「ころん」で「：」を覚えても、「転んで」を「：で」にしないため
+     * 「ころん」で「：」を覚えても、「転んで」を「：で」にしないため。[engine] は [top] と同じ
      */
-    @Synchronized fun topForHead(reading: String): String? = map[reading]?.surfaces?.firstOrNull { !isSymbols(it) }
+    @Synchronized fun topForHead(reading: String, engine: String? = null): String? =
+        map[reading]?.surfaces?.filter { !isSymbols(it) }?.let { s -> engine?.takeIf { it in s } ?: s.firstOrNull() }
 
     /** 覚えた表記 (新しい順) */
     @Synchronized fun surfaces(reading: String): List<String> = map[reading]?.surfaces?.toList().orEmpty()
 
-    /** 候補の並びの前に、覚えた表記を新しい順に寄せる (重なりは除く) */
-    @Synchronized fun order(reading: String, candidates: List<String>): List<String> {
+    /** 候補の並びの前に、覚えた表記を新しい順に寄せる (重なりは除く)。先頭は [top] と同じ決め方 ([engine] も同じ) */
+    @Synchronized fun order(reading: String, candidates: List<String>, engine: String? = null): List<String> {
         val learned = map[reading]?.surfaces ?: return candidates
-        return (learned + candidates).distinct()
+        return (listOfNotNull(top(reading, engine)) + learned + candidates).distinct()
     }
 
     /** 確定した文節を覚える。表記にタブ・改行があるもの、読みか表記が空のものは覚えない */
@@ -171,6 +175,10 @@ class Learning(private val maxReadings: Int = MAX_READINGS) {
             if (surface.any { it in '\uFF61'..'\uFF9F' }) return false
             return true
         }
+
+        /** AI 学習で学んでよい文節の表記か。英数記号だけのもの (「：」など) と半角カタカナは、ほかの語の途中に混ざらないように学ばない */
+        fun aiLearnable(surface: String): Boolean =
+            surface.isNotEmpty() && !surface.all { isAsciiForm(it) } && surface.none { it in '\uFF61'..'\uFF9F' }
 
         /** 英数記号 (半角・全角の ASCII の記号) だけの表記か。空白は混ざっていてよいが、空白だけは除く */
         private fun isSymbols(surface: String): Boolean =

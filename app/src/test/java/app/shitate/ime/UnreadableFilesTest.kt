@@ -8,6 +8,7 @@ import app.shitate.ime.backup.RestoreTransaction
 import app.shitate.ime.config.ConfigKind
 import app.shitate.ime.config.UserConfig
 import app.shitate.ime.config.UserTables
+import app.shitate.ime.conversion.AiLearningData
 import app.shitate.ime.conversion.Learning
 import app.shitate.ime.conversion.UserDictionary
 import org.junit.After
@@ -74,7 +75,8 @@ class UnreadableFilesTest {
     private fun Any.setField(name: String, value: Any?) = javaClass.getDeclaredField(name).apply { isAccessible = true }.set(this, value)
 
     private fun forgetMemory() {
-        for (store in listOf(LearningStore, UserDictionaryStore, PhraseStore, ClipHistoryStore)) store.setField("cached", null)
+        for (store in listOf(LearningStore, AiLearningStore, UserDictionaryStore, PhraseStore, ClipHistoryStore)) store.setField("cached", null)
+        for (name in listOf("read", "dirty")) AiLearningStore.setField(name, false)
         for (store in listOf(UserDictionaryStore, PhraseStore)) store.setField("unread", false)
         LearningStore.setField("dirty", false)
         ClipHistoryStore.setField("unsaved", false)
@@ -466,5 +468,33 @@ class UnreadableFilesTest {
         }
         assertEquals("", UserConfig.readUser(context, ConfigKind.ROMAJI))
         assertFalse(LearningStore.unreadable(context) || UserDictionaryStore.unreadable(context) || PhraseStore.unreadable(context))
+    }
+
+    /** AI 学習を読めない間は、使わず、書かず、書き出しも断る。読めるようになれば元の中身が使え、リセットでも抜け出せる */
+    @Test fun unreadableAiLearningIsNeverReplaced() {
+        val data = { v: Float -> AiLearningData(1, floatArrayOf(v), FloatArray(AiLearningData.WORDS)) }
+        val f = File(dir, "ai_learning.txt")
+        val text = data(0.5f).serialize()
+        prefs.disk = mapOf("ai_learning" to true)
+        for (blocked in listOf(ops.unreadable, ops.unknown)) {
+            f.writeText(text)
+            restart()
+            blocked.add(f.name)
+            ops.changed.clear()
+            assertFalse(AiLearningStore.isEnabled(context))
+            assertFalse(AiLearningStore.save(context, data(0.25f)))
+            assertTrue(refused("書き出し") { BackupStore.export(context) }.message!!.contains("AI 学習"))
+            assertFalse(f.name in ops.changed)
+            blocked.clear()
+            assertEquals(text, f.readText())
+            assertTrue(AiLearningStore.isEnabled(context))
+            assertEquals(0.5f, AiLearningStore.require(context)!!.model[0], 0f)
+        }
+        restart()
+        ops.unreadable.add(f.name)
+        AiLearningStore.clear(context)
+        assertFalse(f.exists())
+        ops.unreadable.clear()
+        assertTrue(AiLearningStore.isEnabled(context))
     }
 }

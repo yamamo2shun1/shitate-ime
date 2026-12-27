@@ -555,4 +555,127 @@ class ConversionTest {
         assertFalse(c.isLearned(0))
         assertFalse(c.forget(0))
     }
+
+    // ---- AI 学習 ----
+
+    private val making = FakeConverter(
+        sentences = mapOf(
+            "ぶひんをさくせいする" to listOf(Phrase("ぶひんを", "部品を").withHead(3, 2), Phrase("さくせいする", "作成する").withHead(4, 2)),
+            "さくせいする" to listOf(Phrase("さくせいする", "作成する").withHead(4, 2)),
+        ),
+        words = mapOf(
+            "ぶひんを" to listOf("部品を"), "ぶひん" to listOf("部品"), "ぶひんをさ" to listOf("部品をさ"),
+            "さくせいする" to listOf("作成する", "作製する"), "さくせい" to listOf("作成", "作製", "："),
+            "をさくせいする" to listOf("を作成する"), "くせいする" to listOf("癖する"),
+        ),
+    )
+
+    private fun Conversion.ai(changed: Boolean = boundaryChanges().isNotEmpty()) = Conversion.aiRecord(segments, changed)
+
+    /** エンジンの 1 位のままなら学ばず、選び直したら文全体を学ぶ */
+    @Test fun aiLearnsOnlyWhatDiffersFromTheEngine() {
+        val c = Conversion.start(making, "", "ぶひんをさくせいする", "", ai = true)
+        assertEquals(null, c.ai())
+        c.focusRight()
+        c.select(1)
+        assertEquals("ぶひんをさくせいする" to "部品を作製する", c.ai())
+    }
+
+    /** エンジンが「作成」、覚えた表記で画面が「作製」のとき: そのままなら学び、「作成」に戻したら学ばない */
+    @Test fun aiComparesWithTheEngineNotTheScreen() {
+        val l = Learning()
+        l.record("さくせいする", "作製する", 1)
+        fun start() = Conversion.start(making, "", "ぶひんをさくせいする", "", learning = l, ai = true)
+        val c = start()
+        assertEquals("部品を作製する", c.text)
+        assertEquals("作製する", c.segments[1].initial)
+        assertEquals("部品を作製する", c.ai()!!.second)
+        c.focusRight()
+        c.select(c.also { it.loadFocused() }.focused.candidates.indexOf("作成する"))
+        assertEquals("部品を作成する", c.text)
+        assertEquals(null, c.ai())
+        // 今の学習の記録は、画面に出した 1 位と比べたまま
+        assertTrue("さくせいする" to "作成する" in Conversion.learningRecords(c.segments, c.boundaryChanges(), l))
+
+        // 文節までの確定: 確定する文節だけを比べ、残りはエンジンの 1 位を持ち続ける
+        val split = start().splitAtFocus()
+        assertEquals("部品を", split.committed)
+        assertEquals(null, Conversion.aiRecord(split.segments, split.boundaries.isNotEmpty()))
+        val rest = split.rest!!
+        assertEquals("さくせいする" to "作製する", rest.ai())
+        rest.select(rest.also { it.loadFocused() }.focused.candidates.indexOf("作成する"))
+        assertEquals(null, rest.ai())
+    }
+
+    /** 使い分けている表記は、エンジンの 1 位を優先する (変換・頭の語・予測の先頭)。オフなら最後に選んだもの */
+    @Test fun aiPrefersEngineTopAmongLearned() {
+        val phrases = making.convertPhrases("", "ぶひんをさくせいする", "", "", IntArray(0))
+        for (reading in listOf("さくせいする" to "する", "さくせい" to "")) {
+            val l = Learning()
+            l.record(reading.first, "作製" + reading.second, 1)
+            assertEquals("1 つだけなら覚えた表記", "部品を作製する", Conversion.previewText("ぶひんをさくせいする", phrases, l, ai = true))
+            l.record(reading.first, "作成" + reading.second, 2)
+            l.record(reading.first, "作製" + reading.second, 3)
+            for ((ai, want) in listOf(true to "部品を作成する", false to "部品を作製する")) {
+                assertEquals(want, Conversion.previewText("ぶひんをさくせいする", phrases, l, ai = ai))
+                assertEquals(want, Conversion.start(making, "", "ぶひんをさくせいする", "", learning = l, ai = ai).text)
+            }
+        }
+    }
+
+    @Test fun aiAfterResegmenting() {
+        val l = Learning()
+        l.record("さくせい", "作製", 1)
+        val c = Conversion.start(making, "", "さくせいする", "", learning = l, ai = true)
+        c.shrink(); c.shrink()
+        // 区切り直した文節のエンジンの 1 位は、並べ替える前の候補の 1 番目
+        assertEquals("作製", c.segments[0].current)
+        assertEquals("作成", c.segments[0].engine)
+        // 区切りを変えたら、表記がエンジンの 1 位のままでも学ぶ
+        val d = Conversion.start(making, "", "ぶひんをさくせいする", "", ai = true)
+        d.extend()
+        assertEquals("ぶひんをさ" to "部品をさ", d.segments[0].reading to d.segments[0].engine)
+        assertEquals(null, d.ai(changed = false))
+    }
+
+    /** エンジンの 1 位から作っていない文節と、学ばない表記が混ざった確定では学ばない */
+    @Test fun aiSkipsWhatTheEngineDidNotChoose() {
+        val dict = UserDictionary()
+        dict.add("さくせいする", "サクセイする", UserDictionary.Pos.NOUN)
+        val word = Conversion.start(making, "", "さくせいする", "", dictionary = dict, ai = true)
+        word.next()
+        assertEquals(null, word.ai())
+        assertEquals(null, Conversion.single(making, "", "さくせいする", "", "サクセイスル", ai = true).ai())
+        // 変換できずに読みのままにした文節 (選び直しても学ばない)
+        val none = Conversion.start(FakeConverter(sentences = mapOf("さくせい" to emptyList()), words = making.words), "", "さくせい", "", ai = true)
+        assertEquals("さくせい", none.text)
+        assertEquals(null, none.segments[0].engine)
+        none.next()
+        assertEquals(null, none.ai())
+        // エンジンが読みと同じ表記を 1 位に選んだときは、選び直しを学ぶ
+        val kana = Conversion.start(FakeConverter(sentences = mapOf("さくせい" to listOf(Phrase("さくせい", "さくせい"))), words = making.words), "", "さくせい", "", ai = true)
+        assertEquals("さくせい", kana.segments[0].engine)
+        assertEquals("読みのままなら学ばない", null, kana.ai(changed = true))
+        kana.next()
+        assertEquals("さくせい" to "作成", kana.ai())
+        // 記号だけの表記
+        kana.select(kana.focused.candidates.indexOf("："))
+        assertEquals("：", kana.text)
+        assertEquals(null, kana.ai())
+    }
+
+    /** 数字を全角にする設定: 全角になっただけでは学ばず、選び直しはエンジンが変換した半角の形で学ぶ */
+    @Test fun aiLearnsHalfWidthDigits() {
+        val inner = FakeConverter(
+            sentences = mapOf("3かいさくせい" to listOf(Phrase("3かい", "3回"), Phrase("さくせい", "作成"))),
+            words = mapOf("3かい" to listOf("3回", "3階"), "さくせい" to listOf("作成", "作製")),
+        )
+        val c = Conversion.start(FullWidthNumberConverter(inner), "", "３かいさくせい", "", ai = true)
+        assertEquals("３回作成", c.text)
+        assertEquals(null, c.ai())
+        c.focusRight()
+        c.select(1)
+        assertEquals("３回作製", c.text)
+        assertEquals("3かいさくせい" to "3回作製", c.ai())
+    }
 }
