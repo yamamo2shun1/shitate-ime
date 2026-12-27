@@ -92,7 +92,7 @@ object PhraseStore {
 
     /**
      * 保存する。できなければ例外。
-     * ファイルを読めていないか、前の復元を元に戻し終えていなくて断るときは、変えた中身を元に戻す (後の保存に混ざらないように)
+     * できなかったときは、変えた中身をファイルの中身に戻す (消したつもりの無い定型文が、後の保存で消えたりしないように)
      */
     fun save(context: Context) {
         val p = cached ?: return
@@ -107,7 +107,12 @@ object PhraseStore {
             reload(context, p)
             throw IOException(if (unread) UNREADABLE else "定型文を読み直しました。もう一度やり直してください")
         }
-        AppFiles.write(context, FILE, if (p.size == 0) null else p.serialize())
+        try {
+            AppFiles.write(context, FILE, if (p.size == 0) null else p.serialize())
+        } catch (e: Exception) {
+            reload(context, p)
+            throw e
+        }
     }
 }
 

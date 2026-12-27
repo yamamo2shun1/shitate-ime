@@ -152,6 +152,7 @@
     <string name="phrase_problem_too_long">定型文は %1$d 字までです</string>
     <string name="phrase_problem_duplicate">同じ定型文がもうあります</string>
     <string name="phrase_problem_full">定型文は %1$d 個までです</string>
+    <string name="phrase_problem_missing">この定型文は、もう一覧にありません。選び直してください</string>
 
     <!-- クリップボードの履歴と定型文 (キーボード) -->
     <string name="clip_button">クリップボードの履歴と定型文</string>

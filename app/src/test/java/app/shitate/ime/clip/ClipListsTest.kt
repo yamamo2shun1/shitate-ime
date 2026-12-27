@@ -28,12 +28,29 @@ class ClipListsTest {
         assertEquals(PhraseList.Problem.DUPLICATE, p.add("よろしくお願いします。"))
         assertEquals(PhraseList.Problem.EMPTY, p.add("  "))
         assertEquals(PhraseList.Problem.TOO_LONG, p.add("あ".repeat(PhraseList.MAX_LENGTH + 1)))
-        assertEquals(PhraseList.Problem.DUPLICATE, p.replace(0, "よろしくお願いします。"))
-        assertNull(p.replace(0, "お世話になります。"))
-        p.move(1, 0)
+        assertEquals(PhraseList.Problem.DUPLICATE, p.replace("お世話になっております。", "よろしくお願いします。"))
+        assertNull(p.replace("お世話になっております。", "お世話になります。"))
+        assertTrue(p.move("よろしくお願いします。") { 0 })
         assertEquals(listOf("よろしくお願いします。", "お世話になります。"), p.items)
-        p.removeAt(0)
+        assertTrue(p.remove("よろしくお願いします。"))
         assertEquals(listOf("お世話になります。"), p.items)
+    }
+
+    @Test fun phrasesAreFoundByText() {
+        val p = PhraseList(listOf("a", "b", "c"))
+        assertTrue(p.move("c") { it - 1 })
+        assertEquals(listOf("a", "c", "b"), p.items)
+        assertTrue(p.move("a") { it + 1 })
+        assertEquals(listOf("c", "a", "b"), p.items)
+        // 端からは、はみ出さない
+        assertTrue(p.move("c") { it - 1 })
+        assertTrue(p.move("b") { it + 1 })
+        assertEquals(listOf("c", "a", "b"), p.items)
+        // 無い文なら何も変えない
+        assertEquals(PhraseList.Problem.MISSING, p.replace("無い", "d"))
+        assertFalse(p.remove("無い"))
+        assertFalse(p.move("無い") { 0 })
+        assertEquals(listOf("c", "a", "b"), p.items)
     }
 
     @Test fun phrasesRoundTrip() {

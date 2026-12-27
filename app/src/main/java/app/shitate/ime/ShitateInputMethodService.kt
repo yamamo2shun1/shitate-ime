@@ -2227,6 +2227,7 @@ class ShitateInputMethodService : InputMethodService() {
                 PhraseList.Problem.TOO_LONG -> getString(R.string.phrase_problem_too_long, PhraseList.MAX_LENGTH)
                 PhraseList.Problem.FULL -> getString(R.string.phrase_problem_full, PhraseList.MAX_ENTRIES)
                 PhraseList.Problem.EMPTY -> getString(R.string.phrase_problem_empty)
+                PhraseList.Problem.MISSING -> getString(R.string.phrase_problem_missing)
             }
             Toast.makeText(ctx, message, Toast.LENGTH_SHORT).show()
             reloadClipPanel()

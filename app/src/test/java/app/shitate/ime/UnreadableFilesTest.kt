@@ -175,6 +175,38 @@ class UnreadableFilesTest {
         }
     }
 
+    /** 最後の定型文を消す (ファイルごと消す) のに失敗したら、一覧に戻る */
+    @Test fun failedDeletionKeepsTheLastPhrase() {
+        val p = PhraseStore.get(context)
+        ops.undeletable.add(phrases.file)
+        assertTrue(p.remove(phrases.old))
+        refused("削除") { PhraseStore.save(context) }
+        assertEquals(phrases.text, text(phrases))
+        assertEquals(listOf(phrases.old), p.items)
+        ops.undeletable.clear()
+        assertTrue(p.remove(phrases.old))
+        PhraseStore.save(context)
+        assertFalse(File(dir, phrases.file).exists())
+    }
+
+    /** 定型文の保存に続いて読み直しにも失敗したら、読めるようになるまで空とみなして保存しない */
+    @Test fun failedSaveAndReloadKeepsThePhrases() {
+        val p = PhraseStore.get(context)
+        val tmp = File(dir, "${phrases.file}.tmp").apply { mkdir(); File(this, "x").writeText("x") }
+        ops.unreadable.add(phrases.file)
+        p.add("新定型文")
+        refused("保存") { PhraseStore.save(context) }
+        tmp.deleteRecursively()
+        assertTrue(PhraseStore.unreadable(context))
+        assertEquals(emptyList<String>(), p.items)
+        refused("読めない間の保存") { PhraseStore.save(context) }
+        assertEquals(phrases.text, text(phrases))
+        ops.unreadable.clear()
+        assertFalse(PhraseStore.unreadable(context))
+        assertEquals("画面が持っている参照からも、元の中身が見える", listOf(phrases.old), p.items)
+        assertEquals(phrases.text, text(phrases))
+    }
+
     /** 1 回の確定 (対象を決める・控える・覚える) の途中で読めるようになっても、取り消すと確定の前に戻る */
     @Test fun undoAcrossRecoveryRestoresTheLearning() {
         for (step in 0..3) {
