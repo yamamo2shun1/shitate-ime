@@ -29,7 +29,7 @@ object BackupStore {
         val files = mapOf(
             Backup.LEARNING to LearningStore.require(context).serialize(),
             Backup.AI_LEARNING to AiLearningStore.require(context)?.serialize().orEmpty(),
-            Backup.USER_DICTIONARY to UserDictionaryStore.require(context).let { if (it.size == 0) "" else it.serialize() },
+            Backup.USER_DICTIONARY to UserDictionaryStore.require(context).let { if (it.isEmpty) "" else it.serialize() },
             Backup.PHRASES to PhraseStore.require(context).let { if (it.size == 0) "" else it.serialize() },
             Backup.ROMAJI to UserConfig.readUser(context, ConfigKind.ROMAJI),
             Backup.KEYMAP to UserConfig.readUser(context, ConfigKind.KEYMAP),
@@ -69,7 +69,7 @@ object BackupStore {
         val files = linkedMapOf(
             Backup.LEARNING to if (b.learning.size == 0) null else b.learning.serialize(),
             Backup.AI_LEARNING to b.aiLearning?.serialize(),
-            Backup.USER_DICTIONARY to if (b.dictionary.size == 0) null else b.dictionary.serialize(),
+            Backup.USER_DICTIONARY to if (b.dictionary.isEmpty) null else b.dictionary.serialize(),
             Backup.PHRASES to if (b.phrases.size == 0) null else b.phrases.serialize(),
             Backup.ROMAJI to c.files[Backup.ROMAJI],
             Backup.KEYMAP to c.files[Backup.KEYMAP],

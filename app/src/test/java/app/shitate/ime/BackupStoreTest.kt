@@ -122,6 +122,53 @@ class BackupStoreTest {
                 Backup.PHRASES to "新定型文\n", Backup.KEYMAP to "Direct\tF14\tToggle\n"), settings, "1.0.1")
         }.toByteArray()))
 
+    /** いまの辞書を [d] にして書き出し、辞書を空にしてから戻した辞書 */
+    private fun restoreDictionary(d: UserDictionary): UserDictionary {
+        UserDictionaryStore.replace(d)
+        UserDictionaryStore.save(context)
+        val exported = BackupStore.export(context)
+        UserDictionaryStore.replace(UserDictionary())
+        UserDictionaryStore.save(context)
+        assertFalse(File(dir, "userdict.tsv").exists())
+        BackupStore.restore(context, BackupStore.load(ByteArrayInputStream(exported)))
+        restart()
+        return UserDictionaryStore.get(context)
+    }
+
+    @Test fun packsSurviveBackupAndRestore() {
+        val d = UserDictionary().apply {
+            addPack("空"); addPack("仕事")
+            add("しん", "新", UserDictionary.Pos.NOUN, "仕事")
+            add("べつ", "別", UserDictionary.Pos.NOUN)
+        }
+        val expected = d.entries
+        val restored = restoreDictionary(d)
+        assertEquals(listOf("空", "仕事"), restored.packs)
+        assertEquals(expected, restored.entries)
+        // 語の無いパックだけでも、保存・バックアップ・復元で残る
+        val onlyPack = restoreDictionary(UserDictionary().apply { addPack("空") })
+        assertEquals(listOf("空"), onlyPack.packs)
+        assertEquals(0, onlyPack.size)
+    }
+
+    /** 前の版が画面から取り込めない大きさ (1,000,000 バイト超) でも、バックアップなら移せる */
+    @Test fun backupCarriesDictionariesBeyondTheOldImportLimit() {
+        val pack = "仕".repeat(UserDictionary.MAX_PACK)
+        val source = "#pack\t$pack\n" + (0 until UserDictionary.MAX_ENTRIES).joinToString("") {
+            "あ\t${"漢".repeat(10)}${"%04d".format(it)}\t名詞\t$pack\n"
+        }
+        assertTrue(source.toByteArray().size > 1_000_000)
+        val d = UserDictionary.parse(source).dictionary
+        val expected = d.entries
+        assertEquals(expected, restoreDictionary(d).entries)
+    }
+
+    @Test fun oldBackupHasNoPacks() {
+        BackupStore.restore(context, load())
+        assertEquals(listOf(UserDictionary.Entry("しん", "新辞書")), UserDictionaryStore.get(context).entries)
+        assertTrue(UserDictionaryStore.get(context).packs.isEmpty())
+    }
+
     private fun words() = UserDictionaryStore.get(context).entries.map { it.word }
     private fun phrases() = PhraseStore.get(context).items.toList()
     private fun history() = ClipHistoryStore.get(context).items.map { it.text }
