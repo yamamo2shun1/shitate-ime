@@ -64,6 +64,7 @@ class BackupTest {
             "keyboard_symbol_labels_alpha" to false,
             "keyboard_symbol_labels_number" to false,
             "learning" to false,
+            "ai_learning" to true,
             "keyboard_recent_symbols" to "a\tb\\c\nd",   // タブ・\・改行も戻る
             "theme" to "dark",
         )
@@ -148,5 +149,12 @@ class BackupTest {
         val name = all.indices.first { i -> Backup.LEARNING.indices.all { all.getOrNull(i + it) == Backup.LEARNING[it].code.toByte() } }
         all[name + Backup.LEARNING.length + 8] = (all[name + Backup.LEARNING.length + 8] + 1).toByte()
         assertFails(all, "壊れています")
+    }
+
+    /** AI 学習の項目は、無ければ「無い」、あって空白だけなら壊れている */
+    @Test fun blankAiLearningIsBroken() {
+        assertFalse(Backup.AI_LEARNING in read(zip(manifest(), noSettings)).files)
+        for (blank in listOf("", " \n", "\uFEFF")) assertFails(zip(manifest(), Backup.AI_LEARNING to blank.toByteArray(), noSettings), "壊れています")
+        assertFalse("ほかの項目は今までどおり無いとみなす", Backup.LEARNING in read(zip(manifest(), Backup.LEARNING to ByteArray(0), noSettings)).files)
     }
 }

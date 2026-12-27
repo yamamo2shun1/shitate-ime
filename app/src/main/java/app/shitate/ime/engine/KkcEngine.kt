@@ -1,6 +1,7 @@
 package app.shitate.ime.engine
 
 import android.content.res.AssetManager
+import app.shitate.ime.conversion.AiLearningData
 import app.shitate.ime.conversion.UserDictionary
 
 /**
@@ -9,7 +10,7 @@ import app.shitate.ime.conversion.UserDictionary
  * エンジンは 1 つのスレッドから使う前提。[complete] 以外は、同じ専用スレッドから呼ぶこと。
  * 辞書とモデルは APK の資産 (無圧縮) をそのまま使う。
  */
-class KkcEngine private constructor(private var handle: Long) {
+class KkcEngine private constructor(private var handle: Long) : AiLearner {
 
     /** 変換でモデル (shuntelligence) をどう使うか */
     enum class Mode(val value: Int) {
@@ -84,6 +85,23 @@ class KkcEngine private constructor(private var handle: Long) {
         return n
     }
 
+    // ---- AI 学習 ([AiLearningSync] から使う) ----
+
+    override fun aiLoad(data: AiLearningData?) {
+        if (handle != 0L) nativeAiLoad(handle, data?.modelTag ?: 0, data?.model, data?.words)
+    }
+
+    override fun aiOff() {
+        if (handle != 0L) nativeAiOff(handle)
+    }
+
+    override fun aiLearn(left: String, reading: String, text: String): Boolean =
+        handle != 0L && reading.isNotEmpty() && text.isNotEmpty() && nativeAiLearn(handle, left, reading, text)
+
+    override fun aiUndo(): Boolean = handle != 0L && nativeAiUndo(handle)
+
+    override fun aiExport(): AiLearningData = AiLearningData(nativeModelTag(handle), nativeAiModel(handle), nativeAiWords(handle))
+
     fun setThreads(n: Int) {
         if (handle != 0L) nativeSetThreads(handle, n)
     }
@@ -127,5 +145,12 @@ class KkcEngine private constructor(private var handle: Long) {
         @JvmStatic private external fun nativeComplete(h: Long, prefix: String, maxExtra: Int, maxOut: Int): Array<String>
         @JvmStatic private external fun nativeUserClear(h: Long)
         @JvmStatic private external fun nativeUserAddLike(h: Long, r: String, s: String, tr: String, ts: String, bonus: Int): Int
+        @JvmStatic private external fun nativeAiLoad(h: Long, tag: Int, model: FloatArray?, words: FloatArray?)
+        @JvmStatic private external fun nativeAiOff(h: Long)
+        @JvmStatic private external fun nativeAiLearn(h: Long, ctx: String, kana: String, text: String): Boolean
+        @JvmStatic private external fun nativeAiUndo(h: Long): Boolean
+        @JvmStatic private external fun nativeModelTag(h: Long): Int
+        @JvmStatic private external fun nativeAiModel(h: Long): FloatArray
+        @JvmStatic private external fun nativeAiWords(h: Long): FloatArray
     }
 }

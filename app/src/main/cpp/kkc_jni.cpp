@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "ai_learn.h"
 #include "engine.h"
 #include "pos_classes.h"
 
@@ -22,6 +23,8 @@ struct Handle {
     AAsset* lex = nullptr;
     AAsset* model = nullptr;
     kkc_engine* e = nullptr;
+    // AI 学習で、直前の 1 回を学ぶ前の中身 (モデルの分と表記ごとの点数の表)。空なら取り消せない
+    std::vector<float> undo_model, undo_words;
 };
 
 Handle* as_handle(jlong p) { return reinterpret_cast<Handle*>(p); }
@@ -53,6 +56,33 @@ struct Chars {
     ~Chars() { env->ReleaseStringChars(s, p); }
     const uint16_t* u16() const { return reinterpret_cast<const uint16_t*>(p); }
 };
+
+jfloatArray to_float_array(JNIEnv* env, const std::vector<float>& v) {
+    jfloatArray a = env->NewFloatArray(jsize(v.size()));
+    if (a) env->SetFloatArrayRegion(a, 0, jsize(v.size()), v.data());
+    return a;
+}
+
+std::vector<float> from_float_array(JNIEnv* env, jfloatArray a) {
+    std::vector<float> v(size_t(env->GetArrayLength(a)));
+    env->GetFloatArrayRegion(a, 0, jsize(v.size()), v.data());
+    return v;
+}
+
+// AI 学習の表記ごとの点数の表の個数 (ai_learn.h の config と同じ)
+constexpr int AI_WORDS = 1 << 17;
+
+std::vector<float> ai_model(kkc_engine* e) {
+    std::vector<float> v(size_t(kkc_romance_size(e)));
+    if (kkc_romance_get(e, v.data(), int(v.size())) != int(v.size())) v.clear();
+    return v;
+}
+
+std::vector<float> ai_words(kkc_engine* e) {
+    std::vector<float> v(size_t(AI_WORDS), 0.0f);
+    if (kkc_romance_table_get(e, v.data(), AI_WORDS) != AI_WORDS) v.clear();
+    return v;
+}
 
 }  // namespace
 
@@ -211,4 +241,87 @@ extern "C" JNIEXPORT jint JNICALL Java_app_shitate_ime_engine_KkcEngine_nativeUs
     if (!h) return 0;
     Chars a(env, r), b(env, s), c(env, tr), d(env, ts);
     return kkc_user_add_like(h->e, a.u16(), a.n, b.u16(), b.n, c.u16(), c.n, d.u16(), d.n, bonus);
+}
+
+// ---- AI 学習 (確定した変換から、変換の点数に上乗せする数を育てる)。どれも変換と同じスレッドで呼ぶ ----
+// ファイルの読み書きは Kotlin 側 (AiLearningStore) が行うので、ai_learn.h からは学ぶ速さなどの値 (config) だけを使う。
+
+// オンにして中身を入れる。model は今のモデルと印 (tag) と個数が合うときだけ使い、合わなければ初めの値にする。
+// words (表記ごとの点数) はモデルに依らないので引き継ぐ。どちらも null なら初めの値
+extern "C" JNIEXPORT void JNICALL Java_app_shitate_ime_engine_KkcEngine_nativeAiLoad(JNIEnv* env, jclass, jlong p, jint tag,
+                                                                                  jfloatArray model, jfloatArray words) {
+    Handle* h = as_handle(p);
+    if (!h) return;
+    kkc_romance_enable(h->e, 1);
+    kkc_romance_reset(h->e);
+    kkc_ai::config(h->e);
+    h->undo_model.clear();
+    h->undo_words.clear();
+    if (model && uint32_t(tag) == kkc_model_tag(h->e)) {
+        const std::vector<float> v = from_float_array(env, model);
+        kkc_romance_set(h->e, v.data(), int(v.size()));
+    }
+    if (words) {
+        const std::vector<float> v = from_float_array(env, words);
+        kkc_romance_table_set(h->e, v.data(), int(v.size()));
+    }
+}
+
+// オフにする (変換は、AI 学習が無いときと同じになる)
+extern "C" JNIEXPORT void JNICALL Java_app_shitate_ime_engine_KkcEngine_nativeAiOff(JNIEnv*, jclass, jlong p) {
+    Handle* h = as_handle(p);
+    if (!h) return;
+    kkc_romance_enable(h->e, 0);
+    kkc_romance_table(h->e, 0, 0.0f);
+    h->undo_model.clear();
+    h->undo_words.clear();
+}
+
+// 確定した text から 1 回学ぶ。もう 1 度変換して、そのときの候補の網で学ぶ。text がその網に無ければ学ばずに false (中身も控えも変えない)
+extern "C" JNIEXPORT jboolean JNICALL Java_app_shitate_ime_engine_KkcEngine_nativeAiLearn(JNIEnv* env, jclass, jlong p, jstring ctx,
+                                                                                       jstring kana, jstring text) {
+    Handle* h = as_handle(p);
+    if (!h) return JNI_FALSE;
+    Chars c(env, ctx), k(env, kana), t(env, text);
+    std::vector<uint16_t> out;
+    int n = 0;
+    for (size_t cap = size_t(1) << 15; cap <= (size_t(1) << 20); cap <<= 2) {
+        out.assign(cap, 0);
+        n = kkc_convert(h->e, c.u16(), c.n, k.u16(), k.n, 10, 1, out.data(), int(out.size()));
+        if (n >= 0) break;
+    }
+    if (n <= 0) return JNI_FALSE;
+    std::vector<float> model = ai_model(h->e), words = ai_words(h->e);
+    float loss = 0;
+    if (model.empty() || words.empty() || kkc_romance_learn(h->e, t.u16(), t.n, &loss) != 1) return JNI_FALSE;
+    h->undo_model.swap(model);
+    h->undo_words.swap(words);
+    return JNI_TRUE;
+}
+
+// 直前の 1 回を学ぶ前に戻す (1 度だけ)。控えが無ければ false
+extern "C" JNIEXPORT jboolean JNICALL Java_app_shitate_ime_engine_KkcEngine_nativeAiUndo(JNIEnv*, jclass, jlong p) {
+    Handle* h = as_handle(p);
+    if (!h || h->undo_model.empty() || h->undo_words.empty()) return JNI_FALSE;
+    kkc_romance_set(h->e, h->undo_model.data(), int(h->undo_model.size()));
+    kkc_romance_table_set(h->e, h->undo_words.data(), int(h->undo_words.size()));
+    h->undo_model.clear();
+    h->undo_words.clear();
+    return JNI_TRUE;
+}
+
+// いまのモデルの印と、育てた中身 (モデルの分・表記ごとの点数の表)
+extern "C" JNIEXPORT jint JNICALL Java_app_shitate_ime_engine_KkcEngine_nativeModelTag(JNIEnv*, jclass, jlong p) {
+    Handle* h = as_handle(p);
+    return h ? jint(kkc_model_tag(h->e)) : 0;
+}
+
+extern "C" JNIEXPORT jfloatArray JNICALL Java_app_shitate_ime_engine_KkcEngine_nativeAiModel(JNIEnv* env, jclass, jlong p) {
+    Handle* h = as_handle(p);
+    return to_float_array(env, h ? ai_model(h->e) : std::vector<float>());
+}
+
+extern "C" JNIEXPORT jfloatArray JNICALL Java_app_shitate_ime_engine_KkcEngine_nativeAiWords(JNIEnv* env, jclass, jlong p) {
+    Handle* h = as_handle(p);
+    return to_float_array(env, h ? ai_words(h->e) : std::vector<float>());
 }

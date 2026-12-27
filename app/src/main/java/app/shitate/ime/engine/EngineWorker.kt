@@ -1,5 +1,7 @@
 package app.shitate.ime.engine
 
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import app.shitate.ime.BuildConfig
 import app.shitate.ime.conversion.Conversion
@@ -20,7 +22,7 @@ import java.util.concurrent.TimeUnit
  *
  * [openEngine] はエンジンを開く (開けなければ null)。専用のスレッドで呼ぶ
  */
-class EngineWorker(private val openEngine: () -> KkcEngine?) : Conversion.Converter {
+class EngineWorker(private val openEngine: () -> KkcEngine?) : Conversion.Converter, AiLearningSync.Worker {
     private val executor: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "kkc-engine") }
     private var engine: KkcEngine? = null   // 専用スレッドからだけ触る
 
@@ -40,8 +42,9 @@ class EngineWorker(private val openEngine: () -> KkcEngine?) : Conversion.Conver
      * 読みを文として変換し、1 位の候補を文節に分ける。
      * keys / spanEnd は打ったキーの並び (読みと長さが合うときだけ使う)
      */
-    override fun convertPhrases(left: String, reading: String, right: String, keys: String, spanEnd: IntArray): List<Phrase> =
-        call(emptyList()) { e ->
+    override fun convertPhrases(left: String, reading: String, right: String, keys: String, spanEnd: IntArray): List<Phrase> {
+        val asked = System.nanoTime()
+        return call(emptyList()) { e ->
             val t0 = System.nanoTime()
             val r = convertTop(
                 prepare = {
@@ -51,10 +54,11 @@ class EngineWorker(private val openEngine: () -> KkcEngine?) : Conversion.Conver
                 convert = { max -> e.convert(left.takeLast(LEFT_CONTEXT), reading, max = max) },
             )
             val phrases = phrasesOf(reading, r) { posClass(it) }
-            // 読みと変換の結果 (打った内容) はログに出さない。デバッグ版でだけ、かかった時間を出す
-            if (BuildConfig.DEBUG) Log.d(TAG, "変換 (%.1f ms)".format((System.nanoTime() - t0) / 1e6))
+            // 読みと変換の結果 (打った内容) はログに出さない。デバッグ版でだけ、かかった時間 (と、前の処理を待った時間) を出す
+            if (BuildConfig.DEBUG) Log.d(TAG, "変換 (%.1f ms、待ち %.1f ms)".format((System.nanoTime() - t0) / 1e6, (t0 - asked) / 1e6))
             phrases
         }
+    }
 
     /** 読みを 1 つの文節として変換した候補 (良い順) */
     override fun convertSegment(left: String, reading: String, right: String): List<String> =
@@ -88,6 +92,33 @@ class EngineWorker(private val openEngine: () -> KkcEngine?) : Conversion.Conver
 
     /** 予測: 読みが [prefix] で始まる辞書の語 (よく使う順) を引いて結果を待つ (メインスレッド以外から呼ぶ)。まだ開けていないときは空 */
     fun completeNow(prefix: String, max: Int): List<String> = call(emptyList()) { e -> e.complete(prefix, max) }
+
+    // ---- AI 学習 ([AiLearningSync]) ----
+
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+
+    override fun submit(block: (AiLearner) -> Unit) {
+        try {
+            executor.execute {
+                val e = engine ?: return@execute
+                val t0 = System.nanoTime()
+                try {
+                    block(e)
+                } catch (t: Exception) {
+                    Log.w(TAG, "AI 学習の処理ができませんでした: $t")
+                }
+                if (BuildConfig.DEBUG) Log.d(TAG, "AI 学習の処理 (%.1f ms)".format((System.nanoTime() - t0) / 1e6))
+            }
+        } catch (_: RejectedExecutionException) {
+            // 閉じた後 (IME の終わり) は何もしない
+        }
+    }
+
+    override fun <T : Any> await(block: (AiLearner) -> T?): T? = call(null) { e -> block(e) }
+
+    override fun postMain(block: () -> Unit) {
+        mainHandler.post(block)
+    }
 
     /** 専用のスレッドで [block] を動かして結果を待つ。まだ開けていない・時間切れ・閉じた後のときは [default] */
     private fun <T> call(default: T, timeoutMs: Long = 2000, block: (KkcEngine) -> T): T {
@@ -143,7 +174,7 @@ class EngineWorker(private val openEngine: () -> KkcEngine?) : Conversion.Conver
         private const val TAG = "ShitateEngine"
 
         /** 変換に使う左の文脈 (カーソルの前の文) と右の文脈 (後ろの文) の字数 */
-        private const val LEFT_CONTEXT = 40
+        const val LEFT_CONTEXT = 40
         private const val RIGHT_CONTEXT = 80
 
         /** 文節の候補の数 */

@@ -155,4 +155,29 @@ class LearningTest {
         assertFalse(l.forgetCompletion("", "学生"))
         assertTrue(l.contains("がくせい"))
     }
+
+    /** AI 学習を使うとき: 覚えた表記の中にエンジンの 1 位があればそれ、無ければ最後に選んだもの */
+    @Test fun engineTopWinsOnlyAmongLearned() {
+        val l = Learning()
+        assertEquals(null, l.top("さくせい", "作成"))
+        l.record("さくせい", "作製", 1)
+        assertEquals("作製", l.top("さくせい", "作成"))
+        l.record("さくせい", "作成", 2)
+        l.record("さくせい", "作製", 3)
+        assertEquals("作製", l.top("さくせい"))
+        assertEquals("作成", l.top("さくせい", "作成"))
+        assertEquals("作製", l.top("さくせい", "鑿井"))
+        assertEquals(listOf("作成", "作製", "鑿井"), l.order("さくせい", listOf("鑿井", "作成"), "作成"))
+        assertEquals(listOf("作製", "作成", "鑿井"), l.order("さくせい", listOf("鑿井", "作成")))
+        // 頭の語では、英数記号だけのものは除いたまま
+        l.record("ころん", "転ん", 1)
+        l.record("ころん", "：", 2)
+        assertEquals("転ん", l.topForHead("ころん", "："))
+        assertEquals("転ん", l.topForHead("ころん", "転ん"))
+    }
+
+    @Test fun aiLearnableSurfaces() {
+        for (s in listOf("作製", "かな", "カナ", "2026年")) assertEquals(s, true, Learning.aiLearnable(s))
+        for (s in listOf("", "：", ":", "2026", "ＡＢＣ", "ｶﾅ", "ｶﾅと")) assertEquals(s, false, Learning.aiLearnable(s))
+    }
 }

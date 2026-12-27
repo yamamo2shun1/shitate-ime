@@ -28,8 +28,8 @@ import app.shitate.ime.keyboard.KeyboardPrefs
  * - 画面のキーボードの配色と高さ・上下左右の字を出す面・広い画面での置き場所、候補の帯の字の大きさ ([KeyboardAppearanceActivity]) を開く
  * - 画面のキーボードの、押したキーの上下左右の字の表示とキーの振動・音、変換中の ↵ の確定の範囲 ([KeyboardPrefs]) を切り替える
  * - 画面の明るさ ([AppTheme]) を選ぶ
- * - 変換の学習 ([LearningStore]) を使うかを切り替え、覚えた中身を消す
- * - 学習・ユーザー辞書・定型文・ローマ字テーブルとキーバインド設定・設定のバックアップ ([BackupStore]) を書き出す・戻す
+ * - 変換の学習 ([LearningStore]) と AI 学習 ([AiLearningStore]) を使うかを切り替え、覚えた中身を消す
+ * - 学習・AI 学習・ユーザー辞書・定型文・ローマ字テーブルとキーバインド設定・設定のバックアップ ([BackupStore]) を書き出す・戻す
  * - ライセンス ([LicenseActivity]) とバージョンを表示し、プライバシーポリシー (サイトの privacy.html) をブラウザで開く
  *
  * システムの「画面キーボード」の設定 (method.xml の settingsActivity) からも開く。
@@ -125,14 +125,17 @@ class SettingsActivity : ThemedActivity() {
         ui.switchRow(learning, getString(R.string.menu_learning), getString(R.string.menu_learning_desc), LearningStore.isEnabled(this)) {
             saveSetting { LearningStore.setEnabled(this, it) }
         }
-        val learningUnreadable = LearningStore.unreadable(this)
+        ui.switchRow(learning, getString(R.string.menu_ai_learning), getString(R.string.menu_ai_learning_desc), AiLearningStore.isOn(this)) {
+            saveSetting { AiLearningStore.setEnabled(this, it) }
+        }
+        val learningUnreadable = LearningStore.unreadable(this) || AiLearningStore.unreadable(this)
         ui.row(learning, getString(R.string.menu_learning_reset),
             getString(if (learningUnreadable) R.string.menu_learning_reset_unreadable else R.string.menu_learning_reset_desc),
             titleColor = getColor(if (isNight) R.color.ui_danger_night else R.color.ui_danger)) {
             AlertDialog.Builder(this)
                 .setMessage(R.string.menu_learning_reset_confirm)
                 .setPositiveButton(R.string.menu_learning_reset_ok) { _, _ ->
-                    if (clearing { LearningStore.clear(this) }) {
+                    if (clearing { AiLearningStore.clear(this); LearningStore.clear(this) }) {
                         Toast.makeText(this, R.string.menu_learning_reset_done, Toast.LENGTH_SHORT).show()
                         // 「読めません」の説明を出し直す
                         if (learningUnreadable) recreate()
@@ -311,6 +314,7 @@ class SettingsActivity : ThemedActivity() {
             has(app.shitate.ime.backup.Backup.ROMAJI),
             has(app.shitate.ime.backup.Backup.KEYMAP),
             c.settings.size,
+            getString(if (loaded.aiLearning != null) R.string.backup_present else R.string.backup_ai_absent),
         )
         AlertDialog.Builder(this)
             .setTitle(R.string.menu_backup_import)

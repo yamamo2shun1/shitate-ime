@@ -21,6 +21,16 @@ data class Phrase(val reading: String, val surface: String) {
         return this
     }
 
+    /** エンジンが変換した表記か (変換できず、読みを代わりに入れたものは false。比べるとき (equals) には入れない) */
+    var converted: Boolean = true
+        private set
+
+    /** エンジンが変換できず、読みを代わりに入れた印を付ける */
+    fun asFallback(): Phrase {
+        converted = false
+        return this
+    }
+
     /** 付属語の表記 (無ければ空) */
     val tail: String get() = surface.substring(headSurface)
 }
