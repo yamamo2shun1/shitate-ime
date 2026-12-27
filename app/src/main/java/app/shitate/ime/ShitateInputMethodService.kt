@@ -476,6 +476,8 @@ class ShitateInputMethodService : InputMethodService() {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         // 欄が始まる前に、渡した文字が欄に入った知らせが来る
         if (passthrough) passedKeys.moved(oldSelStart, oldSelEnd, newSelStart, newSelEnd)
+        // 文字列を選んだ: 次に消すか打つと、選んだ分が消える (何字かは分からない)
+        if (newSelStart != newSelEnd) unknownWords.deleted(null)
         // 入力中・変換中にカーソルが変換前の文字列の外へ動いた (画面をタップしたなど): 見えているまま確定扱いにする。
         // 変換前の文字列が無い (candidatesStart < 0) 知らせは見ない: 確定 (commitText) の直後に次の文字を打つと、
         // 確定のときの古い知らせが新しい入力の後に届き、打ちかけの「k」などを確定してしまうため
@@ -746,9 +748,14 @@ class ShitateInputMethodService : InputMethodService() {
     /** キーをアプリに渡す。直接入力なら、英単語の予測のために打ったキーを見ておく */
     private fun passKey(state: ImeState, keyCode: Int, event: KeyEvent): Boolean {
         if (state == ImeState.DIRECT) noteDirectKey(keyCode, event)
-        when (keyCode) {
-            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> beforeEnter()
-            in CURSOR_KEYS -> unknownWords.clear()
+        when {
+            keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER -> beforeEnter()
+            keyCode in CURSOR_KEYS -> unknownWords.clear()
+            keyCode == KeyEvent.KEYCODE_DEL && event.hasNoModifiers() -> unknownWords.deleted(1)
+            // Ctrl+⌫・切り取り・元に戻すなど、何字消えるか分からないキー
+            keyCode == KeyEvent.KEYCODE_DEL || keyCode == KeyEvent.KEYCODE_CUT ||
+                (keyCode == KeyEvent.KEYCODE_FORWARD_DEL && !event.hasNoModifiers()) ||
+                ((event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) && !KeyEvent.isModifierKey(keyCode)) -> unknownWords.deleted(null)
             else -> unknownWords.unsure()
         }
         return super.onKeyDown(keyCode, event)
@@ -1235,11 +1242,16 @@ class ShitateInputMethodService : InputMethodService() {
         val before = ic.getTextBeforeCursor(u.text.length, 0)?.toString().orEmpty()
         if (!ic.getSelectedText(0).isNullOrEmpty()) return false
         when {
-            before == u.text -> ic.deleteSurroundingText(u.text.length, 0)
-            BracketPairs.isInside(u.text, before, ic.getTextAfterCursor(1, 0)?.toString().orEmpty()) -> ic.deleteSurroundingText(1, 1)
+            before == u.text -> {
+                ic.deleteSurroundingText(u.text.length, 0)
+                unknownWords.deleted(UnknownWords.length(u.text))
+            }
+            BracketPairs.isInside(u.text, before, ic.getTextAfterCursor(1, 0)?.toString().orEmpty()) -> {
+                ic.deleteSurroundingText(1, 1)
+                unknownWords.deleted(1)
+            }
             else -> return false
         }
-        unknownWords.unsure()
         composer.restore(u.composer)
         u.learning?.let { if (LearningStore.restore(it)) scheduleSaveLearning() }
         u.aiLearned?.let {
@@ -1271,19 +1283,21 @@ class ShitateInputMethodService : InputMethodService() {
                 return true
             }
             // 選んでいる文字列は、変換前の文字列を出すと置き換わる
+            unknownWords.deleted(null)
         } else {
             val before = ic.getTextBeforeCursor(RECONVERT_LOOKBACK, 0)?.toString().orEmpty()
             val last = history.lastBefore(before)
             if (last != null) {
                 reading = last.reading
                 ic.deleteSurroundingText(last.surface.length, 0)
+                unknownWords.deleted(UnknownWords.length(last.surface))
             } else {
                 val after = ic.getTextAfterCursor(1, 0)?.toString().orEmpty()
                 reading = history.lastAround(before, after)?.reading ?: return false
                 ic.deleteSurroundingText(1, 1)
+                unknownWords.deleted(1)
             }
         }
-        unknownWords.unsure()
         composer.setKana(reading)
         predictions = Predictions.EMPTY
         showComposing()
@@ -2141,7 +2155,7 @@ class ShitateInputMethodService : InputMethodService() {
             FlickKeyboardView.ActionKey.BACKSPACE -> when (state) {
                 ImeState.COMPOSITION, ImeState.CONVERSION -> perform(state, KeyAction.BACKSPACE)
                 else -> {
-                    unknownWords.unsure()
+                    unknownWords.deleted(1)
                     sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
                 }
             }

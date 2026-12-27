@@ -43,9 +43,9 @@ class UnknownWordsTest {
         insert(s)
     }
 
-    /** ⌫ を [n] 回アプリに渡す */
-    private fun delete(n: Int) {
-        words.unsure()
+    /** ⌫ を [n] 回アプリに渡す。[known] でなければ、何字消えたか分からないキー (Ctrl+⌫・切り取りなど) で消す */
+    private fun delete(n: Int, known: Boolean = true) {
+        if (known) repeat(n) { words.deleted(1) } else words.deleted(null)
         text = text.removeRange(cursor - n, cursor)
         cursor -= n
     }
@@ -379,6 +379,61 @@ class UnknownWordsTest {
         delete(4)
         enter()
         assertFound()
+    }
+
+    /** 同じ行のくり返しでは、改行まで消すと、カーソルの前の文が消す前と同じになる。消した字数と合わなければ数えない */
+    @Test fun deletingIntoARepeatedLineIsNotCounted() {
+        val lines = "鳥月空\n".repeat(14)
+        fun second(deletes: Int, known: Boolean, retype: Boolean) {
+            leave()
+            found.clear()
+            insert(lines)
+            commit("とり/鳥")
+            commit("つき/月")
+            commit("そら/空")
+            enter()
+            assertFound("鳥月空")
+            commit("とり/鳥")
+            commit("つき/月")
+            commit("そら/空")
+            if (deletes > 0) delete(deletes, known)
+            // Enter で確かめる場合と、次の変換の確定で確かめる場合
+            if (retype) commit("と/と") else enter()
+        }
+        for (retype in listOf(false, true)) {
+            for (known in listOf(true, false)) for (n in 3..12) {
+                second(n, known, retype)
+                assertFound()
+            }
+            second(0, true, retype)
+            assertFound(*if (retype) emptyArray() else arrayOf("鳥月空"))
+            // 末尾の 1 字を ⌫ で消したら、残った語を数える。何字消えたか分からなければ数えない
+            second(1, true, false)
+            assertFound("鳥月")
+            second(1, false, false)
+            assertFound()
+        }
+    }
+
+    /** 入力欄の頭まで見えていれば、何字消えたか分からなくても、残った語が分かる */
+    @Test fun unknownDeletionIsCheckedWhenTheWholeFieldIsVisible() {
+        commit("とり/鳥", "つき/月", "そら/空")
+        delete(1, known = false)
+        enter()
+        assertFound("鳥月")
+        // 長い文では、消した字数と合うときだけ数える (拡張漢字も 1 回で消える)
+        val long = "きのう見た長い文章の続きをここに書いておくので、窓の字数より長くなっています。"
+        for (known in listOf(true, false)) {
+            leave()
+            insert(long)
+            commit("とり/鳥", "つき/月", "しか/𠮟")
+            if (known) words.deleted(1) else words.deleted(null)
+            text = text.removeRange(cursor - 2, cursor)
+            cursor -= 2
+            commit("そら/空")
+            enter()
+            assertFound(*if (known) arrayOf("鳥月空") else emptyArray())
+        }
     }
 
     /** 照らし合わせる範囲から語が外れたら、残っているか分からないので数えない */

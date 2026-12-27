@@ -30,6 +30,9 @@ class UnknownWords {
     /** 集めたものが入力欄に残っているか分からない (キーをアプリに渡した・確定を取り消したなど) */
     private var doubtful = false
 
+    /** 前に確かめてから、集めたものの後ろから消した字数 (拡張漢字も 1 字)。分からなければ null */
+    private var deleted: Int? = 0
+
     private var version = 0
 
     fun clear() {
@@ -37,6 +40,7 @@ class UnknownWords {
         base = ""
         joinedAfter = false
         doubtful = false
+        deleted = 0
     }
 
     /**
@@ -73,6 +77,16 @@ class UnknownWords {
     /** 集めたものが残っているか分からなくなった。次の変換の確定か Enter で確かめられるまで、数えない */
     fun unsure() {
         doubtful = pieces.isNotEmpty()
+    }
+
+    /**
+     * カーソルの前の [count] 字を消した (⌫ をアプリに渡した・確定を取り消したなど)。何字か分からなければ null (Ctrl+⌫・選んだ文字列を消したなど)。
+     * 同じ行のくり返しでは、消した後の文が消す前と同じに見えることがあるので、字数も照らす
+     */
+    fun deleted(count: Int?) {
+        if (pieces.isEmpty()) return
+        unsure()
+        deleted = deleted?.let { n -> count?.let { n + it } }
     }
 
     /** 集めたものが無いか (無ければ、Enter の前にカーソルの前の文を読まなくてよい) */
@@ -113,10 +127,12 @@ class UnknownWords {
      * 合わない・合い方が 1 つに決まらない・カーソルを動かしただけ (消えたはずの断片が [after] にある) なら捨てる
      */
     private fun confirm(before: String, after: String) {
+        val count = deleted
         doubtful = false
+        deleted = 0
         if (pieces.isEmpty()) return
         val all = base + pieces.joinToString("") { it.surface }
-        val (start, end) = align(before, all) ?: return clear()
+        val (start, end) = align(before, all, count) ?: return clear()
         val extra = before.substring(end - start)
         var n = 0
         var at = base.length
@@ -138,9 +154,10 @@ class UnknownWords {
     /**
      * [before] が、[all] (直前の文と集めたもの) のどこから見えているかと、どこまで残っているか。直前の文が変わっていれば null。
      * 入力欄の頭まで見えていれば、頭から比べる。そうでなければ、消した分と後から入った分だけずれるので、合う所を探す:
+     * 終わりから消えた字数が [deleted] と同じ合い方だけを見る (同じ行のくり返しで、別の行と取り違えない。字数が分からなければ null)。
      * 後から入った文字の無い合い方を先に見て、2 つ以上あれば (同じ字の繰り返しなど) 決められないので null
      */
-    private fun align(before: String, all: String): Pair<Int, Int>? {
+    private fun align(before: String, all: String, deleted: Int?): Pair<Int, Int>? {
         fun end(start: Int): Int {
             var n = 0
             while (n < before.length && start + n < all.length && before[n] == all[start + n]) n++
@@ -150,7 +167,9 @@ class UnknownWords {
             val end = end(0)
             return if (base.length < WINDOW && end >= base.length) 0 to end else null
         }
-        val found = all.indices.map { it to end(it) }.filter { (start, end) -> end >= base.length && end - start >= minOf(EVIDENCE, all.length) }
+        val found = all.indices.map { it to end(it) }.filter { (start, end) ->
+            end >= base.length && end - start >= minOf(EVIDENCE, all.length) && all.codePointCount(end, all.length) == deleted
+        }
         val exact = found.filter { (start, end) -> end - start == before.length }
         return exact.ifEmpty { found }.singleOrNull()
     }
