@@ -49,7 +49,7 @@ class PhrasesActivity : ThemedActivity() {
         val root = ui.column()
         ui.applySystemBars(root, extra = ui.dp(SettingsUi.PAGE_PAD))
         ui.note(root, getString(R.string.phrases_help), top = 0)
-        root.addView(ui.button(getString(R.string.phrases_add)) { if (ready(R.string.settings_save_failed)) showEditor(-1) },
+        root.addView(ui.button(getString(R.string.phrases_add)) { if (ready(R.string.settings_save_failed)) showEditor(null) },
             LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = ui.dp(16) })
         status = ui.note(root, "", top = 16)
         (status.layoutParams as LinearLayout.LayoutParams).bottomMargin = ui.dp(8)
@@ -76,7 +76,7 @@ class PhrasesActivity : ThemedActivity() {
             clipToOutline = true
             divider = ColorDrawable(getColor(R.color.ui_divider))
             dividerHeight = maxOf(1, ui.dp(1) / 2)
-            setOnItemClickListener { _, _, i, _ -> showEditor(i) }
+            setOnItemClickListener { _, _, i, _ -> showEditor(this@PhrasesActivity.adapter.getItem(i)) }
             setOnItemLongClickListener { _, v, i, _ ->
                 showMoveMenu(v, i)
                 true
@@ -163,7 +163,7 @@ class PhrasesActivity : ThemedActivity() {
             .show()
     }
 
-    /** 保存して一覧を出し直す。保存できなければ理由を出して false */
+    /** 保存して一覧を出し直す。保存できなければ (変えた中身は元に戻る) 理由を出して false */
     private fun persist(): Boolean {
         val saved = try {
             PhraseStore.save(this)
@@ -176,11 +176,10 @@ class PhrasesActivity : ThemedActivity() {
         return saved
     }
 
-    // ---- 追加・直し・削除・並べ替え ----
+    // ---- 追加・直し・削除・並べ替え (一覧に出ている文で指す。読み直すと番号がずれることがある) ----
 
-    /** 追加 ([i] < 0) か直し ([i] 番目を差し替える) の窓を出す */
-    private fun showEditor(i: Int) {
-        val old = phrases.items.getOrNull(i)
+    /** 追加 ([old] が null) か直し ([old] を差し替える) の窓を出す */
+    private fun showEditor(old: String?) {
         val pad = dp(16)
         val text = EditText(this).apply {
             hint = getString(R.string.phrases_hint)
@@ -199,48 +198,54 @@ class PhrasesActivity : ThemedActivity() {
             .setView(form)
             .setPositiveButton(R.string.dict_register, null)
             .setNegativeButton(android.R.string.cancel, null)
-        if (old != null) builder.setNeutralButton(R.string.dict_delete) { _, _ -> confirmDelete(i) }
+        if (old != null) builder.setNeutralButton(R.string.dict_delete) { _, _ -> confirmDelete(old) }
         val dialog = builder.show()
         // 登録できないときは窓を閉じずに理由を出す
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            if (!ready(R.string.settings_save_failed)) return@setOnClickListener
             val s = text.text.toString()
-            val problem = if (old == null) phrases.add(s) else phrases.replace(i, s)
+            val problem = if (old == null) phrases.add(s) else phrases.replace(old, s)
             if (problem != null) {
                 Toast.makeText(this, problemText(problem), Toast.LENGTH_LONG).show()
-            } else {
-                persist()
+            } else if (persist()) {
+                // 保存できなければ中身は元に戻るので、窓を残してやり直せるようにする
                 dialog.dismiss()
             }
         }
     }
 
-    private fun confirmDelete(i: Int) {
-        val s = phrases.items.getOrNull(i) ?: return
+    private fun confirmDelete(s: String) {
         AlertDialog.Builder(this)
             .setMessage(getString(R.string.phrases_delete_confirm, s))
             .setPositiveButton(R.string.dict_delete) { _, _ ->
-                phrases.removeAt(i)
-                persist()
+                change { phrases.remove(s) }
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 
-    /** 長押し: 先頭へ・上へ・下へ */
+    /** 読み直してから [edit] で変えて保存する。変える文がもう無ければ ([edit] が false)、保存せずに理由を出す */
+    private fun change(edit: () -> Boolean) {
+        if (!ready(R.string.settings_save_failed)) return
+        if (edit()) persist() else Toast.makeText(this, problemText(PhraseList.Problem.MISSING), Toast.LENGTH_LONG).show()
+    }
+
+    /** 長押し: 先頭へ・上へ・下へ ([i] は一覧に出ている位置) */
     private fun showMoveMenu(anchor: View, i: Int) {
+        val s = adapter.getItem(i) ?: return
         PopupMenu(this, anchor).apply {
             if (i > 0) {
                 menu.add(0, MOVE_TOP, 0, R.string.phrases_move_top)
                 menu.add(0, MOVE_UP, 1, R.string.phrases_move_up)
             }
-            if (i < phrases.size - 1) menu.add(0, MOVE_DOWN, 2, R.string.phrases_move_down)
+            if (i < adapter.count - 1) menu.add(0, MOVE_DOWN, 2, R.string.phrases_move_down)
             setOnMenuItemClickListener {
-                when (it.itemId) {
-                    MOVE_TOP -> phrases.move(i, 0)
-                    MOVE_UP -> phrases.move(i, i - 1)
-                    MOVE_DOWN -> phrases.move(i, i + 1)
+                val to: (Int) -> Int = when (it.itemId) {
+                    MOVE_TOP -> { _ -> 0 }
+                    MOVE_UP -> { at -> at - 1 }
+                    else -> { at -> at + 1 }
                 }
-                persist()
+                change { phrases.move(s, to) }
                 true
             }
         }.show()
@@ -251,6 +256,7 @@ class PhrasesActivity : ThemedActivity() {
         PhraseList.Problem.TOO_LONG -> getString(R.string.phrase_problem_too_long, PhraseList.MAX_LENGTH)
         PhraseList.Problem.DUPLICATE -> getString(R.string.phrase_problem_duplicate)
         PhraseList.Problem.FULL -> getString(R.string.phrase_problem_full, PhraseList.MAX_ENTRIES)
+        PhraseList.Problem.MISSING -> getString(R.string.phrase_problem_missing)
     }
 
     // ---- ファイルの読み込みと書き出し ----

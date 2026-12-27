@@ -5,6 +5,7 @@ import android.content.ContextWrapper
 import android.content.SharedPreferences
 import app.shitate.ime.backup.Backup
 import app.shitate.ime.backup.RestoreTransaction
+import app.shitate.ime.clip.PhraseList
 import app.shitate.ime.config.ConfigKind
 import app.shitate.ime.config.UserConfig
 import app.shitate.ime.conversion.AiLearningData
@@ -572,7 +573,7 @@ class BackupStoreTest {
         leavePending()
         dict.remove(dict.entries.single())
         try { UserDictionaryStore.save(context); fail("断らなかった") } catch (e: IOException) { }
-        list.removeAt(0)
+        list.remove("旧定型文")
         try { PhraseStore.save(context); fail("断らなかった") } catch (e: IOException) { }
         // 画面が持っている参照からも、元の中身が見える
         assertEquals(listOf("旧辞書"), dict.entries.map { it.word })
@@ -680,6 +681,88 @@ class BackupStoreTest {
             assertEquals("$i", entries, UserDictionaryStore.get(context).entries)
             UserDictionaryStore.setField("cached", dict)
         }
+    }
+
+    /** 定型文を [items] だけにして保存し、画面が持つのと同じ参照を返す */
+    private fun startWithPhrases(vararg items: String): PhraseList {
+        PhraseStore.replace(PhraseList(items.toList()))
+        PhraseStore.save(context)
+        return PhraseStore.get(context)
+    }
+
+    /** 定型文を書けないようにして [change] をし、保存が失敗して、前のファイルが残ることを確かめる */
+    private fun failToSavePhrases(change: (PhraseList) -> Unit) {
+        val before = File(dir, "phrases.txt").readText()
+        val tmp = File(dir, "phrases.txt.tmp").apply { mkdir(); File(this, "x").writeText("x") }
+        change(PhraseStore.get(context))
+        try { PhraseStore.save(context); fail("失敗しなかった") } catch (e: IOException) { }
+        tmp.deleteRecursively()
+        assertEquals(before, File(dir, "phrases.txt").readText())
+    }
+
+    /** 保存して起動し直した後の定型文 */
+    private fun savedPhrases(): List<String> {
+        PhraseStore.save(context)
+        assertNull(dir.listFiles()!!.firstOrNull { it.name.endsWith(".tmp") })
+        restart()
+        return phrases()
+    }
+
+    /** 定型文の保存に失敗したら、後の別の操作の保存で確定しない */
+    @Test fun failedPhraseChangesAreNotSavedLater() {
+        val changes = mapOf<String, (PhraseList) -> Unit>(
+            "削除" to { assertTrue(it.remove("二")) },
+            "直し" to { assertNull(it.replace("二", "に")) },
+            "並べ替え" to { assertTrue(it.move("三") { 0 }) },
+            "追加" to { assertNull(it.add("四")) },
+            "読み込み" to { assertEquals(2, it.merge(PhraseList(listOf("五", "六")))) },
+        )
+        for ((name, change) in changes) {
+            val held = startWithPhrases("一", "二", "三")
+            failToSavePhrases(change)
+            assertEquals("画面が持っている参照からも、元の中身が見える: $name", listOf("一", "二", "三"), held.items)
+            assertFalse(name, PhraseStore.unreadable(context))
+            assertNull(held.add("別"))
+            assertEquals(name, listOf("一", "二", "三", "別"), savedPhrases())
+        }
+    }
+
+    @Test fun failedPhraseCanBeAddedAgain() {
+        val held = startWithPhrases("一")
+        failToSavePhrases { assertNull(it.add("二")) }
+        assertNull("登録済みとは言わない", held.add("二"))
+        assertEquals(listOf("一", "二"), savedPhrases())
+    }
+
+    /** 改行の形だけが違う文は、読み直すと 1 つにまとまって番号がずれる。それでも、選んだ文だけを変える */
+    @Test fun retriedPhraseChangesHitTheSamePhrase() {
+        val lf = "A\nB"
+        val crlf = "A\r\nB"
+        val expected = mapOf<(PhraseList) -> Unit, List<String>>(
+            { p: PhraseList -> assertNull(p.replace("C", "C2")) } to listOf(lf, "C2", "D"),
+            { p: PhraseList -> assertTrue(p.remove("C")) } to listOf(lf, "D"),
+            { p: PhraseList -> assertTrue(p.move("C") { 0 }) } to listOf("C", lf, "D"),
+            { p: PhraseList -> assertTrue(p.move("C") { it - 1 }) } to listOf("C", lf, "D"),
+            { p: PhraseList -> assertTrue(p.move("C") { it + 1 }) } to listOf(lf, "D", "C"),
+        )
+        for ((change, after) in expected) {
+            // 同じ操作のやり直しと、別の操作 (クリップボードからの追加) が失敗した後の操作
+            for (failed in listOf(change, { p: PhraseList -> assertNull(p.add("別")) })) {
+                val held = startWithPhrases(lf, crlf, "C", "D")
+                failToSavePhrases(failed)
+                assertEquals(listOf(lf, "C", "D"), held.items)
+                change(held)
+                assertEquals(after, savedPhrases())
+            }
+        }
+
+        // まとまって無くなった文は、ほかの文を変えずに断る
+        val held = startWithPhrases(lf, crlf, "C", "D")
+        failToSavePhrases { assertNull(it.replace(crlf, "E")) }
+        assertEquals(PhraseList.Problem.MISSING, held.replace(crlf, "E"))
+        assertFalse(held.remove(crlf))
+        assertFalse(held.move(crlf) { 0 })
+        assertEquals(listOf(lf, "C", "D"), held.items)
     }
 
     // ---- 上下左右の字の選び方の引き継ぎ ----

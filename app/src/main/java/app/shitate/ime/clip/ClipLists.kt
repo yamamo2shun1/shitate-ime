@@ -58,7 +58,8 @@ class PhraseList(items: List<String> = emptyList()) {
     val items: List<String> get() = list
     val size: Int get() = list.size
 
-    enum class Problem { EMPTY, TOO_LONG, DUPLICATE, FULL }
+    /** 足せない・直せない理由。[MISSING] は、直す元の文がもう無い */
+    enum class Problem { EMPTY, TOO_LONG, DUPLICATE, FULL, MISSING }
 
     fun contains(text: String): Boolean = text in list
 
@@ -71,25 +72,28 @@ class PhraseList(items: List<String> = emptyList()) {
         return null
     }
 
-    /** [i] 番目を [text] に替える。替えられなければ理由 */
-    fun replace(i: Int, text: String): Problem? {
-        if (i !in list.indices) return Problem.EMPTY
+    // 直し・削除・並べ替えは、番号ではなく文で指す。ファイルを読み直すと ([resetTo])、改行の形だけが違う文が 1 つにまとまって番号がずれるため
+
+    /** [old] を [text] に替える (並びの位置はそのまま)。替えられなければ理由 (そのときは何も変えない) */
+    fun replace(old: String, text: String): Problem? {
+        val i = list.indexOf(old)
+        if (i < 0) return Problem.MISSING
         check(text)?.let { return it }
         if (list.indexOf(text).let { it >= 0 && it != i }) return Problem.DUPLICATE
         list[i] = text
         return null
     }
 
-    fun removeAt(i: Int) {
-        if (i in list.indices) list.removeAt(i)
-    }
+    /** [text] を消す。無ければ false */
+    fun remove(text: String): Boolean = list.remove(text)
 
-    /** [from] 番目を [to] 番目へ動かす */
-    fun move(from: Int, to: Int) {
-        if (from !in list.indices) return
-        val t = to.coerceIn(0, list.lastIndex)
-        if (from == t) return
-        list.add(t, list.removeAt(from))
+    /** [text] を、いまの位置から [to] が返す位置へ動かす (はみ出す分は端に収める)。無ければ何も変えずに false */
+    fun move(text: String, to: (Int) -> Int): Boolean {
+        val from = list.indexOf(text)
+        if (from < 0) return false
+        val t = to(from).coerceIn(0, list.lastIndex)
+        if (from != t) list.add(t, list.removeAt(from))
+        return true
     }
 
     /** [other] のうち、まだ無いものを末尾に足す (入りきらない分は足さない)。足した数 */
