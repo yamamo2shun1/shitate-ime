@@ -4,16 +4,20 @@ import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.StateListDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.text.InputType
 import android.util.TypedValue
+import android.view.ActionMode
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.AbsListView
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -21,14 +25,18 @@ import android.widget.ListView
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import app.shitate.ime.config.ConfigFile
 import app.shitate.ime.conversion.UserDictionary
 import java.io.IOException
 
 /**
  * ユーザー辞書 ([UserDictionaryStore]) の一覧・登録・直し・削除と、ファイルへの書き出し・ファイルからの読み込み。
+ * 語はパックに分けられる: 一覧に出すパックを選び ([filter])、パックを作る・名前を変える・消す。語は長押しで選んで、まとめて移せる。
  * 変えたらすぐ保存する (保存していない変更は持たない)。IME は次に入力欄を選んだときから使う。
  */
 class UserDictionaryActivity : ThemedActivity() {
@@ -42,12 +50,25 @@ class UserDictionaryActivity : ThemedActivity() {
     /** 「空から始める」 (ファイルを読めないときだけ出す) */
     private lateinit var startEmpty: TextView
 
+    /** 一覧に出すパックを選ぶボタン */
+    private lateinit var filterButton: TextView
+
+    /** 一覧に出すパックの名前 (null ならすべて、空ならパック無しの語) */
+    private var filter: String? = null
+
     /** 一覧に出している並び (読みの順) */
     private var shown: List<UserDictionary.Entry> = emptyList()
+
+    /** 語を選んでいる間の、上の帯 (選んでいなければ null) */
+    private var selection: ActionMode? = null
+
+    /** 「すべて選ぶ」の途中か (1 語ごとに帯の字を直さない) */
+    private var selectingAll = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         dict = UserDictionaryStore.get(this)
+        filter = savedInstanceState?.getString(STATE_FILTER)
 
         ui = SettingsUi(this)
         val root = ui.column()
@@ -55,18 +76,22 @@ class UserDictionaryActivity : ThemedActivity() {
         ui.note(root, getString(R.string.dict_help), top = 0)
         root.addView(ui.button(getString(R.string.dict_add)) { if (ready(R.string.settings_save_failed)) showEditor(null) },
             LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = ui.dp(16) })
+        filterButton = ui.button("", filled = false) { if (ready(R.string.settings_save_failed)) chooseFilter() }
+        root.addView(filterButton, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = ui.dp(8) })
         status = ui.note(root, "", top = 16)
         (status.layoutParams as LinearLayout.LayoutParams).bottomMargin = ui.dp(8)
         startEmpty = ui.button(getString(R.string.settings_start_empty), filled = false) { confirmStartEmpty() }
         root.addView(startEmpty, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
-        // 登録した語の一覧 (角丸のまとまりの中に、単語と「読み・品詞」の 2 行で並べる)
+        // 登録した語の一覧 (角丸のまとまりの中に、単語と「読み・品詞・パック」の 2 行で並べる)
         adapter = object : ArrayAdapter<UserDictionary.Entry>(this, 0, ArrayList()) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val e = getItem(position)!!
                 val row = (convertView as? LinearLayout) ?: entryRow()
                 (row.getChildAt(0) as TextView).text = e.word
-                (row.getChildAt(1) as TextView).text = getString(R.string.dict_item_sub, e.reading, e.pos.label)
+                (row.getChildAt(1) as TextView).text =
+                    if (e.pack.isEmpty()) getString(R.string.dict_item_sub, e.reading, e.pos.label)
+                    else getString(R.string.dict_item_sub_pack, e.reading, e.pos.label, packLabel(e.pack))
                 return row
             }
         }
@@ -77,6 +102,8 @@ class UserDictionaryActivity : ThemedActivity() {
             divider = ColorDrawable(getColor(R.color.ui_divider))
             dividerHeight = maxOf(1, ui.dp(1) / 2)
             setOnItemClickListener { _, _, i, _ -> shown.getOrNull(i)?.let { showEditor(it) } }
+            choiceMode = ListView.CHOICE_MODE_MULTIPLE_MODAL
+            setMultiChoiceModeListener(selectionListener)
         }
         root.addView(list, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
 
@@ -85,12 +112,28 @@ class UserDictionaryActivity : ThemedActivity() {
         refresh()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_FILTER, filter)
+    }
+
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menu.add(Menu.NONE, MENU_IMPORT, Menu.NONE, R.string.settings_import)
             .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM or MenuItem.SHOW_AS_ACTION_WITH_TEXT)
         menu.add(Menu.NONE, MENU_EXPORT, Menu.NONE, R.string.settings_export)
             .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM or MenuItem.SHOW_AS_ACTION_WITH_TEXT)
+        menu.add(Menu.NONE, MENU_PACK_ADD, Menu.NONE, R.string.dict_pack_add).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        menu.add(Menu.NONE, MENU_PACK_RENAME, Menu.NONE, R.string.dict_pack_rename).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        menu.add(Menu.NONE, MENU_PACK_REMOVE, Menu.NONE, R.string.dict_pack_remove).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
         return true
+    }
+
+    override fun onPrepareOptionsMenu(menu: Menu): Boolean {
+        // 名前の変更と削除は、そのパックを一覧に出しているときだけ
+        val pack = !filter.isNullOrEmpty()
+        menu.findItem(MENU_PACK_RENAME)?.isEnabled = pack
+        menu.findItem(MENU_PACK_REMOVE)?.isEnabled = pack
+        return super.onPrepareOptionsMenu(menu)
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
@@ -98,6 +141,9 @@ class UserDictionaryActivity : ThemedActivity() {
             android.R.id.home -> finish()
             MENU_IMPORT -> startImport()
             MENU_EXPORT -> startExport()
+            MENU_PACK_ADD -> if (ready(R.string.settings_save_failed)) editPackName(null)
+            MENU_PACK_RENAME -> if (ready(R.string.settings_save_failed)) filter?.takeIf { it.isNotEmpty() }?.let { editPackName(it) }
+            MENU_PACK_REMOVE -> if (ready(R.string.settings_save_failed)) filter?.takeIf { it.isNotEmpty() }?.let { confirmRemovePack(it) }
             else -> return super.onOptionsItemSelected(item)
         }
         return true
@@ -120,14 +166,20 @@ class UserDictionaryActivity : ThemedActivity() {
         // 先に読み直す (読めるようになっていれば、dict の中身も入れ替わる)
         val unreadable = UserDictionaryStore.unreadable(this)
         startEmpty.visibility = if (unreadable) View.VISIBLE else View.GONE
-        shown = dict.entries.sortedWith(compareBy({ it.reading }, { it.word }))
+        // 選んでいる位置は、並びが変わると別の語を指すので、選ぶのをやめる
+        selection?.finish()
+        // 出していたパックが無くなっていれば、すべてに戻す
+        if (!filter.isNullOrEmpty() && filter !in dict.packs) filter = null
+        filterButton.text = getString(R.string.dict_filter, packLabel(filter))
+        invalidateOptionsMenu()
+        shown = dict.entries.filter { filter == null || it.pack == filter }.sortedWith(compareBy({ it.reading }, { it.word }))
         adapter.clear()
         adapter.addAll(shown)
         // 1 語も無いときは、空のまとまりを出さない
         list.visibility = if (shown.isEmpty()) View.INVISIBLE else View.VISIBLE
         status.text = when {
             unreadable -> getString(R.string.dict_unreadable)
-            shown.isEmpty() -> getString(R.string.dict_empty)
+            shown.isEmpty() -> getString(if (dict.size == 0) R.string.dict_empty else R.string.dict_pack_empty)
             else -> getString(R.string.dict_count, shown.size)
         }
     }
@@ -161,7 +213,7 @@ class UserDictionaryActivity : ThemedActivity() {
             .show()
     }
 
-    /** 保存して一覧を出し直す。保存できなければ理由を出して false */
+    /** 保存して一覧を出し直す。保存できなければ (変えた中身は元に戻る) 理由を出して false */
     private fun persist(): Boolean {
         val saved = try {
             UserDictionaryStore.save(this)
@@ -174,9 +226,12 @@ class UserDictionaryActivity : ThemedActivity() {
         return saved
     }
 
-    /** 一覧の 1 行 (単語と、その下に読み・品詞) */
+    /** 一覧の 1 行 (単語と、その下に読み・品詞・パック)。選んでいる語は地の色を変える */
     private fun entryRow(): LinearLayout = ui.column().apply {
         setPadding(ui.dp(SettingsUi.ROW_PAD), ui.dp(12), ui.dp(SettingsUi.ROW_PAD), ui.dp(12))
+        background = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_activated), ColorDrawable(getColor(R.color.ui_accent_container)))
+        }
         addView(TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             setTextColor(ui.textPrimary)
@@ -186,6 +241,163 @@ class UserDictionaryActivity : ThemedActivity() {
             setTextColor(ui.textSecondary)
             setPadding(0, ui.dp(2), 0, 0)
         })
+    }
+
+    // ---- パック ----
+
+    /** 画面に出すパックの名前 (null は「すべて」、空は「パック無し」)。同じ名前のパックと見分けられるように、パックの名前はかぎ括弧で囲む */
+    private fun packLabel(pack: String?): String = when {
+        pack == null -> getString(R.string.dict_pack_all)
+        pack.isEmpty() -> getString(R.string.dict_pack_none)
+        else -> getString(R.string.dict_pack_quoted, pack)
+    }
+
+    /** 一覧に出すパックを選ぶ (語の数も出す) */
+    private fun chooseFilter() {
+        val counts = dict.entries.groupingBy { it.pack }.eachCount()
+        val packs = listOf(null, "") + dict.packs
+        val labels = packs.map { getString(R.string.dict_pack_count, packLabel(it), if (it == null) dict.size else counts[it] ?: 0) }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.dict_filter_title)
+            .setSingleChoiceItems(labels.toTypedArray(), packs.indexOf(filter)) { dialog, i ->
+                filter = packs[i]
+                refresh()
+                dialog.dismiss()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** パックを作る ([old] が null) か、名前を変える窓を出す。できたら、そのパックを一覧に出す */
+    private fun editPackName(old: String?) {
+        val name = EditText(this).apply {
+            hint = getString(R.string.dict_pack_name)
+            inputType = InputType.TYPE_CLASS_TEXT
+            isSingleLine = true
+            setText(old.orEmpty())
+            setSelection(text.length)
+        }
+        val pad = dp(16)
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+            addView(name, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(if (old == null) R.string.dict_pack_add else R.string.dict_pack_rename)
+            .setView(form)
+            .setPositiveButton(if (old == null) R.string.dict_pack_create else R.string.dict_pack_change, null)
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+        // できないときは窓を閉じずに理由を出す
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val n = name.text.toString().trim()
+            val problem = if (old == null) dict.addPack(n) else dict.renamePack(old, n)
+            if (problem != null) {
+                Toast.makeText(this, packProblemText(problem), Toast.LENGTH_LONG).show()
+            } else {
+                // 保存できなければ中身は元に戻るので、窓を残してやり直せるようにする
+                val shownPack = filter
+                filter = n
+                if (persist()) {
+                    dialog.dismiss()
+                } else {
+                    filter = shownPack
+                    refresh()
+                }
+            }
+        }
+    }
+
+    /** パックを消す前に、中の語をどうするかを選んでもらう (語が無ければ確かめるだけ) */
+    private fun confirmRemovePack(pack: String) {
+        val count = dict.entries.count { it.pack == pack }
+        fun remove(withWords: Boolean) {
+            dict.removePack(pack, withWords)
+            persist()
+        }
+        val b = AlertDialog.Builder(this).setTitle(R.string.dict_pack_remove).setNegativeButton(android.R.string.cancel, null)
+        if (count == 0) {
+            b.setMessage(getString(R.string.dict_pack_remove_empty, pack))
+                .setPositiveButton(R.string.dict_delete) { _, _ -> remove(withWords = false) }
+        } else {
+            b.setMessage(getString(R.string.dict_pack_remove_confirm, pack, count))
+                .setPositiveButton(R.string.dict_pack_remove_keep) { _, _ -> remove(withWords = false) }
+                .setNeutralButton(R.string.dict_pack_remove_words) { _, _ -> remove(withWords = true) }
+        }
+        b.show()
+    }
+
+    /** 選んだ語 [words] を移すパックを選ぶ */
+    private fun chooseMoveTarget(words: List<UserDictionary.Entry>) {
+        val packs = listOf("") + dict.packs
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.dict_move_title, words.size))
+            .setItems(packs.map { packLabel(it) }.toTypedArray()) { _, i ->
+                if (!ready(R.string.settings_save_failed)) return@setItems
+                val n = dict.move(words, packs[i])
+                if (persist()) Toast.makeText(this, getString(R.string.dict_moved, n, packLabel(packs[i])), Toast.LENGTH_LONG).show()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** 一覧の長押しで語を選んでいる間の、上の帯 */
+    private val selectionListener = object : AbsListView.MultiChoiceModeListener {
+        /** 「戻る」で画面を閉じずに、選ぶのをやめる (Android 16 からの戻る操作は、上の帯に届かない。前の版では登録しても使われない) */
+        private var back: OnBackInvokedCallback? = null
+
+        override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+            selection = mode
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                back = OnBackInvokedCallback { mode.finish() }.also {
+                    onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, it)
+                }
+            }
+            menu.add(Menu.NONE, MENU_MOVE, Menu.NONE, R.string.dict_move)
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS or MenuItem.SHOW_AS_ACTION_WITH_TEXT)
+            menu.add(Menu.NONE, MENU_SELECT_ALL, Menu.NONE, R.string.dict_select_all)
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM or MenuItem.SHOW_AS_ACTION_WITH_TEXT)
+            return true
+        }
+
+        override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean = false
+
+        override fun onItemCheckedStateChanged(mode: ActionMode, position: Int, id: Long, checked: Boolean) {
+            if (!selectingAll) showCount(mode)
+        }
+
+        override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+            when (item.itemId) {
+                MENU_MOVE -> chooseMoveTarget(shown.filterIndexed { i, _ -> list.isItemChecked(i) })
+                MENU_SELECT_ALL -> {
+                    selectingAll = true
+                    for (i in shown.indices) list.setItemChecked(i, true)
+                    selectingAll = false
+                    showCount(mode)
+                }
+                else -> return false
+            }
+            return true
+        }
+
+        override fun onDestroyActionMode(mode: ActionMode) {
+            selection = null
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) back?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
+            back = null
+        }
+
+        private fun showCount(mode: ActionMode) {
+            mode.title = getString(R.string.dict_selected, list.checkedItemCount)
+        }
+    }
+
+    private fun packProblemText(p: UserDictionary.PackProblem): String = when (p) {
+        UserDictionary.PackProblem.EMPTY -> getString(R.string.dict_pack_problem_empty)
+        UserDictionary.PackProblem.CONTROL_CHAR -> getString(R.string.dict_problem_control)
+        UserDictionary.PackProblem.TOO_LONG -> getString(R.string.dict_pack_problem_too_long, UserDictionary.MAX_PACK)
+        UserDictionary.PackProblem.DUPLICATE -> getString(R.string.dict_pack_problem_duplicate)
+        UserDictionary.PackProblem.FULL -> getString(R.string.dict_pack_problem_full, UserDictionary.MAX_PACKS)
     }
 
     // ---- 登録・直し・削除 ----
@@ -211,6 +423,21 @@ class UserDictionaryActivity : ThemedActivity() {
         }
         form.addView(reading, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         form.addView(word, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        // 入れるパック (新しい語は、一覧に出しているパックを初めに選んでおく)
+        val packs = listOf("") + dict.packs
+        form.addView(TextView(this).apply {
+            text = getString(R.string.dict_pack)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(0, pad / 2, 0, 0)
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        val pack = Spinner(this).apply {
+            contentDescription = getString(R.string.dict_pack)
+            adapter = ArrayAdapter(this@UserDictionaryActivity, android.R.layout.simple_spinner_item, packs.map { packLabel(it) }).apply {
+                setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+            }
+            setSelection(packs.indexOf(old?.pack ?: filter.orEmpty()).coerceAtLeast(0))
+        }
+        form.addView(pack, LinearLayout.LayoutParams(MATCH_PARENT, dp(48)))
         val posButtons = HashMap<Int, UserDictionary.Pos>()
         val group = RadioGroup(this).apply {
             for (p in UserDictionary.Pos.entries) {
@@ -241,11 +468,12 @@ class UserDictionaryActivity : ThemedActivity() {
             val pos = posButtons[group.checkedRadioButtonId] ?: UserDictionary.Pos.NOUN
             val r = reading.text.toString()
             val w = word.text.toString()
-            val problem = if (old == null) dict.add(r, w, pos) else dict.replace(old, r, w, pos)
+            val p = packs.getOrElse(pack.selectedItemPosition) { "" }
+            val problem = if (old == null) dict.add(r, w, pos, p) else dict.replace(old, r, w, pos, p)
             if (problem != null) {
                 Toast.makeText(this, problemText(problem), Toast.LENGTH_LONG).show()
-            } else {
-                persist()
+            } else if (persist()) {
+                // 保存できなければ中身は元に戻るので、窓を残してやり直せるようにする
                 dialog.dismiss()
             }
         }
@@ -285,22 +513,28 @@ class UserDictionaryActivity : ThemedActivity() {
         }, REQ_IMPORT)
     }
 
-    /** 読んだファイルの語のうち、まだ無いものの数を見せてから足す */
+    /** 読んだファイルから足すもの (語・パックの分け方) の数を見せてから足す */
     private fun finishImport(uri: Uri) {
         val parsed = try {
-            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytesUpTo(ConfigFile.MAX_BYTES + 1) }
+            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytesUpTo(UserDictionary.MAX_FILE_BYTES + 1) }
                 ?: throw IOException(getString(R.string.settings_file_unreadable))
-            if (bytes.size > ConfigFile.MAX_BYTES) throw IOException(getString(R.string.settings_file_too_large))
+            if (bytes.size > UserDictionary.MAX_FILE_BYTES) throw IOException(getString(R.string.dict_file_too_large))
             UserDictionary.parse(ConfigFile.decode(bytes))
         } catch (e: Exception) {
             Toast.makeText(this, getString(R.string.settings_import_failed, e.message), Toast.LENGTH_LONG).show()
             return
         }
-        val incoming = parsed.dictionary.entries
-        val newCount = incoming.count { !dict.contains(it) }
-        val skipped = incoming.size - newCount + parsed.duplicates
+        // 写しに足してみて、実際に変わる数を出す
+        val preview = UserDictionary().apply { resetTo(dict) }.merge(parsed.dictionary)
+        val skipped = parsed.dictionary.size - preview.added - preview.packed + parsed.duplicates
         val message = buildString {
-            append(getString(R.string.dict_import_summary, newCount, skipped))
+            append(getString(R.string.dict_import_summary, preview.added, skipped))
+            if (preview.packed > 0) append('\n').append(getString(R.string.dict_import_packed, preview.packed))
+            if (preview.packs > 0) append('\n').append(getString(R.string.dict_import_packs, preview.packs))
+            if (preview.refusedPacks > 0) {
+                append('\n').append(getString(R.string.dict_import_packs_refused, UserDictionary.MAX_PACKS, preview.refusedPacks))
+            }
+            if (parsed.packErrors.isNotEmpty()) append('\n').append(getString(R.string.dict_import_pack_errors, parsed.packErrors.size))
             if (parsed.errors.isNotEmpty()) {
                 append("\n\n").append(getString(R.string.dict_import_errors, parsed.errors.size))
                 parsed.errors.take(MAX_ERRORS_SHOWN).forEach { append('\n').append(it) }
@@ -308,12 +542,13 @@ class UserDictionaryActivity : ThemedActivity() {
             }
         }
         val b = AlertDialog.Builder(this).setMessage(message)
-        if (newCount == 0) {
+        if (!preview.changed) {
             b.setPositiveButton(android.R.string.ok, null)
         } else {
             b.setPositiveButton(R.string.settings_import_anyway) { _, _ ->
-                val n = dict.merge(parsed.dictionary)
-                if (persist()) Toast.makeText(this, getString(R.string.dict_imported, n), Toast.LENGTH_LONG).show()
+                val n = dict.merge(parsed.dictionary).added
+                val done = if (n > 0) getString(R.string.dict_imported, n) else getString(R.string.dict_imported_packs)
+                if (persist()) Toast.makeText(this, done, Toast.LENGTH_LONG).show()
             }.setNegativeButton(android.R.string.cancel, null)
         }
         b.show()
@@ -321,7 +556,7 @@ class UserDictionaryActivity : ThemedActivity() {
 
     private fun startExport() {
         if (!ready(R.string.settings_export_failed)) return
-        if (dict.size == 0) {
+        if (dict.isEmpty) {
             Toast.makeText(this, R.string.dict_export_empty, Toast.LENGTH_LONG).show()
             return
         }
@@ -347,7 +582,9 @@ class UserDictionaryActivity : ThemedActivity() {
             Toast.makeText(this, getString(R.string.settings_export_failed, e.message), Toast.LENGTH_LONG).show()
             return
         }
-        Toast.makeText(this, getString(R.string.dict_exported, dict.size), Toast.LENGTH_LONG).show()
+        val packs = dict.packs.size
+        val done = if (packs == 0) getString(R.string.dict_exported, dict.size) else getString(R.string.dict_exported_packs, dict.size, packs)
+        Toast.makeText(this, done, Toast.LENGTH_LONG).show()
     }
 
     private fun launch(intent: Intent, request: Int) {
@@ -364,6 +601,12 @@ class UserDictionaryActivity : ThemedActivity() {
     private companion object {
         const val MENU_IMPORT = 1
         const val MENU_EXPORT = 2
+        const val MENU_PACK_ADD = 3
+        const val MENU_PACK_RENAME = 4
+        const val MENU_PACK_REMOVE = 5
+        const val MENU_MOVE = 6
+        const val MENU_SELECT_ALL = 7
+        const val STATE_FILTER = "filter"
         const val REQ_IMPORT = 1
         const val REQ_EXPORT = 2
 

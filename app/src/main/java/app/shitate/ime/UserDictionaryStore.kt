@@ -57,7 +57,9 @@ object UserDictionaryStore {
     private fun read(context: Context): UserDictionary {
         val text = AppFiles.read(context, FILE, LABEL) ?: return UserDictionary()
         return UserDictionary.parse(text).also {
-            if (it.errors.isNotEmpty()) Log.w(TAG, "ユーザー辞書の読めない行: ${it.errors}")
+            // 行の中身 (読み・単語・パックの名前) はログに残さない
+            if (it.errors.isNotEmpty()) Log.w(TAG, "ユーザー辞書の読めない行: ${it.errors.size} 行")
+            if (it.packErrors.isNotEmpty()) Log.w(TAG, "ユーザー辞書のパックの名前が使えない行: ${it.packErrors.size} 行")
         }.dictionary
     }
 
@@ -97,8 +99,8 @@ object UserDictionaryStore {
     }
 
     /**
-     * 保存する (別名で書いてから置き換える)。空ならファイルを消す。できなければ例外。
-     * ファイルを読めていないか、前の復元を元に戻し終えていなくて断るときは、変えた中身を元に戻す (後の保存に混ざらないように)
+     * 保存する (別名で書いてから置き換える)。語もパックも無ければファイルを消す。できなければ例外。
+     * できなかったときは、変えた中身をファイルの中身に戻す (消したつもりの無い語が、後の保存で消えたりしないように)
      */
     fun save(context: Context) {
         val d = cached ?: return
@@ -114,6 +116,11 @@ object UserDictionaryStore {
             reload(context, d)
             throw IOException(if (unread) UNREADABLE else "ユーザー辞書を読み直しました。もう一度やり直してください")
         }
-        AppFiles.write(context, FILE, if (d.size == 0) null else d.serialize())
+        try {
+            AppFiles.write(context, FILE, if (d.isEmpty) null else d.serialize())
+        } catch (e: Exception) {
+            reload(context, d)
+            throw e
+        }
     }
 }

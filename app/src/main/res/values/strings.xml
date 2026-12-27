@@ -247,7 +247,7 @@
 
     <!-- ユーザー辞書 -->
     <string name="dict_title">ユーザー辞書</string>
-    <string name="dict_help">登録した単語は変換の候補に入り、文の途中でも変換されます。読みがちょうど一致すると候補の先頭に、入力中は読みの頭が合えば予測に出ます。項目を押すと直したり削除したりできます。</string>
+    <string name="dict_help">登録した単語は変換の候補に入り、文の途中でも変換されます。読みがちょうど一致すると候補の先頭に、入力中は読みの頭が合えば予測に出ます。項目を押すと直したり削除したりできます。単語はパックに分けられ、長押しで選んでまとめて移せます。</string>
     <string name="dict_add">単語を登録</string>
     <string name="dict_edit">単語を直す</string>
     <string name="dict_reading">読み (ひらがな)</string>
@@ -257,6 +257,7 @@
     <string name="dict_delete">削除</string>
     <string name="dict_delete_confirm">「%1$s」(%2$s) を削除しますか？</string>
     <string name="dict_item_sub">%1$s　・　%2$s</string>
+    <string name="dict_item_sub_pack">%1$s　・　%2$s　・　%3$s</string>
     <string name="dict_empty">まだ単語を登録していません。</string>
     <string name="dict_unreadable">ユーザー辞書のファイルを読めませんでした。中身は消していません。開き直しても読めないときは、「バックアップから戻す」か、下のボタンで空から始められます。</string>
     <string name="dict_start_empty_confirm">読めないユーザー辞書のファイルを消して、空から始めます。いまの単語は元に戻せません。空から始めますか？</string>
@@ -270,11 +271,45 @@
     <string name="dict_problem_adjective">形容詞は「い」で終わる形で入れてください (例: えもい / エモい)。</string>
     <string name="dict_problem_duplicate">同じ読みと単語がもう登録してあります。</string>
     <string name="dict_problem_full">登録できるのは %1$d 語までです。</string>
-    <string name="dict_import_summary">新しい単語が %1$d 語あります (登録済み・重なりで飛ばすもの %2$d 語)。</string>
+    <string name="dict_import_summary">新しい単語が %1$d 語あります (登録済みなどで飛ばすもの %2$d 語)。</string>
     <string name="dict_import_errors">読めない行が %1$d 行あります (その行は飛ばします):</string>
     <string name="dict_imported">%1$d 語を登録しました。次に入力欄を選んだときから使われます。</string>
-    <string name="dict_export_empty">登録した単語が無いので、書き出すものがありません。</string>
+    <string name="dict_export_empty">単語もパックも無いので、書き出すものがありません。</string>
     <string name="dict_exported">%1$d 語を書き出しました。</string>
+    <string name="dict_exported_packs">%1$d 語とパック %2$d 個を書き出しました。</string>
+    <string name="dict_import_packed">登録済みの単語のうち %1$d 語をパックに入れます。</string>
+    <string name="dict_import_packs">パックを %1$d 個作ります。</string>
+    <string name="dict_import_packs_refused">パックは %1$d 個までなので、%2$d 個は作れません (その単語はパック無しで入れます)。</string>
+    <string name="dict_import_pack_errors">パックの名前が使えない行が %1$d 行あります (単語はパック無しで入れます)。</string>
+    <string name="dict_imported_packs">パックの分け方を読み込みました。</string>
+    <string name="dict_file_too_large">ファイルが大きすぎます (4MB まで)</string>
+    <string name="dict_pack">パック</string>
+    <string name="dict_pack_all">すべて</string>
+    <string name="dict_pack_none">パック無し</string>
+    <string name="dict_pack_quoted">「%1$s」</string>
+    <string name="dict_pack_count">%1$s (%2$d 語)</string>
+    <string name="dict_filter">表示: %1$s</string>
+    <string name="dict_filter_title">表示するパック</string>
+    <string name="dict_pack_empty">ここには単語がありません。</string>
+    <string name="dict_pack_add">パックを作る</string>
+    <string name="dict_pack_rename">パックの名前を変える</string>
+    <string name="dict_pack_remove">パックを消す</string>
+    <string name="dict_pack_name">パックの名前</string>
+    <string name="dict_pack_create">作る</string>
+    <string name="dict_pack_change">変える</string>
+    <string name="dict_pack_remove_empty">パック「%1$s」を消しますか？ 中に単語はありません。</string>
+    <string name="dict_pack_remove_confirm">パック「%1$s」を消します。中の %2$d 語をどうしますか？ 消した単語は元に戻せません。</string>
+    <string name="dict_pack_remove_keep">パック無しに移す</string>
+    <string name="dict_pack_remove_words">単語も消す</string>
+    <string name="dict_pack_problem_empty">パックの名前を入れてください。</string>
+    <string name="dict_pack_problem_too_long">パックの名前は %1$d 字までです。</string>
+    <string name="dict_pack_problem_duplicate">同じ名前のパックがもうあります。</string>
+    <string name="dict_pack_problem_full">パックは %1$d 個までです。</string>
+    <string name="dict_move">パックへ移す</string>
+    <string name="dict_move_title">%1$d 語を移すパック</string>
+    <string name="dict_moved">%1$d 語を %2$s に移しました。</string>
+    <string name="dict_select_all">すべて選ぶ</string>
+    <string name="dict_selected">%1$d 語</string>
 
     <!-- ライセンス -->
     <string name="license_title">ライセンス</string>

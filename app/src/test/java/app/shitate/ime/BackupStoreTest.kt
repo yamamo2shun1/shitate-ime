@@ -122,6 +122,53 @@ class BackupStoreTest {
                 Backup.PHRASES to "新定型文\n", Backup.KEYMAP to "Direct\tF14\tToggle\n"), settings, "1.0.1")
         }.toByteArray()))
 
+    /** いまの辞書を [d] にして書き出し、辞書を空にしてから戻した辞書 */
+    private fun restoreDictionary(d: UserDictionary): UserDictionary {
+        UserDictionaryStore.replace(d)
+        UserDictionaryStore.save(context)
+        val exported = BackupStore.export(context)
+        UserDictionaryStore.replace(UserDictionary())
+        UserDictionaryStore.save(context)
+        assertFalse(File(dir, "userdict.tsv").exists())
+        BackupStore.restore(context, BackupStore.load(ByteArrayInputStream(exported)))
+        restart()
+        return UserDictionaryStore.get(context)
+    }
+
+    @Test fun packsSurviveBackupAndRestore() {
+        val d = UserDictionary().apply {
+            addPack("空"); addPack("仕事")
+            add("しん", "新", UserDictionary.Pos.NOUN, "仕事")
+            add("べつ", "別", UserDictionary.Pos.NOUN)
+        }
+        val expected = d.entries
+        val restored = restoreDictionary(d)
+        assertEquals(listOf("空", "仕事"), restored.packs)
+        assertEquals(expected, restored.entries)
+        // 語の無いパックだけでも、保存・バックアップ・復元で残る
+        val onlyPack = restoreDictionary(UserDictionary().apply { addPack("空") })
+        assertEquals(listOf("空"), onlyPack.packs)
+        assertEquals(0, onlyPack.size)
+    }
+
+    /** 前の版が画面から取り込めない大きさ (1,000,000 バイト超) でも、バックアップなら移せる */
+    @Test fun backupCarriesDictionariesBeyondTheOldImportLimit() {
+        val pack = "仕".repeat(UserDictionary.MAX_PACK)
+        val source = "#pack\t$pack\n" + (0 until UserDictionary.MAX_ENTRIES).joinToString("") {
+            "あ\t${"漢".repeat(10)}${"%04d".format(it)}\t名詞\t$pack\n"
+        }
+        assertTrue(source.toByteArray().size > 1_000_000)
+        val d = UserDictionary.parse(source).dictionary
+        val expected = d.entries
+        assertEquals(expected, restoreDictionary(d).entries)
+    }
+
+    @Test fun oldBackupHasNoPacks() {
+        BackupStore.restore(context, load())
+        assertEquals(listOf(UserDictionary.Entry("しん", "新辞書")), UserDictionaryStore.get(context).entries)
+        assertTrue(UserDictionaryStore.get(context).packs.isEmpty())
+    }
+
     private fun words() = UserDictionaryStore.get(context).entries.map { it.word }
     private fun phrases() = PhraseStore.get(context).items.toList()
     private fun history() = ClipHistoryStore.get(context).items.map { it.text }
@@ -580,17 +627,59 @@ class BackupStoreTest {
         assertFalse(ClipHistoryStore.enabled(context))
     }
 
-    /** 普段の保存の失敗: 前のファイルを消さない */
-    @Test fun failedSaveKeepsPreviousFile() {
+    /** 辞書を書けないようにして [change] をし、保存が失敗することを確かめる */
+    private fun failToSaveDictionary(change: (UserDictionary) -> Unit) {
         val tmp = File(dir, "userdict.tsv.tmp").apply { mkdir(); File(this, "x").writeText("x") }
-        UserDictionaryStore.get(context).add("べつ", "別", UserDictionary.Pos.NOUN)
+        change(UserDictionaryStore.get(context))
         try { UserDictionaryStore.save(context); fail("失敗しなかった") } catch (e: IOException) { }
-        assertEquals("きゅう\t旧辞書\t名詞\n", File(dir, "userdict.tsv").readText())
         tmp.deleteRecursively()
+    }
+
+    /** 普段の保存の失敗: 前のファイルを消さず、メモリの中身もファイルに合わせる */
+    @Test fun failedSaveKeepsPreviousFile() {
+        val held = UserDictionaryStore.get(context)
+        val version = UserDictionaryStore.version
+        failToSaveDictionary { it.add("べつ", "別", UserDictionary.Pos.NOUN) }
+        assertEquals("きゅう\t旧辞書\t名詞\n", File(dir, "userdict.tsv").readText())
+        assertEquals("画面が持っている参照からも、元の中身が見える", listOf("旧辞書"), held.entries.map { it.word })
+        assertTrue("変換エンジンに入れ直す", UserDictionaryStore.version > version)
+        assertFalse(UserDictionaryStore.unreadable(context))
+        held.add("べつ", "別", UserDictionary.Pos.NOUN)
         UserDictionaryStore.save(context)
         restart()
         assertEquals(listOf("旧辞書", "別"), words())
         assertNull(dir.listFiles()!!.firstOrNull { it.name.endsWith(".tmp") })
+    }
+
+    /** パックの操作の保存に失敗したら、後の別の操作の保存で確定しない */
+    @Test fun failedPackChangesAreNotSavedLater() {
+        val dict = UserDictionaryStore.get(context)
+        dict.addPack("仕事")
+        dict.add("いち", "一", UserDictionary.Pos.NOUN, "仕事")
+        dict.add("に", "二", UserDictionary.Pos.NOUN)
+        dict.add("さん", "三", UserDictionary.Pos.NOUN, "仕事")
+        UserDictionaryStore.save(context)
+        val entries = dict.entries
+
+        val changes = listOf<(UserDictionary) -> Unit>(
+            { it.removePack("仕事", withWords = true) },
+            { it.removePack("仕事", withWords = false) },
+            { it.renamePack("仕事", "趣味") },
+            { it.move(it.entries, "仕事") },
+            { it.remove(it.entries[1]) },
+            { it.clear(); it.addPack("別") },
+        )
+        changes.forEachIndexed { i, change ->
+            failToSaveDictionary(change)
+            assertEquals("$i", entries, dict.entries)
+            assertEquals("$i", listOf("仕事") + (0 until i).map { "空$it" }, dict.packs)
+            // 別の操作を保存して、起動し直しても残る
+            assertNull(dict.addPack("空$i"))
+            UserDictionaryStore.save(context)
+            UserDictionaryStore.setField("cached", null)
+            assertEquals("$i", entries, UserDictionaryStore.get(context).entries)
+            UserDictionaryStore.setField("cached", dict)
+        }
     }
 
     // ---- 上下左右の字の選び方の引き継ぎ ----

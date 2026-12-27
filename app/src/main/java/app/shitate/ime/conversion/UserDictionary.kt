@@ -7,7 +7,8 @@ package app.shitate.ime.conversion
  *   品詞は、エンジンの辞書にある同じ品詞の代表語 (猫・山田・東京・書く・食べる・高い など) から品詞 ID とコストを写して決める。
  *   動詞と形容詞は、代表語の活用形と同じ語尾の形も作って入れる (ぐぐる/ググる → ググった・ググれば)
  * - 読みがちょうど一致したときは候補の前に出し ([lookup])、入力中は読みの頭が合えば予測にも出す ([completions])
- * - ファイルの形は TSV (読み <TAB> 単語 <TAB> 品詞) ([serialize] / [parse])
+ * - 語はパック ([packs]) に分けて持てる。どのパックの語も同じように使う (パックは候補にも並びにも関わらない)
+ * - ファイルの形は TSV (読み <TAB> 単語 <TAB> 品詞 <TAB> パック) ([serialize] / [parse])
  *
  * 品詞の代表語と活用の語尾の表は、shunti IME の Android 版
  * (https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next の android/app/src/main/java/com/shunti/japaneseime/UserDict.kt、
@@ -35,7 +36,8 @@ class UserDictionary {
         }
     }
 
-    data class Entry(val reading: String, val word: String, val pos: Pos = Pos.NOUN)
+    /** 登録した語。[pack] は入れているパックの名前 (空ならパック無し) */
+    data class Entry(val reading: String, val word: String, val pos: Pos = Pos.NOUN, val pack: String = "")
 
     /** 変換の網に入れる形: 読み・表記と、品詞を写す代表語の同じ形 */
     data class Form(val reading: String, val surface: String, val tmplReading: String, val tmplSurface: String)
@@ -62,14 +64,37 @@ class UserDictionary {
         FULL,
     }
 
+    /** パックを作れない・名前を変えられない理由 */
+    enum class PackProblem {
+        /** 名前が空 */
+        EMPTY,
+        /** タブ・改行などの制御文字を含む */
+        CONTROL_CHAR,
+        /** 名前が長すぎる */
+        TOO_LONG,
+        /** 同じ名前のパックがもうある */
+        DUPLICATE,
+        /** パックの数が上限 */
+        FULL,
+    }
+
     private val list = ArrayList<Entry>()
+
+    /** パックの名前 (作った順)。[list] の語の pack は、空か、ここにある名前のどちらか */
+    private val packList = ArrayList<String>()
 
     val entries: List<Entry> get() = list.toList()
     val size: Int get() = list.size
 
-    /** 登録する。読みはひらがなにそろえる (カタカナで入れてもよい)。できなければ理由 */
-    fun add(reading: String, word: String, pos: Pos): Problem? {
-        val e = Entry(normalizeReading(reading), word.trim(), pos)
+    /** パックの名前 (作った順。語の無いパックもある) */
+    val packs: List<String> get() = packList.toList()
+
+    /** 語もパックも無いか (このときだけ、ファイルに残すものが無い) */
+    val isEmpty: Boolean get() = list.isEmpty() && packList.isEmpty()
+
+    /** 登録する。読みはひらがなにそろえる (カタカナで入れてもよい)。[pack] が無いパックなら、パック無しにする。できなければ理由 */
+    fun add(reading: String, word: String, pos: Pos, pack: String = ""): Problem? {
+        val e = Entry(normalizeReading(reading), word.trim(), pos, known(pack))
         check(e)?.let { return it }
         if (contains(e)) return Problem.DUPLICATE
         if (list.size >= MAX_ENTRIES) return Problem.FULL
@@ -78,10 +103,10 @@ class UserDictionary {
     }
 
     /** [old] を差し替える (並びの位置はそのまま)。できなければ理由 (そのときは何も変えない) */
-    fun replace(old: Entry, reading: String, word: String, pos: Pos): Problem? {
+    fun replace(old: Entry, reading: String, word: String, pos: Pos, pack: String = old.pack): Problem? {
         val i = list.indexOf(old)
-        if (i < 0) return add(reading, word, pos)
-        val e = Entry(normalizeReading(reading), word.trim(), pos)
+        if (i < 0) return add(reading, word, pos, pack)
+        val e = Entry(normalizeReading(reading), word.trim(), pos, known(pack))
         check(e)?.let { return it }
         if (list.withIndex().any { (j, x) -> j != i && x.reading == e.reading && x.word == e.word }) return Problem.DUPLICATE
         list[i] = e
@@ -92,14 +117,89 @@ class UserDictionary {
         list.remove(e)
     }
 
+    /** 語もパックも全部消す */
     fun clear() {
         list.clear()
+        packList.clear()
     }
 
     /** 中身を [other] と同じにする (このオブジェクトを持っているところからも、そう見える) */
     fun resetTo(other: UserDictionary) {
-        list.clear()
+        clear()
         list.addAll(other.list)
+        packList.addAll(other.packList)
+    }
+
+    // ---- パック (どの操作も、語の並びは変えない) ----
+
+    /** あるパックならその名前、無ければ空 (パック無し) */
+    private fun known(pack: String): String = if (pack in packList) pack else ""
+
+    /** 語の無いパックを作る。名前の前後の空白は除く。できなければ理由 */
+    fun addPack(name: String): PackProblem? {
+        val n = name.trim()
+        checkPack(n)?.let { return it }
+        if (n in packList) return PackProblem.DUPLICATE
+        if (packList.size >= MAX_PACKS) return PackProblem.FULL
+        packList.add(n)
+        return null
+    }
+
+    /** パック [old] の名前を変える (中の語も一緒に)。もうある名前には変えられない (2 つのパックはまとめない)。できなければ理由 */
+    fun renamePack(old: String, name: String): PackProblem? {
+        val n = name.trim()
+        checkPack(n)?.let { return it }
+        val i = packList.indexOf(old)
+        if (i < 0) return PackProblem.EMPTY
+        if (n == old) return null
+        if (n in packList) return PackProblem.DUPLICATE
+        packList[i] = n
+        list.replaceAll { if (it.pack == old) it.copy(pack = n) else it }
+        return null
+    }
+
+    /** パック [name] を消す。中の語は、[withWords] なら一緒に消し、そうでなければパック無しにする。消した語 */
+    fun removePack(name: String, withWords: Boolean): List<Entry> {
+        if (!packList.remove(name)) return emptyList()
+        val words = list.filter { it.pack == name }
+        if (withWords) {
+            list.removeAll { it.pack == name }
+            return words
+        }
+        list.replaceAll { if (it.pack == name) it.copy(pack = "") else it }
+        return emptyList()
+    }
+
+    /** [words] (読みと単語で見る) をパック [pack] (空ならパック無し) へ移す。無いパックなら何もしない。移した数 */
+    fun move(words: Collection<Entry>, pack: String): Int {
+        if (pack != known(pack)) return 0
+        val keys = words.mapTo(HashSet()) { it.reading to it.word }
+        var n = 0
+        list.replaceAll {
+            if (it.pack != pack && (it.reading to it.word) in keys) {
+                n++
+                it.copy(pack = pack)
+            } else it
+        }
+        return n
+    }
+
+    /**
+     * [words] のうち、まだ無い語をパック [pack] に足す (自動で覚えた語を入れるのに使う)。無いパックは、足す語があるときだけ作る。
+     * 登録済みの語は、パックも品詞も変えない。[pack] が空か、パックを作れなければ、語も足さない (自分で登録した語と混ざらないように)。足した数
+     */
+    fun addMissing(words: List<Entry>, pack: String): Int {
+        val name = pack.trim()
+        if (name.isEmpty()) return 0
+        val seen = list.mapTo(HashSet()) { it.reading to it.word }
+        val fresh = words
+            .map { Entry(normalizeReading(it.reading), it.word.trim(), it.pos, name) }
+            .filter { check(it) == null && seen.add(it.reading to it.word) }
+            .take(MAX_ENTRIES - list.size)
+        if (fresh.isEmpty()) return 0
+        if (name !in packList && addPack(name) != null) return 0
+        list.addAll(fresh)
+        return fresh.size
     }
 
     /** 同じ読みと単語があるか (品詞は問わない) */
@@ -120,17 +220,45 @@ class UserDictionary {
             .take(max)
     }
 
-    /** [other] の語のうち、まだ無いものを足す。足した数 */
-    fun merge(other: UserDictionary): Int {
-        var n = 0
+    /**
+     * [merge] の結果: 足した語 ([added])、登録済みでパック無しだったのをパックに入れた語 ([packed])、作ったパック ([packs]) の数と、
+     * 上限で作れなかったパック ([refusedPacks]) の数
+     */
+    data class Merged(val added: Int, val packed: Int, val packs: Int, val refusedPacks: Int) {
+        val changed: Boolean get() = added > 0 || packed > 0 || packs > 0
+    }
+
+    /**
+     * [other] のパックと語のうち、まだ無いものを足す。
+     * 登録済みの語は、パック無しなら [other] のパックに入れ、もうパックに入っていれば動かさない。品詞は変えない。
+     * 語が上限になっても、登録済みの語をパックに入れるのは続ける
+     */
+    fun merge(other: UserDictionary): Merged {
+        var newPacks = 0
+        var refused = 0
+        for (p in other.packList) when (addPack(p)) {
+            null -> newPacks++
+            PackProblem.FULL -> refused++
+            else -> Unit
+        }
+        val index = HashMap<Pair<String, String>, Int>()
+        list.forEachIndexed { i, e -> index[e.reading to e.word] = i }
+        var added = 0
+        var packed = 0
         for (e in other.list) {
-            if (list.size >= MAX_ENTRIES) break
-            if (!contains(e)) {
-                list.add(e)
-                n++
+            val pack = known(e.pack)
+            val i = index[e.reading to e.word]
+            if (i == null) {
+                if (list.size >= MAX_ENTRIES) continue
+                index[e.reading to e.word] = list.size
+                list.add(e.copy(pack = pack))
+                added++
+            } else if (pack.isNotEmpty() && list[i].pack.isEmpty()) {
+                list[i] = list[i].copy(pack = pack)
+                packed++
             }
         }
-        return n
+        return Merged(added, packed, newPacks, refused)
     }
 
     /** 変換の網に入れる形の一覧 */
@@ -138,11 +266,19 @@ class UserDictionary {
 
     fun serialize(): String = buildString {
         append(HEADER)
-        for (e in list) append(e.reading).append('\t').append(e.word).append('\t').append(e.pos.label).append('\n')
+        for (p in packList) append(PACK_LINE).append(p).append('\n')
+        for (e in list) {
+            append(e.reading).append('\t').append(e.word).append('\t').append(e.pos.label)
+            if (e.pack.isNotEmpty()) append('\t').append(e.pack)
+            append('\n')
+        }
     }
 
-    /** [parse] の結果: 読めた辞書と、読めない行 (「行番号: 中身」) と、重なって飛ばした行の数 */
-    class Parsed(val dictionary: UserDictionary, val errors: List<String>, val duplicates: Int)
+    /**
+     * [parse] の結果: 読めた辞書と、読めない行 (「行番号: 中身」) と、重なって飛ばした行の数。
+     * [packErrors] はパックの名前が使えない行 (「行番号: 中身」)。語の行なら、語はパック無しで読めている
+     */
+    class Parsed(val dictionary: UserDictionary, val errors: List<String>, val duplicates: Int, val packErrors: List<String>)
 
     companion object {
         /** 語の数の上限と、読み・単語の長さの上限 */
@@ -150,11 +286,22 @@ class UserDictionary {
         const val MAX_READING = 32
         const val MAX_WORD = 64
 
+        /** パックの数と、名前の長さの上限 */
+        const val MAX_PACKS = 100
+        const val MAX_PACK = 20
+
+        /** 読み込めるファイルの大きさの上限 (語とパックが全部最長でも約 3.7MB なので、書き出したものは必ず読める) */
+        const val MAX_FILE_BYTES = 4_000_000
+
+        /** パックの行の頭。前の版は # で始まる行を読み飛ばすので、語はそのまま読める */
+        private const val PACK_LINE = "#pack\t"
+
         private const val HEADER =
             "# Shitate IME のユーザー辞書\n" +
                 "# 1 行 1 語: 読み <TAB> 単語 <TAB> 品詞。# で始まる行と空行は読み飛ばす。\n" +
                 "#   品詞: 名詞 / 人名 / 地名 / 動詞 (五段) / 動詞 (一段) / 形容詞 (省略すると名詞)\n" +
-                "#   動詞と形容詞は終止形で書く (例: ぐぐる<TAB>ググる<TAB>動詞 (五段))\n"
+                "#   動詞と形容詞は終止形で書く (例: ぐぐる<TAB>ググる<TAB>動詞 (五段))\n" +
+                "# パックに分けるときは、「#pack<TAB>パックの名前」の行を書き、語の行の 4 列目にパックの名前を書く (無ければパック無し)。\n"
 
         /** 読みの字: ひらがな (ぁ〜ゖ) と長音 */
         private fun isReadingChar(c: Char) = c in 'ぁ'..'ゖ' || c == 'ー'
@@ -180,27 +327,66 @@ class UserDictionary {
             }
         }
 
-        /** TSV を読む。読めない行は飛ばして [Parsed.errors] に入れる。同じ読みと単語の 2 つ目からは飛ばす */
+        /** パックの名前にできる形か (前後の空白を除いたものを渡す。重なりと数は見ない) */
+        private fun checkPack(name: String): PackProblem? = when {
+            name.isEmpty() -> PackProblem.EMPTY
+            name.any { it.isISOControl() } -> PackProblem.CONTROL_CHAR
+            name.length > MAX_PACK -> PackProblem.TOO_LONG
+            else -> null
+        }
+
+        /**
+         * TSV を読む。読めない行は飛ばして [Parsed.errors] に入れる。同じ読みと単語の 2 つ目からは飛ばす。
+         * 4 列目は、パックの行 ([PACK_LINE]) が 1 つでもあるときだけパックの名前として読む
+         * (Google 日本語入力の書き出しは 4 列目がコメントなので、取り違えないように)
+         */
         fun parse(text: String): Parsed {
             val d = UserDictionary()
             val errors = ArrayList<String>()
+            val packErrors = ArrayList<String>()
             var duplicates = 0
-            text.lineSequence().forEachIndexed { i, raw ->
-                val line = raw.removePrefix("\uFEFF").trimEnd('\r')
+            // 読んだ語 (1 行ごとに全部の語と比べると、10,000 語で画面が固まる)
+            val seen = HashSet<Pair<String, String>>()
+            val lines = text.lineSequence().map { it.removePrefix("\uFEFF").trimEnd('\r') }.toList()
+            // 先にパックの行だけを読む (語の行より後ろにあってもよい)
+            var hasPacks = false
+            lines.forEachIndexed { i, line ->
+                if (!line.startsWith(PACK_LINE)) return@forEachIndexed
+                hasPacks = true
+                val problem = d.addPack(line.split('\t')[1])
+                if (problem != null && problem != PackProblem.DUPLICATE) packErrors.add("${i + 1}: $line")
+            }
+            lines.forEachIndexed { i, line ->
                 if (line.isBlank() || line.trimStart().startsWith("#")) return@forEachIndexed
                 val cols = line.split('\t')
                 val pos = if (cols.size >= 3 && cols[2].isNotBlank()) Pos.of(cols[2]) else Pos.NOUN
-                val problem = when {
-                    cols.size < 2 || pos == null -> Problem.EMPTY
-                    else -> d.add(cols[0], cols[1], pos)
+                val problem = if (cols.size < 2 || pos == null) Problem.EMPTY else {
+                    val e = Entry(normalizeReading(cols[0]), cols[1].trim(), pos)
+                    val key = e.reading to e.word
+                    check(e) ?: when {
+                        key in seen -> Problem.DUPLICATE
+                        d.list.size >= MAX_ENTRIES -> Problem.FULL
+                        else -> {
+                            seen.add(key)
+                            d.list.add(e)
+                            null
+                        }
+                    }
                 }
                 when (problem) {
-                    null -> Unit
+                    null -> {
+                        val pack = if (hasPacks) cols.getOrNull(3)?.trim().orEmpty() else ""
+                        if (pack.isNotEmpty()) {
+                            // パックの行に無い名前なら、ここで作る。作れなければ、語はパック無しのまま
+                            if (pack !in d.packList && d.addPack(pack) != null) packErrors.add("${i + 1}: $line")
+                            d.list[d.list.lastIndex] = d.list.last().copy(pack = d.known(pack))
+                        }
+                    }
                     Problem.DUPLICATE -> duplicates++
                     else -> errors.add("${i + 1}: $line")
                 }
             }
-            return Parsed(d, errors, duplicates)
+            return Parsed(d, errors, duplicates, packErrors)
         }
 
         // ---- 品詞の代表語 (どれもエンジンの辞書にある語) ----
