@@ -30,7 +30,7 @@ class UnknownWords {
     /** 集めたものが入力欄に残っているか分からない (キーをアプリに渡した・確定を取り消したなど) */
     private var doubtful = false
 
-    /** 前に確かめてから、集めたものの後ろから消した字数 (拡張漢字も 1 字)。分からなければ null */
+    /** 前に確かめてから、集めたものの後ろから消した字数 (拡張漢字も 1 字)。分からない・カーソルが動いたなら null */
     private var deleted: Int? = 0
 
     private var version = 0
@@ -87,6 +87,14 @@ class UnknownWords {
         if (pieces.isEmpty()) return
         unsure()
         deleted = deleted?.let { n -> count?.let { n + it } }
+    }
+
+    /**
+     * IME が書いていないのにカーソルが動いた (画面をタップしたなど)。同じ行のくり返しでは、動いた先の文も同じに見えることがあるので、
+     * 入力欄の頭まで見えていなければ、次に確かめるときに捨てる。消えてはいないので、欄を離れるときは数える
+     */
+    fun moved() {
+        if (pieces.isNotEmpty()) deleted = null
     }
 
     /** 集めたものが無いか (無ければ、Enter の前にカーソルの前の文を読まなくてよい) */

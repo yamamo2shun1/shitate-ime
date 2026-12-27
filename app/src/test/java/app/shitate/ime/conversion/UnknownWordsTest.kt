@@ -415,6 +415,58 @@ class UnknownWordsTest {
         }
     }
 
+    /** 同じ行のくり返しで、前の行の終わりをタップしてから消すと、今回の語が残っているか (消えたか) を文からは見分けられない */
+    @Test fun deletingAfterTappingARepeatedLineIsNotCounted() {
+        val lines = "鳥月空\n".repeat(15)
+        fun assembleAndTap() {
+            leave()
+            found.clear()
+            insert(lines)
+            commit("とり/鳥", "つき/月", "そら/空")
+            words.moved()
+            cursor -= 4
+        }
+        // ⌫: 前の行が消え、今回の語は残っている
+        for (n in 1..8) {
+            assembleAndTap()
+            delete(n)
+            enter()
+            assertFound()
+        }
+        // Delete: 改行と今回の語が消え、前の行は残っている
+        assembleAndTap()
+        repeat(4) { words.deleted(null) }
+        text = text.removeRange(cursor, cursor + 4)
+        enter()
+        assertFound()
+        // タップした先で続きを組み立てた
+        assembleAndTap()
+        commit("ほし/星")
+        enter()
+        assertFound()
+    }
+
+    /** カーソルが動いただけなら、欄を離れるときと、頭まで見えている欄では、これまでどおり数える (送信のボタンで空になる欄など) */
+    @Test fun movingAloneKeepsWordsWhenNothingIsAmbiguous() {
+        commit("とり/鳥", "つき/月", "そら/空")
+        words.moved()
+        leave()
+        assertFound("鳥月空")
+        commit("とり/鳥", "つき/月", "そら/空")
+        words.moved()
+        enter()
+        assertFound("鳥月空")
+        // 確かめた後は、次の語に響かない
+        leave()
+        insert("きのう見た長い文章の続きをここに書いておくので、窓の字数より長くなっています。")
+        commit("とり/鳥", "つき/月")
+        words.moved()
+        commit("と/と")
+        commit("ほし/星", "いぬ/犬")
+        enter()
+        assertFound("星犬")
+    }
+
     /** 入力欄の頭まで見えていれば、何字消えたか分からなくても、残った語が分かる */
     @Test fun unknownDeletionIsCheckedWhenTheWholeFieldIsVisible() {
         commit("とり/鳥", "つき/月", "そら/空")
