@@ -4,8 +4,9 @@ package app.shitate.ime.conversion
  * 組み立てて確定した未知語の候補を集める: 続けて確定した漢字・カタカナの断片をつないで 1 語とみなす (「煌」「星」「学園」→「煌星学園」)。
  *
  * - 確定した文字列を [Piece] に分けて順に持つ (メモリの中だけ。この入力欄の中だけ)
- * - 集めたものがまだ入力欄にあるかは、次の変換の左の文 ([commit]) か、Enter を渡す前のカーソルの前の文 ([enter]) と照らして確かめる。
- *   合わなければ (カーソルを動かした・途中だけ消したなど) 捨てる
+ * - 集めたものがまだ入力欄にあるかは、次の変換の左右の文 ([commit]) か、Enter を渡す前のカーソルの前後の文 ([enter]) と照らして確かめる。
+ *   集め始めたときの直前の文から続けて合うかを見る (前にある同じ語と取り違えない)。
+ *   合わなければ (カーソルを動かした・途中だけ消した・[WINDOW] 字より前になったなど) 捨てる
  * - 語の終わりが分かり、残っていると確かめられた語を返す。知っている語かどうかは、ここでは見ない
  *   ([app.shitate.ime.engine.UnknownWordSync])
  *
@@ -20,8 +21,8 @@ class UnknownWords {
 
     private val pieces = ArrayList<Piece>()
 
-    /** [pieces] の頭の前の字が、語の続きになる字か */
-    private var joinedBefore = false
+    /** [pieces] の頭の前の文 (終わりの [WINDOW] 字まで。それより短ければ、入力欄の頭からの全部) */
+    private var base = ""
 
     /** カーソルの後ろの字が、語の続きになる字か (最後の確定のとき) */
     private var joinedAfter = false
@@ -33,7 +34,7 @@ class UnknownWords {
 
     fun clear() {
         pieces.clear()
-        joinedBefore = false
+        base = ""
         joinedAfter = false
         doubtful = false
     }
@@ -48,19 +49,22 @@ class UnknownWords {
             return emptyList()
         }
         startAt(version)
-        confirm(left)
+        confirm(left.takeLast(WINDOW), right)
         val words = takeClosed()
-        if (pieces.isEmpty()) joinedBefore = left.isNotEmpty() && isWordChar(left.codePointBefore(left.length))
+        if (pieces.isEmpty()) base = left.takeLast(WINDOW)
         val text = segments.joinToString("") { it.current }
         if (BracketPairs.isPair(text)) pieces.add(Piece(null, typed(text))) else pieces.addAll(split(segments))
-        joinedAfter = right.isNotEmpty() && isWordChar(right.codePointAt(0))
+        joinedAfter = startsJoined(right)
+        trim()
         return words
     }
 
     /** 変換しないで [text] を入れた (かな・予測の語・記号など)。語の切れ目になる。[done] は入力先に書けたか */
     fun plain(text: String, done: Boolean) {
         if (pieces.isEmpty() || text.isEmpty()) return
-        if (done) pieces.add(Piece(null, typed(text))) else unsure()
+        if (!done) return unsure()
+        pieces.add(Piece(null, typed(text)))
+        trim()
     }
 
     /** 括弧の対を確定すると、カーソルを間に置くので、カーソルの前には開きだけがある (置けなかったときの閉じは、後ろに入った文字とみなす) */
@@ -74,10 +78,18 @@ class UnknownWords {
     /** 集めたものが無いか (無ければ、Enter の前にカーソルの前の文を読まなくてよい) */
     val isEmpty: Boolean get() = pieces.isEmpty()
 
-    /** Enter をアプリに渡す。[before] はカーソルの前の文 ([WINDOW] 字)。残っている語を返し、集めたものを空にする */
-    fun enter(before: String, version: Int): List<Word> {
+    /** ためている字数 (テストで、上限があることを確かめる) */
+    internal val held: Int get() = base.length + pieces.sumOf { it.surface.length }
+
+    /**
+     * Enter をアプリに渡す。[before] / [after] はカーソルの前 ([WINDOW] 字) と後ろ (1 字以上) の文。
+     * 残っている語を返し、集めたものを空にする。[after] を読めなければ (null)、語の終わりが分からないので数えない
+     */
+    fun enter(before: String, after: String?, version: Int): List<Word> {
         startAt(version)
-        confirm(before)
+        if (after == null) clear()
+        confirm(before, after.orEmpty())
+        joinedAfter = startsJoined(after.orEmpty())
         return takeAll()
     }
 
@@ -95,39 +107,74 @@ class UnknownWords {
     }
 
     /**
-     * 集めたものが [before] (カーソルの前の文) の終わりに残っているかを見る。終わりの断片が消えていれば残っている分までに戻し、
-     * 後ろに別の文字が入っていれば切れ目として足す。どれにも合わなければ捨てる
+     * 集めたものが [before] (カーソルの前の文。[WINDOW] 字まで) に残っているかを、直前の文 [base] から続けて照らす。
+     * 終わりの断片が消えていれば残っている分までに戻し、後ろに別の文字が入っていれば切れ目として足す。
+     * [WINDOW] 字より前にあって見えない断片は、[base] に移して語にしない。
+     * 合わない・合い方が 1 つに決まらない・カーソルを動かしただけ (消えたはずの断片が [after] にある) なら捨てる
      */
-    private fun confirm(before: String) {
+    private fun confirm(before: String, after: String) {
         doubtful = false
         if (pieces.isEmpty()) return
-        val texts = pieces.runningFold("") { t, p -> t + p.surface }
-        val whole = texts.last()
-        for (n in pieces.size downTo 1) {
-            if (endsWith(before, texts[n])) {
-                while (pieces.size > n) pieces.removeAt(pieces.lastIndex)
-                return
-            }
-            val at = if (n == pieces.size) before.lastIndexOf(whole) else -1
-            if (at >= 0) {
-                pieces.add(Piece(null, before.substring(at + whole.length)))
-                return
-            }
+        val all = base + pieces.joinToString("") { it.surface }
+        val (start, end) = align(before, all) ?: return clear()
+        val extra = before.substring(end - start)
+        var n = 0
+        var at = base.length
+        while (n < pieces.size && at + pieces[n].surface.length <= end) at += pieces[n++].surface.length
+        if (at != end) return clear()
+        if (n < pieces.size) {
+            val moved = after.isNotEmpty() && after.codePointAt(0) == all.codePointAt(end)
+            if (moved || extra.isNotEmpty()) return clear()
+            pieces.subList(n, pieces.size).clear()
         }
-        clear()
+        if (extra.isNotEmpty()) pieces.add(Piece(null, extra))
+        var head = base.length
+        while (start > 0 && pieces.isNotEmpty() && head <= start) {
+            head += pieces[0].surface.length
+            dropFirst()
+        }
     }
 
-    /** 終わりが [text] か。[before] は [WINDOW] 字までしか読んでいないので、それより長ければ、読めた分で見る */
-    private fun endsWith(before: String, text: String) =
-        before.endsWith(text) || (before.length >= WINDOW && text.endsWith(before))
+    /**
+     * [before] が、[all] (直前の文と集めたもの) のどこから見えているかと、どこまで残っているか。直前の文が変わっていれば null。
+     * 入力欄の頭まで見えていれば、頭から比べる。そうでなければ、消した分と後から入った分だけずれるので、合う所を探す:
+     * 後から入った文字の無い合い方を先に見て、2 つ以上あれば (同じ字の繰り返しなど) 決められないので null
+     */
+    private fun align(before: String, all: String): Pair<Int, Int>? {
+        fun end(start: Int): Int {
+            var n = 0
+            while (n < before.length && start + n < all.length && before[n] == all[start + n]) n++
+            return start + n
+        }
+        if (before.length < WINDOW) {
+            val end = end(0)
+            return if (base.length < WINDOW && end >= base.length) 0 to end else null
+        }
+        val found = all.indices.map { it to end(it) }.filter { (start, end) -> end >= base.length && end - start >= minOf(EVIDENCE, all.length) }
+        val exact = found.filter { (start, end) -> end - start == before.length }
+        return exact.ifEmpty { found }.singleOrNull()
+    }
+
+    /** 初めの断片を、直前の文に移す (もう語にしない) */
+    private fun dropFirst() {
+        base = (base + pieces.removeAt(0).surface.takeLast(WINDOW)).takeLast(WINDOW)
+    }
+
+    /** 照らし合わせられる範囲より前の分を捨てる (長い貼り付けや、続けた入力をためない) */
+    private fun trim() {
+        var total = pieces.sumOf { it.surface.length }
+        while (total > MAX_HELD) {
+            total -= pieces[0].surface.length
+            dropFirst()
+        }
+    }
 
     /** 終わりの分かった語を取り出し、まだ続くかもしれない終わりの断片だけを残す */
     private fun takeClosed(): List<Word> {
         val open = pieces.indexOfLast { it.reading == null } + 1
         if (open == 0) return emptyList()
         val words = words(pieces.subList(0, open), joinedAfter = false)
-        joinedBefore = endsJoined(pieces[open - 1].surface)
-        pieces.subList(0, open).clear()
+        repeat(open) { dropFirst() }
         return words
     }
 
@@ -144,7 +191,7 @@ class UnknownWords {
             }
             var end = i
             while (end < list.size && list[end].reading != null) end++
-            val before = if (i == 0) joinedBefore else endsJoined(list[i - 1].surface)
+            val before = endsJoined(if (i == 0) base else list[i - 1].surface)
             val after = if (end == list.size) joinedAfter else isWordChar(list[end].surface.codePointAt(0))
             val parts = list.subList(i, end).toList()
             val reading = parts.joinToString("") { it.reading.orEmpty() }
@@ -160,6 +207,12 @@ class UnknownWords {
     companion object {
         /** カーソルの前の文を読む字数 (変換の左の文と同じ) */
         const val WINDOW = 40
+
+        /** 入力欄の頭が見えないときに、合っているとみなす字数 */
+        private const val EVIDENCE = 8
+
+        /** 断片をためる字数の上限。終わりを消してから照らすことがあるので、[WINDOW] より多く持つ */
+        private const val MAX_HELD = WINDOW * 2
 
         /** 1 語とみなす断片の数と、読み・表記の字数 */
         private val PARTS = 2..8
@@ -191,7 +244,9 @@ class UnknownWords {
         /** 字数 (拡張漢字も 1 字と数える) */
         fun length(s: String): Int = s.codePointCount(0, s.length)
 
-        private fun endsJoined(s: String) = isWordChar(s.codePointBefore(s.length))
+        private fun endsJoined(s: String) = s.isNotEmpty() && isWordChar(s.codePointBefore(s.length))
+
+        private fun startsJoined(s: String) = s.isNotEmpty() && isWordChar(s.codePointAt(0))
 
         /** 語の断片になる字: 漢字 (拡張漢字・互換漢字も)・カタカナ・ー・々 */
         private fun isWordChar(c: Int): Boolean =

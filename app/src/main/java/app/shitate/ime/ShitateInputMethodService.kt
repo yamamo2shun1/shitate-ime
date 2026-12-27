@@ -173,10 +173,7 @@ class ShitateInputMethodService : InputMethodService() {
 
     /** 何も打っていないときに、帯の案内の代わりに少しの間出す知らせ */
     private var notice: String? = null
-    private val clearNotice = Runnable {
-        notice = null
-        updateViews()
-    }
+    private val clearNotice = Runnable { showNotice(null) }
 
     /** onKeyDown で受け取ったキー。対になる onKeyUp もアプリに渡さない */
     private val consumedKeys = HashSet<Int>()
@@ -282,6 +279,8 @@ class ShitateInputMethodService : InputMethodService() {
             override val version get() = LearningStore.version
             override val enabled get() = LearningStore.learnsUnknownWords(this@ShitateInputMethodService)
             override fun learn(word: UnknownWords.Word) = learnUnknownWord(word)
+            override fun showNotice(word: UnknownWords.Word) = this@ShitateInputMethodService.showNotice(getString(R.string.unknown_word_added, word.surface))
+            override fun hideNotice() = this@ShitateInputMethodService.showNotice(null)
         })
         syncUserDictionary()
         // パスワードなどの欄に入力しているときのコピーは残さない
@@ -395,7 +394,12 @@ class ShitateInputMethodService : InputMethodService() {
         learnAllowed = learningOn && !passthrough &&
             (attribute.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) == 0
         // 欄が変わったら空にする。同じ欄の入力のやり直しなら、残っているかを次の確定で確かめる
-        if (restarting && learnAllowed) unknownWords.unsure() else unknownWords.clear()
+        if (restarting && learnAllowed) {
+            unknownWords.unsure()
+        } else {
+            unknownWords.clear()
+            unknownWordSync.changeField()
+        }
         aiOn = AiLearningStore.isEnabled(this)
         aiLearning.sync(aiOn) { AiLearningStore.require(this) }
         // 物理キーボードのときは入力の画面 (ソフトキーボード) が出ないので、候補の帯でモード・変換前の文字列・候補を見せる
@@ -456,6 +460,7 @@ class ShitateInputMethodService : InputMethodService() {
         val active = !composer.isEmpty || conversion != null || alphaWord.isNotEmpty()
         if (active) currentInputConnection?.finishComposingText()
         unknownWordSync.request(unknownWords.leave(active, LearningStore.version))
+        unknownWordSync.changeField()
         alphaWord.setLength(0)
         composer.clear()
         conversion = null
@@ -741,7 +746,11 @@ class ShitateInputMethodService : InputMethodService() {
     /** キーをアプリに渡す。直接入力なら、英単語の予測のために打ったキーを見ておく */
     private fun passKey(state: ImeState, keyCode: Int, event: KeyEvent): Boolean {
         if (state == ImeState.DIRECT) noteDirectKey(keyCode, event)
-        if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) beforeEnter() else unknownWords.unsure()
+        when (keyCode) {
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> beforeEnter()
+            in CURSOR_KEYS -> unknownWords.clear()
+            else -> unknownWords.unsure()
+        }
         return super.onKeyDown(keyCode, event)
     }
 
@@ -998,8 +1007,11 @@ class ShitateInputMethodService : InputMethodService() {
     /** Enter をアプリに渡す前: 組み立てた語が、いまカーソルの前に残っている分だけを数える (欄を送ると、後からは確かめられない) */
     private fun beforeEnter() {
         if (unknownWords.isEmpty) return
-        val before = currentInputConnection?.getTextBeforeCursor(UnknownWords.WINDOW, 0)?.toString().orEmpty()
-        unknownWordSync.request(unknownWords.enter(before, LearningStore.version))
+        val ic = currentInputConnection
+        val before = ic?.getTextBeforeCursor(UnknownWords.WINDOW, 0)?.toString().orEmpty()
+        // 右の字も見る: カーソルを語の途中に動かしただけなら、右に残りがある (拡張漢字は 2 つで 1 字)
+        val after = ic?.getTextAfterCursor(2, 0)?.toString()
+        unknownWordSync.request(unknownWords.enter(before, after, LearningStore.version))
     }
 
     /** 変換しない文字列をそのまま入れる (組み立てた語の切れ目になる) */
@@ -1007,15 +1019,23 @@ class ShitateInputMethodService : InputMethodService() {
         unknownWords.plain(text, ic.commitText(text, 1))
     }
 
-    /** 知らない語 [word] を組み立てた: 数えるか登録し、登録したら変換エンジンにも入れて知らせる */
-    private fun learnUnknownWord(word: UnknownWords.Word) {
-        if (!UnknownWordStore.learn(this, word.reading, word.surface)) return
+    /** 知らない語 [word] を組み立てた: 数えるか登録し、登録したら変換エンジンにも入れて true */
+    private fun learnUnknownWord(word: UnknownWords.Word): Boolean {
+        if (!UnknownWordStore.learn(this, word.reading, word.surface)) return false
         syncUserDictionary()
-        // Toast は、通知を許していないアプリからは前面でないと出ない (IME は前面とみなされない) ので、帯の案内に出す
-        notice = getString(R.string.unknown_word_added, word.surface)
-        updateViews()
+        return true
+    }
+
+    /**
+     * 帯の案内に [text] を [NOTICE_MS] の間出す (null なら消す)。
+     * Toast は、通知を許していないアプリからは前面でないと出ない (IME は前面とみなされない)
+     */
+    private fun showNotice(text: String?) {
         mainHandler.removeCallbacks(clearNotice)
-        mainHandler.postDelayed(clearNotice, NOTICE_MS)
+        if (text == null && notice == null) return
+        notice = text
+        updateViews()
+        if (text != null) mainHandler.postDelayed(clearNotice, NOTICE_MS)
     }
 
     private fun saveLearningNow() {
@@ -2101,7 +2121,7 @@ class ShitateInputMethodService : InputMethodService() {
                     )
                     ImeState.COMPOSITION -> Unit
                     else -> {
-                        unknownWords.unsure()
+                        unknownWords.clear()
                         sendDownUpKeyEvents(if (left) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
                     }
                 }
@@ -2618,6 +2638,12 @@ class ShitateInputMethodService : InputMethodService() {
 
         /** 覚えてから保存するまで待つ時間 (続けて確定したときにまとめて書く) */
         const val SAVE_DELAY_MS = 3000L
+
+        /** カーソルを動かすキー (アプリに渡したら、組み立てかけの語を捨てる) */
+        val CURSOR_KEYS = setOf(
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_MOVE_HOME, KeyEvent.KEYCODE_MOVE_END, KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_PAGE_DOWN,
+        )
 
         /** 帯の案内に知らせを出しておく時間 */
         const val NOTICE_MS = 4000L

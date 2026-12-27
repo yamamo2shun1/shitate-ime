@@ -16,7 +16,8 @@ interface WordJudge {
  *
  * 判定は裏で動くので、結果が届いたときに、頼んだときから変わっていないかを見る:
  * リセット・設定の切り替え・復元 ([Store.version] が増える) か、IME の終わり ([finish]) を挟んだ結果は捨てる。
- * 入力欄を離れただけなら捨てない (覚えてよい欄だったことは、集めるときに確かめてある)
+ * 入力欄を離れただけなら捨てない (覚えてよい欄だったことは、集めるときに確かめてある)。
+ * ただし、登録した語の知らせは、その語を打った入力欄にいる間だけ出す (別のアプリや、覚えない欄に出さない)
  */
 class UnknownWordSync(private val worker: Worker, private val store: Store) {
     interface Worker {
@@ -34,18 +35,35 @@ class UnknownWordSync(private val worker: Worker, private val store: Store) {
         /** 組み立てた語を覚える設定か */
         val enabled: Boolean
 
-        /** 知らない語 [word] を 1 回組み立てた: 1 回目は数え、2 回目は登録する (いまの辞書か学習にあれば何もしない) */
-        fun learn(word: UnknownWords.Word)
+        /** 知らない語 [word] を 1 回組み立てた: 1 回目は数え、2 回目は登録する (いまの辞書か学習にあれば何もしない)。登録したら true */
+        fun learn(word: UnknownWords.Word): Boolean
+
+        /** [word] を登録したことを知らせる */
+        fun showNotice(word: UnknownWords.Word)
+
+        /** 出している知らせを消す */
+        fun hideNotice()
     }
 
     private var finished = false
 
+    /** いまの入力欄の番号 */
+    private var field = 0
+
+    /** 入力欄を離れた・別の入力欄に移った: 出している知らせを消し、これまでに頼んだ分の知らせも出さない (登録はする) */
+    fun changeField() {
+        field++
+        store.hideNotice()
+    }
+
     fun request(words: List<UnknownWords.Word>) {
         if (finished) return
+        val from = field
         for (word in words) worker.judge { judge ->
             if (isKnown(judge, word)) return@judge
             worker.postMain {
-                if (!finished && store.version == word.version && store.enabled) store.learn(word)
+                if (finished || store.version != word.version || !store.enabled) return@postMain
+                if (store.learn(word) && from == field) store.showNotice(word)
             }
         }
     }

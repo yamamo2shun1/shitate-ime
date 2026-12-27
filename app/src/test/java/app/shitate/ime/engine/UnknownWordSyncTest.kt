@@ -28,7 +28,13 @@ class UnknownWordSyncTest {
         override var version = 1
         override var enabled = true
         val learned = ArrayList<String>()
-        override fun learn(word: UnknownWords.Word) { learned.add(word.surface) }
+
+        /** 登録したことにするか (false なら数えただけ) */
+        var registers = true
+        var notice: String? = null
+        override fun learn(word: UnknownWords.Word): Boolean { learned.add(word.surface); return registers }
+        override fun showNotice(word: UnknownWords.Word) { notice = word.surface }
+        override fun hideNotice() { notice = null }
     }
 
     private fun word(vararg parts: String, version: Int = 1): UnknownWords.Word {
@@ -90,5 +96,43 @@ class UnknownWordSyncTest {
         val worker = FakeWorker(FakeJudge())
         UnknownWordSync(worker, FakeStore()).apply { finish(); request(listOf(star)) }
         assertTrue(worker.jobs.isEmpty())
+    }
+
+    /** 知らせは、語を打った入力欄にいる間だけ。欄を離れても、登録はする */
+    @Test fun noticeStaysInTheFieldOfTheWord() {
+        fun start(): Triple<FakeWorker, FakeStore, UnknownWordSync> {
+            val worker = FakeWorker(FakeJudge())
+            val store = FakeStore()
+            return Triple(worker, store, UnknownWordSync(worker, store).apply { request(listOf(star)) })
+        }
+        start().let { (worker, store, sync) ->
+            worker.work()
+            worker.deliver()
+            assertEquals("煌星学園", store.notice)
+            sync.changeField()
+            assertEquals("出している間に欄が変わったら消す", null, store.notice)
+        }
+        // 判定の前・判定の後 (結果が届く前) に欄が変わった
+        for (worked in listOf(false, true)) {
+            val (worker, store, sync) = start()
+            if (worked) worker.work()
+            sync.changeField()
+            worker.work()
+            worker.deliver()
+            assertEquals("登録はする", listOf("煌星学園"), store.learned)
+            assertEquals(null, store.notice)
+            // 移った先の欄で組み立てた語は知らせる
+            sync.request(listOf(star))
+            worker.work()
+            worker.deliver()
+            assertEquals("煌星学園", store.notice)
+        }
+        // 数えただけなら知らせない
+        start().let { (worker, store, _) ->
+            store.registers = false
+            worker.work()
+            worker.deliver()
+            assertEquals(null, store.notice)
+        }
     }
 }

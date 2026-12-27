@@ -51,7 +51,7 @@ class UnknownWordsTest {
     }
 
     private fun enter() {
-        found += words.enter(before, version)
+        found += words.enter(before, after, version)
         insert("\n")
     }
 
@@ -343,6 +343,130 @@ class UnknownWordsTest {
         cursor--
         enter()
         assertFound("煌星")
+    }
+
+    /** 同じ語が前にあっても、今回確定した語が消えていれば数えない (前の語を、今回の語と取り違えない) */
+    @Test fun deletedWordIsNotMistakenForAnEarlierOne() {
+        for (head in listOf("", "きのう見た長い文章の続きをここに書いておくので、窓の字数より長くなっています。\n", "鳥月空\n".repeat(15))) {
+            for (retype in listOf("", "abc", "x".repeat(20))) {
+                leave()
+                found.clear()
+                insert(head)
+                commit("とり/鳥", "つき/月", "そら/空")
+                enter()
+                if ("鳥月空" !in head) assertFound("鳥月空") else found.clear()
+                commit("とり/鳥")
+                commit("つき/月")
+                commit("そら/空")
+                delete(3)
+                words.unsure()
+                insert(retype)
+                enter()
+                assertFound()
+            }
+        }
+        // 消さなければ、同じ語が前にあっても数える
+        leave()
+        repeat(2) {
+            commit("とり/鳥", "つき/月", "そら/空")
+            enter()
+        }
+        assertFound("鳥月空", "鳥月空")
+        // 前の文の方を直した
+        leave()
+        insert("鳥月空と")
+        commit("とり/鳥", "つき/月", "そら/空")
+        delete(4)
+        enter()
+        assertFound()
+    }
+
+    /** 照らし合わせる範囲から語が外れたら、残っているか分からないので数えない */
+    @Test fun wordsOutsideTheWindowAreNotCounted() {
+        for (long in listOf("あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろ", "あ".repeat(50))) {
+            for (byApp in listOf(false, true)) {
+                leave()
+                found.clear()
+                commit("とり/鳥", "つき/月", "そら/空")
+                if (byApp) { words.unsure(); insert(long) } else plain(long)
+                enter()
+                assertFound()
+                commit("とり/鳥", "つき/月", "そら/空")
+                if (byApp) { words.unsure(); insert(long) } else plain(long)
+                commit("と/と")
+                leave()
+                assertFound()
+            }
+        }
+        // 範囲の中なら、長い文の後でも、間にアプリの入れた文字があっても数える
+        insert("きのう見た長い文章の続きをここに書いておくので、窓の字数より長くなっています。")
+        commit("とり/鳥", "つき/月", "そら/空")
+        words.unsure()
+        insert(" ")
+        commit("ほし/星", "いぬ/犬")
+        plain("を見た。")
+        enter()
+        assertFound("鳥月空", "星犬")
+    }
+
+    /** カーソルを動かしただけなら、右に残った断片を「消した」とみなさない */
+    @Test fun movingTheCursorIsNotDeleting() {
+        fun move(n: Int) { words.unsure(); cursor -= n }
+        for (n in 1..2) {
+            leave()
+            commit("とり/鳥", "つき/月", "そら/空")
+            move(n)
+            enter()
+            assertFound()
+        }
+        // 動かした先で確定した
+        leave()
+        commit("とり/鳥", "つき/月", "そら/空")
+        move(1)
+        commit("と/と")
+        leave()
+        assertFound()
+        // 動かして戻した・語の後ろの付属語の前に動かした: 語は残っている
+        commit("とり/鳥", "つき/月", "そら/空")
+        move(1)
+        cursor++
+        enter()
+        assertFound("鳥月空")
+        // 本当に消したときは、残った分
+        leave()
+        commit("とり/鳥", "つき/月", "そら/空")
+        delete(1)
+        enter()
+        assertFound("鳥月")
+        // 右の文を読めなければ、分からないので数えない
+        leave()
+        commit("とり/鳥", "つき/月", "そら/空")
+        found += words.enter(before, null, version)
+        assertFound()
+    }
+
+    /** 長い貼り付けや続けた入力をためない。あふれた語の一部も、1 語とみなさない */
+    @Test fun keepsOnlyWhatCanBeChecked() {
+        commit("とり/鳥", "つき/月", "そら/空")
+        repeat(100) {
+            plain("長い文".repeat(3000))
+            assertTrue("${words.held}", words.held <= 200)
+        }
+        commit("ほし/星", "いぬ/犬", "が/が")
+        assertTrue(words.held <= 200)
+        text = text.takeLast(100)
+        cursor = text.length
+        enter()
+        assertFound()
+        leave()
+        commit(*Array(200) { "き/木" })
+        assertTrue(words.held <= 200)
+        enter()
+        leave()
+        assertFound()
+        commit(*Array(200) { "き/木" }, "と/と", "ほし/星", "いぬ/犬")
+        enter()
+        assertFound("星犬")
     }
 
     @Test fun changedVersionDiscards() {
