@@ -50,6 +50,9 @@ class AiLearningSync(private val worker: Worker, private val store: Store) {
 
         /** 前の [save] で書けなかった中身が残っていれば、書き直す */
         fun retry()
+
+        /** 前の [save] で書けなかった中身が残っていれば捨てる (次に入れる中身は、最後に書けたもの) */
+        fun discard()
     }
 
     /** 確定した [text] (読み [reading]、左の文脈 [left]) */
@@ -64,9 +67,6 @@ class AiLearningSync(private val worker: Worker, private val store: Store) {
 
     /** 保存できている中身の [changes] */
     private var savedChanges = 0L
-
-    /** 最後の [finish] で、エンジンの中身を受け取れたか (受け取れていなければ、保存先に残る中身は最新と限らない) */
-    private var finished = true
 
     // ここからはエンジンの専用スレッドだけで触る
     /** 学べた・取り消せた回数 */
@@ -135,7 +135,7 @@ class AiLearningSync(private val worker: Worker, private val store: Store) {
 
     /** 変わっていれば保存する (待たずに戻る)。できなければ、次の [save] でまた書く */
     fun save() {
-        if (loaded == null && finished) store.retry()
+        if (loaded == null) store.retry()
         if (!current) return
         val version = loaded
         val asked = seq
@@ -150,13 +150,15 @@ class AiLearningSync(private val worker: Worker, private val store: Store) {
         }
     }
 
-    /** 変わっていれば、終わるのを待って保存し、この後に届く中身は書かない。時間切れなら捨てる */
+    /**
+     * 変わっていれば、終わるのを待って保存し、この後に届く中身は書かない。
+     * 時間切れなら捨てる。前に書けなかった中身も、その後に取り消したかもしれないので捨てる
+     */
     fun finish() {
         if (current) {
             val saved = savedChanges
             val x = worker.await { export(it, saved) }
-            finished = x != null
-            x?.let { write(it) }
+            if (x == null) store.discard() else write(x)
         }
         loaded = null
     }

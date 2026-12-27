@@ -82,13 +82,19 @@ class AiLearningSyncTest {
 
     /** プロセスの作り直し: 積まれた処理もメモリの中身も捨て、ファイルから始める */
     private fun restart() {
+        forgetMemory()
+        recreate()
+    }
+
+    /** IME だけの作り直し (同じプロセスなので、[AiLearningStore] の中身は残る) */
+    private fun recreate() {
         engineQueue.clear()
         mainQueue.clear()
-        forgetMemory()
         sync = AiLearningSync(worker, object : AiLearningSync.Store {
             override val version get() = AiLearningStore.version
             override fun save(data: AiLearningData) = AiLearningStore.save(context, data).also { log() }
             override fun retry() { AiLearningStore.flush(context); log() }
+            override fun discard() = AiLearningStore.discardUnsaved()
         })
         enter()
         runAll()
@@ -338,17 +344,33 @@ class AiLearningSyncTest {
         assertEquals(two, saved())
     }
 
-    /** 終わりにエンジンの中身を受け取れなければ、古いかもしれない書き残しを書かない */
-    @Test fun timeoutNeverRetriesAStaleWrite() {
-        learn(); sync.save(); runAll()
-        failing = true
-        val b = learn()!!
-        sync.save(); runAll()
-        sync.undo(b)
-        failing = false
-        timeout = true
-        sync.finish(); sync.save(); runAll()
-        assertEquals(one, saved())
+    /** 終わりにエンジンの中身を受け取れなければ、書けなかった中身は捨てる。同じプロセスで使い直しても、取り消した学習は戻らない */
+    @Test fun timeoutNeverBringsBackTheUndone() {
+        for (recreated in listOf(false, true)) {
+            File(dir, "ai_learning.txt").delete()
+            timeout = false
+            restart()
+            learn(); sync.save(); runAll()
+            failing = true
+            val b = learn()!!
+            sync.save(); runAll()
+            sync.undo(b); runAll()
+            failing = false
+            written.clear()
+            timeout = true
+            if (recreated) sync.finish() else sync.sync(false) { null }
+            timeout = false
+            sync.save(); runAll()
+            assertEquals("オフの間", one, saved())
+            if (recreated) recreate() else { enter(); runAll() }
+            assertEquals("エンジンに入れ直した中身", one, learner.state)
+            sync.save(); runAll()
+            assertEquals(one, saved())
+            assertTrue("途中の書き込み", written.all { it == one })
+            // その後は、最後に書けた中身の続きから学べる
+            learn(); sync.save(); runAll()
+            assertEquals(two, saved())
+        }
     }
 
     /** 入力先に確定できたときだけ、1 回学ぶ (全体の確定も文節の確定もこれを通る) */

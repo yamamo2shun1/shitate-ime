@@ -99,6 +99,17 @@ object AiLearningStore {
         return !dirty
     }
 
+    /**
+     * 書けていない中身があれば捨てる。次に使うときは、最後に書けたファイルを読み直す。
+     * その中身が最新と確かめられないとき、取り消した学習を戻さないために使う
+     */
+    fun discardUnsaved() {
+        if (!dirty) return
+        cached = null
+        read = false
+        dirty = false
+    }
+
     /** メモリの中身を [data] に差し替える (バックアップから戻し、ファイルを置き換えた後に呼ぶ) */
     fun replace(data: AiLearningData?) {
         cached = data

@@ -262,6 +262,7 @@ class ShitateInputMethodService : InputMethodService() {
                 return saved
             }
             override fun retry() { AiLearningStore.flush(this@ShitateInputMethodService) }
+            override fun discard() = AiLearningStore.discardUnsaved()
         })
         syncUserDictionary()
         // パスワードなどの欄に入力しているときのコピーは残さない
