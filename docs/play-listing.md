@@ -71,7 +71,7 @@ https://github.com/yamamo2shun1/shitate-ime
 2. `02-romaji-table.png`: ローマ字テーブル (c + 母音でか行)
 3. `03-key-settings.png`: キーバインド設定
 4. `04-flick-keyboard.png`: 画面のキーボード (12 キー) で変換しているところ
-5. `05-colors.png`: 配色 (墨と黄金)
+5. `05-colors.png`: 配色 (墨と黄金)・高さ・キーの上下左右の字
 6. `06-user-dictionary.png`: ユーザー辞書
 7. `07-phrases.png`: 定型文
 8. `08-input-style.png`: 句読点・記号・スペース
