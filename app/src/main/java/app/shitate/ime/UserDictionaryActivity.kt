@@ -91,7 +91,7 @@ class UserDictionaryActivity : ThemedActivity() {
                 (row.getChildAt(0) as TextView).text = e.word
                 (row.getChildAt(1) as TextView).text =
                     if (e.pack.isEmpty()) getString(R.string.dict_item_sub, e.reading, e.pos.label)
-                    else getString(R.string.dict_item_sub_pack, e.reading, e.pos.label, e.pack)
+                    else getString(R.string.dict_item_sub_pack, e.reading, e.pos.label, packLabel(e.pack))
                 return row
             }
         }
@@ -213,7 +213,7 @@ class UserDictionaryActivity : ThemedActivity() {
             .show()
     }
 
-    /** 保存して一覧を出し直す。保存できなければ理由を出して false */
+    /** 保存して一覧を出し直す。保存できなければ (変えた中身は元に戻る) 理由を出して false */
     private fun persist(): Boolean {
         val saved = try {
             UserDictionaryStore.save(this)
@@ -245,11 +245,11 @@ class UserDictionaryActivity : ThemedActivity() {
 
     // ---- パック ----
 
-    /** 画面に出すパックの名前 (null は「すべて」、空は「パック無し」) */
+    /** 画面に出すパックの名前 (null は「すべて」、空は「パック無し」)。同じ名前のパックと見分けられるように、パックの名前はかぎ括弧で囲む */
     private fun packLabel(pack: String?): String = when {
         pack == null -> getString(R.string.dict_pack_all)
         pack.isEmpty() -> getString(R.string.dict_pack_none)
-        else -> pack
+        else -> getString(R.string.dict_pack_quoted, pack)
     }
 
     /** 一覧に出すパックを選ぶ (語の数も出す) */
@@ -296,9 +296,15 @@ class UserDictionaryActivity : ThemedActivity() {
             if (problem != null) {
                 Toast.makeText(this, packProblemText(problem), Toast.LENGTH_LONG).show()
             } else {
+                // 保存できなければ中身は元に戻るので、窓を残してやり直せるようにする
+                val shownPack = filter
                 filter = n
-                persist()
-                dialog.dismiss()
+                if (persist()) {
+                    dialog.dismiss()
+                } else {
+                    filter = shownPack
+                    refresh()
+                }
             }
         }
     }
@@ -466,8 +472,8 @@ class UserDictionaryActivity : ThemedActivity() {
             val problem = if (old == null) dict.add(r, w, pos, p) else dict.replace(old, r, w, pos, p)
             if (problem != null) {
                 Toast.makeText(this, problemText(problem), Toast.LENGTH_LONG).show()
-            } else {
-                persist()
+            } else if (persist()) {
+                // 保存できなければ中身は元に戻るので、窓を残してやり直せるようにする
                 dialog.dismiss()
             }
         }

@@ -376,6 +376,11 @@ class UserDictionaryTest {
         val size = d.size
         assertEquals("パックを作れなければ語も足さない", 0, d.addMissing(listOf(Entry("べつ", "別")), "新しい"))
         assertEquals(size, d.size)
+        val none = UserDictionary()
+        for (name in listOf("", " 　", "長".repeat(UserDictionary.MAX_PACK + 1))) {
+            assertEquals("使えない名前なら足さない", 0, none.addMissing(listOf(Entry("べつ", "別")), name))
+        }
+        assertTrue(none.isEmpty)
         assertEquals(0, large("").addMissing(listOf(Entry("い", "I")), "未知語"))
     }
 

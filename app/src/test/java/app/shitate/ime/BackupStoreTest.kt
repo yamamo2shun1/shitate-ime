@@ -627,17 +627,59 @@ class BackupStoreTest {
         assertFalse(ClipHistoryStore.enabled(context))
     }
 
-    /** 普段の保存の失敗: 前のファイルを消さない */
-    @Test fun failedSaveKeepsPreviousFile() {
+    /** 辞書を書けないようにして [change] をし、保存が失敗することを確かめる */
+    private fun failToSaveDictionary(change: (UserDictionary) -> Unit) {
         val tmp = File(dir, "userdict.tsv.tmp").apply { mkdir(); File(this, "x").writeText("x") }
-        UserDictionaryStore.get(context).add("べつ", "別", UserDictionary.Pos.NOUN)
+        change(UserDictionaryStore.get(context))
         try { UserDictionaryStore.save(context); fail("失敗しなかった") } catch (e: IOException) { }
-        assertEquals("きゅう\t旧辞書\t名詞\n", File(dir, "userdict.tsv").readText())
         tmp.deleteRecursively()
+    }
+
+    /** 普段の保存の失敗: 前のファイルを消さず、メモリの中身もファイルに合わせる */
+    @Test fun failedSaveKeepsPreviousFile() {
+        val held = UserDictionaryStore.get(context)
+        val version = UserDictionaryStore.version
+        failToSaveDictionary { it.add("べつ", "別", UserDictionary.Pos.NOUN) }
+        assertEquals("きゅう\t旧辞書\t名詞\n", File(dir, "userdict.tsv").readText())
+        assertEquals("画面が持っている参照からも、元の中身が見える", listOf("旧辞書"), held.entries.map { it.word })
+        assertTrue("変換エンジンに入れ直す", UserDictionaryStore.version > version)
+        assertFalse(UserDictionaryStore.unreadable(context))
+        held.add("べつ", "別", UserDictionary.Pos.NOUN)
         UserDictionaryStore.save(context)
         restart()
         assertEquals(listOf("旧辞書", "別"), words())
         assertNull(dir.listFiles()!!.firstOrNull { it.name.endsWith(".tmp") })
+    }
+
+    /** パックの操作の保存に失敗したら、後の別の操作の保存で確定しない */
+    @Test fun failedPackChangesAreNotSavedLater() {
+        val dict = UserDictionaryStore.get(context)
+        dict.addPack("仕事")
+        dict.add("いち", "一", UserDictionary.Pos.NOUN, "仕事")
+        dict.add("に", "二", UserDictionary.Pos.NOUN)
+        dict.add("さん", "三", UserDictionary.Pos.NOUN, "仕事")
+        UserDictionaryStore.save(context)
+        val entries = dict.entries
+
+        val changes = listOf<(UserDictionary) -> Unit>(
+            { it.removePack("仕事", withWords = true) },
+            { it.removePack("仕事", withWords = false) },
+            { it.renamePack("仕事", "趣味") },
+            { it.move(it.entries, "仕事") },
+            { it.remove(it.entries[1]) },
+            { it.clear(); it.addPack("別") },
+        )
+        changes.forEachIndexed { i, change ->
+            failToSaveDictionary(change)
+            assertEquals("$i", entries, dict.entries)
+            assertEquals("$i", listOf("仕事") + (0 until i).map { "空$it" }, dict.packs)
+            // 別の操作を保存して、起動し直しても残る
+            assertNull(dict.addPack("空$i"))
+            UserDictionaryStore.save(context)
+            UserDictionaryStore.setField("cached", null)
+            assertEquals("$i", entries, UserDictionaryStore.get(context).entries)
+            UserDictionaryStore.setField("cached", dict)
+        }
     }
 
     // ---- 上下左右の字の選び方の引き継ぎ ----

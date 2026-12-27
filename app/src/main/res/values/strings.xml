@@ -286,6 +286,7 @@
     <string name="dict_pack">パック</string>
     <string name="dict_pack_all">すべて</string>
     <string name="dict_pack_none">パック無し</string>
+    <string name="dict_pack_quoted">「%1$s」</string>
     <string name="dict_pack_count">%1$s (%2$d 語)</string>
     <string name="dict_filter">表示: %1$s</string>
     <string name="dict_filter_title">表示するパック</string>
@@ -306,7 +307,7 @@
     <string name="dict_pack_problem_full">パックは %1$d 個までです。</string>
     <string name="dict_move">パックへ移す</string>
     <string name="dict_move_title">%1$d 語を移すパック</string>
-    <string name="dict_moved">%1$d 語を「%2$s」に移しました。</string>
+    <string name="dict_moved">%1$d 語を %2$s に移しました。</string>
     <string name="dict_select_all">すべて選ぶ</string>
     <string name="dict_selected">%1$d 語</string>
 

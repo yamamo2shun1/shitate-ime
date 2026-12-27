@@ -186,17 +186,18 @@ class UserDictionary {
 
     /**
      * [words] のうち、まだ無い語をパック [pack] に足す (自動で覚えた語を入れるのに使う)。無いパックは、足す語があるときだけ作る。
-     * 登録済みの語は、パックも品詞も変えない。パックを作れなければ、語も足さない (自分で登録した語と混ざらないように)。足した数
+     * 登録済みの語は、パックも品詞も変えない。[pack] が空か、パックを作れなければ、語も足さない (自分で登録した語と混ざらないように)。足した数
      */
     fun addMissing(words: List<Entry>, pack: String): Int {
         val name = pack.trim()
+        if (name.isEmpty()) return 0
         val seen = list.mapTo(HashSet()) { it.reading to it.word }
         val fresh = words
             .map { Entry(normalizeReading(it.reading), it.word.trim(), it.pos, name) }
             .filter { check(it) == null && seen.add(it.reading to it.word) }
             .take(MAX_ENTRIES - list.size)
         if (fresh.isEmpty()) return 0
-        if (name.isNotEmpty() && name !in packList && addPack(name) != null) return 0
+        if (name !in packList && addPack(name) != null) return 0
         list.addAll(fresh)
         return fresh.size
     }
