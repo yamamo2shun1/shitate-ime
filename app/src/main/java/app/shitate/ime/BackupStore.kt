@@ -67,7 +67,7 @@ object BackupStore {
     fun restore(context: Context, b: Loaded) {
         val c = b.contents
         val files = linkedMapOf(
-            Backup.LEARNING to if (b.learning.size == 0) null else b.learning.serialize(),
+            Backup.LEARNING to if (b.learning.isEmpty) null else b.learning.serialize(),
             Backup.AI_LEARNING to b.aiLearning?.serialize(),
             Backup.USER_DICTIONARY to if (b.dictionary.isEmpty) null else b.dictionary.serialize(),
             Backup.PHRASES to if (b.phrases.size == 0) null else b.phrases.serialize(),

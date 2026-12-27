@@ -229,6 +229,15 @@ extern "C" JNIEXPORT jobjectArray JNICALL Java_app_shitate_ime_engine_KkcEngine_
 }
 
 // ユーザー辞書: 前に入れた語を消す。変換と同じスレッドで呼ぶ
+// 読み r・表記 s の語が、エンジンの辞書にあるか
+extern "C" JNIEXPORT jboolean JNICALL Java_app_shitate_ime_engine_KkcEngine_nativeHasWord(JNIEnv* env, jclass, jlong p, jstring r, jstring s) {
+    Handle* h = as_handle(p);
+    if (!h) return JNI_FALSE;
+    Chars cr(env, r);
+    Chars cs(env, s);
+    return kkc_has_word(h->e, cr.u16(), cr.n, cs.u16(), cs.n) ? JNI_TRUE : JNI_FALSE;
+}
+
 extern "C" JNIEXPORT void JNICALL Java_app_shitate_ime_engine_KkcEngine_nativeUserClear(JNIEnv*, jclass, jlong p) {
     if (Handle* h = as_handle(p)) kkc_user_clear(h->e);
 }

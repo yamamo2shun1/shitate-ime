@@ -369,7 +369,7 @@ class UserDictionaryTest {
 
         val words = listOf(Entry("ぐぐる", "ググる"), Entry("シタテ", " 仕立 "), Entry("したて", "仕立"))
         assertEquals(1, d.addMissing(words, "未知語"))
-        assertEquals(before + Entry("したて", "仕立", Pos.NOUN, "未知語"), d.entries)
+        assertEquals(before + Entry("したて", "仕立", Pos.NOUN, "未知語", auto = true), d.entries)
         assertEquals("未知語", d.packs.last())
 
         for (i in d.packs.size until UserDictionary.MAX_PACKS) d.addPack("P$i")
@@ -405,5 +405,64 @@ class UserDictionaryTest {
         val d = large("仕".repeat(UserDictionary.MAX_PACK))
         assertTrue("${bytes(d)}", bytes(d) in 1_000_001..UserDictionary.MAX_FILE_BYTES)
         assertSame(d, roundTrip(d))
+    }
+
+    /** 「未知語」パックに、手で登録した「手動」と自動で登録した「自動語」がある辞書 */
+    private fun mixed() = UserDictionary().apply {
+        assertNull(addPack(UserDictionary.UNKNOWN_PACK))
+        assertNull(addPack("仕事"))
+        assertNull(add("しゅどう", "手動", Pos.NOUN, UserDictionary.UNKNOWN_PACK))
+        assertEquals(1, addMissing(listOf(Entry("しゅどう", "手動"), Entry("じどうご", "自動語")), UserDictionary.UNKNOWN_PACK))
+    }
+
+    private fun autoWords(d: UserDictionary) = d.entries.filter { it.auto }.map { it.word }
+    private fun auto(d: UserDictionary) = d.entries.first { it.word == "自動語" }
+
+    @Test fun onlyWordsAddedAutomaticallyAreMarked() {
+        val d = mixed()
+        assertEquals(listOf("自動語"), autoWords(d))
+        assertEquals(listOf("自動語"), autoWords(roundTrip(d)))
+        assertSame(d, roundTrip(d))
+        // 画面からの書き出しには入らず、取り込んだ語にも付かない
+        val exported = UserDictionary.parse(d.serialize(marks = false)).dictionary
+        assertEquals(emptyList<String>(), autoWords(exported))
+        assertTrue(d.serialize(marks = false).lines().filter { !it.startsWith("#") && it.isNotEmpty() }.all { it.split('\t').size == 4 })
+        val merged = UserDictionary()
+        merged.merge(d)
+        assertEquals(2, merged.size)
+        assertEquals(emptyList<String>(), autoWords(merged))
+        // 登録済みの自動の語は、取り込んでもそのまま
+        d.merge(exported)
+        assertEquals(listOf("自動語"), autoWords(d))
+    }
+
+    @Test fun marksAreReadOnlyForTheUnknownWordPack() {
+        val d = UserDictionary.parse("#pack\t未知語\n#pack\t仕事\nあ\t亜\t名詞\t仕事\t自動\nい\t胃\t名詞\t未知語\tメモ\nう\t鵜\t名詞\t未知語\t自動\nえ\t絵\t名詞\t\t自動\n").dictionary
+        assertEquals(listOf("鵜"), autoWords(d))
+        assertEquals(emptyList<String>(), autoWords(UserDictionary.parse("う\t鵜\t名詞\t未知語\t自動\n").dictionary))
+    }
+
+    @Test fun touchedWordsLoseTheMark() {
+        val pack = UserDictionary.UNKNOWN_PACK
+        val changes = listOf<(UserDictionary) -> Unit>(
+            { it.move(listOf(auto(it)), "仕事"); it.move(listOf(auto(it)), pack) },
+            { it.renamePack(pack, "別"); it.renamePack("別", pack) },
+            { it.removePack(pack, withWords = false); it.addPack(pack); it.move(it.entries, pack) },
+            { assertNull(it.replace(auto(it), "じどうごう", "自動語", Pos.NOUN)); assertNull(it.replace(auto(it), "じどうご", "自動語", Pos.NOUN)) },
+            { assertNull(it.replace(auto(it), "じどうご", "自動語", Pos.PERSON)) },
+            { assertNull(it.replace(auto(it), "じどうご", "自動語", Pos.NOUN, "仕事")) },
+            { it.remove(auto(it)); assertNull(it.add("じどうご", "自動語", Pos.NOUN, pack)) },
+        )
+        changes.forEachIndexed { i, change ->
+            val d = mixed()
+            change(d)
+            assertEquals("$i", emptyList<String>(), autoWords(roundTrip(d)))
+            assertTrue("$i", d.contains(Entry("じどうご", "自動語")))
+        }
+        // 何も変えずに登録を押した・同じパックへ移しただけなら残る
+        val d = mixed()
+        assertNull(d.replace(auto(d), "ジドウゴ", " 自動語 ", Pos.NOUN))
+        d.move(d.entries, pack)
+        assertEquals(listOf("自動語"), autoWords(d))
     }
 }

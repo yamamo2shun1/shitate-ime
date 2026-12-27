@@ -52,15 +52,18 @@ import app.shitate.ime.conversion.BracketPairs
 import app.shitate.ime.conversion.CharForm
 import app.shitate.ime.conversion.CharForms
 import app.shitate.ime.conversion.Conversion
+import app.shitate.ime.conversion.CursorWatch
 import app.shitate.ime.conversion.FullWidthNumberConverter
 import app.shitate.ime.conversion.EmojiTable
 import app.shitate.ime.conversion.EnglishWords
 import app.shitate.ime.conversion.Learning
 import app.shitate.ime.conversion.Predictions
 import app.shitate.ime.conversion.Reconversion
+import app.shitate.ime.conversion.UnknownWords
 import app.shitate.ime.engine.AiLearningSync
 import app.shitate.ime.engine.EngineWorker
 import app.shitate.ime.engine.KkcEngine
+import app.shitate.ime.engine.UnknownWordSync
 import app.shitate.ime.keybind.ImeState
 import app.shitate.ime.keybind.KeyAction
 import app.shitate.ime.keyboard.ClipPanelView
@@ -94,6 +97,7 @@ import java.util.concurrent.RejectedExecutionException
  * - 入力中は読みで始まる語 (予測) を候補の帯に並べ、Tab / ↓ で選んで Enter かタップで確定する
  * - F6〜F10 で読み (変換中は選んでいる文節) をひらがな・カタカナ・半角カタカナ・全角英数・半角英数にする
  * - 確定した文節の表記を覚え ([LearningStore])、次から変換の 1 位・予測の前に出す
+ * - 続けて確定した断片を集め ([UnknownWords])、辞書に無い語なら 2 回目でユーザー辞書の「未知語」に登録する ([UnknownWordStore])
  * - ユーザー辞書 ([UserDictionaryStore]) の語を変換エンジンに入れ、読みが一致すれば候補・予測の前に出す
  * - 絵文字・顔文字の表 ([EmojiTable]、assets/emoji_table.tsv) の、読みが一致する分を変換の候補の後ろに足す
  * - 句読点・数字・記号・入力前のスペースの形は設定 ([InputStyleStore]) に従う (Shift+Space はスペースの幅が反対)
@@ -163,6 +167,15 @@ class ShitateInputMethodService : InputMethodService() {
     /** この入力欄で AI 学習を使うか (設定でオン。変換の学習を切っていれば使わない) */
     private var aiOn = false
     private lateinit var aiLearning: AiLearningSync
+
+    /** この入力欄で続けて確定した断片 (組み立てた未知語を覚えるため。メモリの中だけ) と、知らない語かの判定 */
+    private val unknownWords = UnknownWords()
+    private val cursorWatch = CursorWatch()
+    private lateinit var unknownWordSync: UnknownWordSync
+
+    /** 何も打っていないときに、帯の案内の代わりに少しの間出す知らせ */
+    private var notice: String? = null
+    private val clearNotice = Runnable { showNotice(null) }
 
     /** onKeyDown で受け取ったキー。対になる onKeyUp もアプリに渡さない */
     private val consumedKeys = HashSet<Int>()
@@ -264,6 +277,13 @@ class ShitateInputMethodService : InputMethodService() {
             override fun retry() { AiLearningStore.flush(this@ShitateInputMethodService) }
             override fun discard() = AiLearningStore.discardUnsaved()
         })
+        unknownWordSync = UnknownWordSync(engine, object : UnknownWordSync.Store {
+            override val version get() = LearningStore.version
+            override val enabled get() = LearningStore.learnsUnknownWords(this@ShitateInputMethodService)
+            override fun learn(word: UnknownWords.Word) = learnUnknownWord(word)
+            override fun showNotice(word: UnknownWords.Word) = this@ShitateInputMethodService.showNotice(getString(R.string.unknown_word_added, word.surface))
+            override fun hideNotice() = this@ShitateInputMethodService.showNotice(null)
+        })
         syncUserDictionary()
         // パスワードなどの欄に入力しているときのコピーは残さない
         clipListener = ClipHistoryStore.watch(this) { passthrough }
@@ -322,6 +342,8 @@ class ShitateInputMethodService : InputMethodService() {
         LearningStore.save(this)
         // エンジンを閉じる前に、AI 学習の中身を取り出して書く
         aiLearning.finish()
+        unknownWordSync.finish()
+        mainHandler.removeCallbacks(clearNotice)
         // 動いている予測に続きの変換を頼ませず、これから届く結果も捨てる
         predictionGen++
         predictionExecutor.shutdownNow()
@@ -373,6 +395,14 @@ class ShitateInputMethodService : InputMethodService() {
         learningOn = LearningStore.isEnabled(this)
         learnAllowed = learningOn && !passthrough &&
             (attribute.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) == 0
+        // 欄が変わったら空にする。同じ欄の入力のやり直しなら、残っているかを次の確定で確かめる
+        if (restarting && learnAllowed) {
+            unknownWords.unsure()
+        } else {
+            unknownWords.clear()
+            unknownWordSync.changeField()
+        }
+        noteWrite()
         aiOn = AiLearningStore.isEnabled(this)
         aiLearning.sync(aiOn) { AiLearningStore.require(this) }
         // 物理キーボードのときは入力の画面 (ソフトキーボード) が出ないので、候補の帯でモード・変換前の文字列・候補を見せる
@@ -430,7 +460,10 @@ class ShitateInputMethodService : InputMethodService() {
         // 欄を離れたら修飾キーの印を消す (次のキーの知らせで読み直す)
         modifiers = Modifiers.NONE
         // 欄を離れたら、変換前の文字列・選んでいる候補は見えているまま確定扱いにする
-        if (!composer.isEmpty || conversion != null || alphaWord.isNotEmpty()) currentInputConnection?.finishComposingText()
+        val active = !composer.isEmpty || conversion != null || alphaWord.isNotEmpty()
+        if (active) currentInputConnection?.finishComposingText()
+        unknownWordSync.request(unknownWords.leave(active, LearningStore.version))
+        unknownWordSync.changeField()
         alphaWord.setLength(0)
         composer.clear()
         conversion = null
@@ -446,15 +479,24 @@ class ShitateInputMethodService : InputMethodService() {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         // 欄が始まる前に、渡した文字が欄に入った知らせが来る
         if (passthrough) passedKeys.moved(oldSelStart, oldSelEnd, newSelStart, newSelEnd)
+        // 文字列を選んだ: 次に消すか打つと、選んだ分が消える (何字かは分からない)
+        if (newSelStart != newSelEnd) unknownWords.deleted(null)
         // 入力中・変換中にカーソルが変換前の文字列の外へ動いた (画面をタップしたなど): 見えているまま確定扱いにする。
         // 変換前の文字列が無い (candidatesStart < 0) 知らせは見ない: 確定 (commitText) の直後に次の文字を打つと、
         // 確定のときの古い知らせが新しい入力の後に届き、打ちかけの「k」などを確定してしまうため
         val active = !composer.isEmpty || conversion != null || alphaWord.isNotEmpty()
+        // 組み立てた語の後で、書いていないのにカーソルが動いた (画面をタップしたなど)
+        if (active || candidatesStart >= 0) {
+            cursorWatch.composing()
+        } else if (cursorWatch.moved(newSelEnd, SystemClock.uptimeMillis())) {
+            unknownWords.moved()
+        }
         if (active && candidatesStart >= 0 && (newSelStart != candidatesEnd || newSelEnd != candidatesEnd)) {
             alphaWord.setLength(0)
             composer.clear()
             conversion = null
             predictions = Predictions.EMPTY
+            unknownWords.deleted(null)
             currentInputConnection?.finishComposingText()
             updateViews()
         }
@@ -715,6 +757,16 @@ class ShitateInputMethodService : InputMethodService() {
     /** キーをアプリに渡す。直接入力なら、英単語の予測のために打ったキーを見ておく */
     private fun passKey(state: ImeState, keyCode: Int, event: KeyEvent): Boolean {
         if (state == ImeState.DIRECT) noteDirectKey(keyCode, event)
+        noteWrite()
+        when {
+            keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER -> beforeEnter()
+            keyCode in CURSOR_KEYS -> unknownWords.clear()
+            keyCode == KeyEvent.KEYCODE_DEL && event.hasNoModifiers() -> unknownWords.deleted(1)
+            // Ctrl+⌫・Delete (カーソルの後ろを消す)・切り取り・元に戻すなど、集めた語から何字消えるか分からないキー
+            keyCode == KeyEvent.KEYCODE_DEL || keyCode == KeyEvent.KEYCODE_FORWARD_DEL || keyCode == KeyEvent.KEYCODE_CUT ||
+                ((event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) && !KeyEvent.isModifierKey(keyCode)) -> unknownWords.deleted(null)
+            else -> unknownWords.unsure()
+        }
         return super.onKeyDown(keyCode, event)
     }
 
@@ -733,7 +785,7 @@ class ShitateInputMethodService : InputMethodService() {
         if (event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return false
         val space = composer.style.space(event.isShiftPressed)
         if (space != InputStyle.FULL_SPACE) return false
-        currentInputConnection?.commitText(space, 1) ?: return false
+        insertText(currentInputConnection ?: return false, space)
         return true
     }
 
@@ -954,6 +1006,59 @@ class ShitateInputMethodService : InputMethodService() {
         }, commit)?.also { scheduleSaveLearning() }
     }
 
+    // ---- 組み立てた未知語 ----
+
+    /**
+     * 確定した文節 [segments] を、組み立てた語の断片として集める。[c] は確定した変換 (左右の文)、[done] は入力先に書けたか。
+     * 覚えてはいけない欄と、設定を切っているときは集めない
+     */
+    private fun collectUnknownWords(c: Conversion, segments: List<Conversion.Segment>, done: Boolean) {
+        noteWrite()
+        if (!learnAllowed || !LearningStore.learnsUnknownWords(this)) {
+            unknownWords.clear()
+            return
+        }
+        unknownWordSync.request(unknownWords.commit(c.leftContext, c.rightContext, segments, LearningStore.version, done))
+    }
+
+    /** 入力欄に書いた・キーをアプリに渡した。この後に届くカーソルの位置の知らせを、書いた分とみなす */
+    private fun noteWrite() = cursorWatch.wrote(SystemClock.uptimeMillis())
+
+    /** Enter をアプリに渡す前: 組み立てた語が、いまカーソルの前に残っている分だけを数える (欄を送ると、後からは確かめられない) */
+    private fun beforeEnter() {
+        if (unknownWords.isEmpty) return
+        val ic = currentInputConnection
+        val before = ic?.getTextBeforeCursor(UnknownWords.WINDOW, 0)?.toString().orEmpty()
+        // 右の字も見る: カーソルを語の途中に動かしただけなら、右に残りがある (拡張漢字は 2 つで 1 字)
+        val after = ic?.getTextAfterCursor(2, 0)?.toString()
+        unknownWordSync.request(unknownWords.enter(before, after, LearningStore.version))
+    }
+
+    /** 変換しない文字列をそのまま入れる (組み立てた語の切れ目になる) */
+    private fun insertText(ic: InputConnection, text: String) {
+        unknownWords.plain(text, ic.commitText(text, 1))
+        noteWrite()
+    }
+
+    /** 知らない語 [word] を組み立てた: 数えるか登録し、登録したら変換エンジンにも入れて true */
+    private fun learnUnknownWord(word: UnknownWords.Word): Boolean {
+        if (!UnknownWordStore.learn(this, word.reading, word.surface)) return false
+        syncUserDictionary()
+        return true
+    }
+
+    /**
+     * 帯の案内に [text] を [NOTICE_MS] の間出す (null なら消す)。
+     * Toast は、通知を許していないアプリからは前面でないと出ない (IME は前面とみなされない)
+     */
+    private fun showNotice(text: String?) {
+        mainHandler.removeCallbacks(clearNotice)
+        if (text == null && notice == null) return
+        notice = text
+        updateViews()
+        if (text != null) mainHandler.postDelayed(clearNotice, NOTICE_MS)
+    }
+
     private fun saveLearningNow() {
         LearningStore.save(this)
         aiLearning.save()
@@ -976,9 +1081,13 @@ class ShitateInputMethodService : InputMethodService() {
         val before = composer.save()
         val snapshot = l?.snapshot(records.map { it.first })
         learn(l, records)
+        // 書けたかは commit の結果で見る (AI 学習の番号は、書けても学ばなければ null)
+        var done = false
         val aiLearned = commitAndLearnAi(c.leftContext, c.segments, boundaries.isNotEmpty()) {
-            currentInputConnection?.let { commitPlacingCursor(it, c.text) } ?: false
+            done = currentInputConnection?.let { commitPlacingCursor(it, c.text) } ?: false
+            done
         }
+        collectUnknownWords(c, c.segments, done)
         history.record(c.segments.map { Reconversion.Piece(it.reading, it.current) })
         lastCommit = CommitUndo(c.text, c, before, snapshot, aiLearned)
         conversion = null
@@ -1000,7 +1109,12 @@ class ShitateInputMethodService : InputMethodService() {
         val l = learningToRecord()
         learn(l, l?.let { Conversion.learningRecords(split.segments, split.boundaries, it) }.orEmpty())
         ic.beginBatchEdit()
-        commitAndLearnAi(c.leftContext, split.segments, split.boundaries.isNotEmpty()) { ic.commitText(split.committed, 1) }
+        var done = false
+        commitAndLearnAi(c.leftContext, split.segments, split.boundaries.isNotEmpty()) {
+            done = ic.commitText(split.committed, 1)
+            done
+        }
+        collectUnknownWords(c, split.segments, done)
         history.record(split.segments.map { Reconversion.Piece(it.reading, it.current) })
         conversion = rest
         // 変換をやめたときに残りの読みへ戻れるように、確定した分を読みからも除く
@@ -1106,7 +1220,8 @@ class ShitateInputMethodService : InputMethodService() {
             ic.setComposingText("", 1)
             ic.finishComposingText()
         } else {
-            commitPlacingCursor(ic, text)
+            unknownWords.plain(text, commitPlacingCursor(ic, text))
+            noteWrite()
             lastCommit = CommitUndo(text, null, before, null, null)
         }
         updateViews()
@@ -1142,10 +1257,17 @@ class ShitateInputMethodService : InputMethodService() {
         val before = ic.getTextBeforeCursor(u.text.length, 0)?.toString().orEmpty()
         if (!ic.getSelectedText(0).isNullOrEmpty()) return false
         when {
-            before == u.text -> ic.deleteSurroundingText(u.text.length, 0)
-            BracketPairs.isInside(u.text, before, ic.getTextAfterCursor(1, 0)?.toString().orEmpty()) -> ic.deleteSurroundingText(1, 1)
+            before == u.text -> {
+                ic.deleteSurroundingText(u.text.length, 0)
+                unknownWords.deleted(UnknownWords.length(u.text))
+            }
+            BracketPairs.isInside(u.text, before, ic.getTextAfterCursor(1, 0)?.toString().orEmpty()) -> {
+                ic.deleteSurroundingText(1, 1)
+                unknownWords.deleted(1)
+            }
             else -> return false
         }
+        noteWrite()
         composer.restore(u.composer)
         u.learning?.let { if (LearningStore.restore(it)) scheduleSaveLearning() }
         u.aiLearned?.let {
@@ -1177,18 +1299,22 @@ class ShitateInputMethodService : InputMethodService() {
                 return true
             }
             // 選んでいる文字列は、変換前の文字列を出すと置き換わる
+            unknownWords.deleted(null)
         } else {
             val before = ic.getTextBeforeCursor(RECONVERT_LOOKBACK, 0)?.toString().orEmpty()
             val last = history.lastBefore(before)
             if (last != null) {
                 reading = last.reading
                 ic.deleteSurroundingText(last.surface.length, 0)
+                unknownWords.deleted(UnknownWords.length(last.surface))
             } else {
                 val after = ic.getTextAfterCursor(1, 0)?.toString().orEmpty()
                 reading = history.lastAround(before, after)?.reading ?: return false
                 ic.deleteSurroundingText(1, 1)
+                unknownWords.deleted(1)
             }
         }
+        noteWrite()
         composer.setKana(reading)
         predictions = Predictions.EMPTY
         showComposing()
@@ -1486,7 +1612,8 @@ class ShitateInputMethodService : InputMethodService() {
         }
         ic.beginBatchEdit()
         ic.deleteSurroundingText(typed.length, 0)
-        ic.commitText("$word ", 1)
+        unknownWords.unsure()
+        insertText(ic, "$word ")
         ic.endBatchEdit()
         learnEnglish(word)
         clearDirectPredictions()
@@ -1498,7 +1625,7 @@ class ShitateInputMethodService : InputMethodService() {
         alphaWord.setLength(0)
         predictions = Predictions.EMPTY
         val ic = currentInputConnection
-        if (text.isEmpty()) ic?.finishComposingText() else ic?.commitText(text, 1)
+        if (text.isEmpty()) ic?.finishComposingText() else ic?.let { insertText(it, text) }
         learnEnglish(text)
         updateViews()
     }
@@ -1519,7 +1646,7 @@ class ShitateInputMethodService : InputMethodService() {
         if (alphaWord.isNotEmpty()) {
             val word = predictions.items.getOrNull(i) ?: return
             commitAlphaWord(word)
-            currentInputConnection?.commitText(" ", 1)
+            currentInputConnection?.let { insertText(it, " ") }
             return
         }
         predictions.select(i)
@@ -1851,6 +1978,7 @@ class ShitateInputMethodService : InputMethodService() {
         val action = (info?.imeOptions ?: 0) and EditorInfo.IME_MASK_ACTION
         val noAction = info == null || (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0 ||
             action == EditorInfo.IME_ACTION_NONE || action == EditorInfo.IME_ACTION_UNSPECIFIED
+        beforeEnter()
         if (noAction) sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER) else ic.performEditorAction(action)
     }
 
@@ -2023,7 +2151,10 @@ class ShitateInputMethodService : InputMethodService() {
                         },
                     )
                     ImeState.COMPOSITION -> Unit
-                    else -> sendDownUpKeyEvents(if (left) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
+                    else -> {
+                        unknownWords.clear()
+                        sendDownUpKeyEvents(if (left) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
+                    }
                 }
             }
             FlickKeyboardView.ActionKey.SYMBOLS -> showPalette()
@@ -2040,13 +2171,17 @@ class ShitateInputMethodService : InputMethodService() {
             }
             FlickKeyboardView.ActionKey.BACKSPACE -> when (state) {
                 ImeState.COMPOSITION, ImeState.CONVERSION -> perform(state, KeyAction.BACKSPACE)
-                else -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+                else -> {
+                    noteWrite()
+                    unknownWords.deleted(1)
+                    sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+                }
             }
             FlickKeyboardView.ActionKey.SPACE -> when (state) {
                 ImeState.COMPOSITION -> perform(state, KeyAction.CONVERT)
                 ImeState.CONVERSION -> perform(state, KeyAction.NEXT_CANDIDATE)
-                ImeState.PRECOMPOSITION -> ic.commitText(composer.style.space(shift = false), 1)
-                ImeState.DIRECT -> ic.commitText(" ", 1)
+                ImeState.PRECOMPOSITION -> insertText(ic, composer.style.space(shift = false))
+                ImeState.DIRECT -> insertText(ic, " ")
             }
             FlickKeyboardView.ActionKey.ENTER -> when (state) {
                 ImeState.COMPOSITION -> perform(state, KeyAction.COMMIT)
@@ -2067,7 +2202,7 @@ class ShitateInputMethodService : InputMethodService() {
         if (alphaWord.isNotEmpty()) commitAlphaWord(null)
         if (conversion != null) commitConversion() else if (!composer.isEmpty) commitComposing()
         lastCommit = null
-        ic.commitText(text, 1)
+        insertText(ic, text)
     }
 
     /**
@@ -2326,7 +2461,7 @@ class ShitateInputMethodService : InputMethodService() {
                     SoftPage.ALPHA -> R.string.ime_hint_direct
                     SoftPage.NUMBER -> R.string.ime_hint_number
                 }
-                return BarContent(getString(hint), emptyList())
+                return BarContent(notice ?: getString(hint), emptyList())
             }
             return BarContent(null, predictions.items.mapIndexed { i, text ->
                 BarChip(text, i == predictions.index, { v -> showForgetMenu(v, i, text) }) { pickPrediction(i) }
@@ -2535,6 +2670,15 @@ class ShitateInputMethodService : InputMethodService() {
 
         /** 覚えてから保存するまで待つ時間 (続けて確定したときにまとめて書く) */
         const val SAVE_DELAY_MS = 3000L
+
+        /** カーソルを動かすキー (アプリに渡したら、組み立てかけの語を捨てる) */
+        val CURSOR_KEYS = setOf(
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_MOVE_HOME, KeyEvent.KEYCODE_MOVE_END, KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_PAGE_DOWN,
+        )
+
+        /** 帯の案内に知らせを出しておく時間 */
+        const val NOTICE_MS = 4000L
 
         /** 選んでいる候補の背景 (明るい画面でも暗い画面でも見えるよう半透明) */
         const val SELECTED_COLOR = 0x553D8BFD
