@@ -21,6 +21,9 @@ object UserDictionaryStore {
     /** 読めず、[cached] が空のままか (次に使うときに読み直す)。この間の [cached] は保存しない */
     private var unread = false
 
+    /** 最後に読んだか書いたときの語 (自動で登録した語が無くなったかを、[save] で見る) */
+    private var saved: List<UserDictionary.Entry> = emptyList()
+
     /** 中身が変わるたびに増える (IME がエンジンに入れ直すかを決めるのに使う) */
     var version = 0
         private set
@@ -39,6 +42,7 @@ object UserDictionaryStore {
             UserDictionary()
         }
         cached = d
+        saved = d.entries
         return d
     }
 
@@ -52,6 +56,7 @@ object UserDictionaryStore {
             d.resetTo(UserDictionary())
             unread = true
         }
+        saved = d.entries
     }
 
     private fun read(context: Context): UserDictionary {
@@ -86,6 +91,7 @@ object UserDictionaryStore {
         if (!unread) return false
         AppFiles.write(context, FILE, null)
         d.resetTo(UserDictionary())
+        saved = emptyList()
         unread = false
         version++
         return true
@@ -94,13 +100,17 @@ object UserDictionaryStore {
     /** メモリの中身を [d] に差し替える (バックアップから戻し、ファイルを置き換えた後に呼ぶ) */
     fun replace(d: UserDictionary) {
         cached = d
+        saved = d.entries
         unread = false
         version++
     }
 
     /**
      * 保存する (別名で書いてから置き換える)。語もパックも無ければファイルを消す。できなければ例外。
-     * できなかったときは、変えた中身をファイルの中身に戻す (消したつもりの無い語が、後の保存で消えたりしないように)
+     * できなかったときは、変えた中身をファイルの中身に戻す (消したつもりの無い語が、後の保存で消えたりしないように)。
+     *
+     * 自動で登録した語が無くなるときは、先に学習からも忘れさせて保存する ([forgetGone])。
+     * 学習を保存できなければ、辞書も変えない (辞書からは消えたのに、学習から候補に出続けることが無いように)
      */
     fun save(context: Context) {
         val d = cached ?: return
@@ -116,11 +126,28 @@ object UserDictionaryStore {
             reload(context, d)
             throw IOException(if (unread) UNREADABLE else "ユーザー辞書を読み直しました。もう一度やり直してください")
         }
+        var undo: (() -> Unit)? = null
         try {
+            undo = forgetGone(context, d)
             AppFiles.write(context, FILE, if (d.isEmpty) null else d.serialize())
         } catch (e: Exception) {
+            undo?.invoke()
             reload(context, d)
             throw e
         }
+        saved = d.entries
+    }
+
+    /**
+     * 自動で登録した語のうち、[d] に無くなったものを、学習から忘れさせて保存する。戻す処理を返す (忘れるものが無ければ null)。
+     * 残る語と、一緒に消える自分で登録した語の学習は残す
+     */
+    private fun forgetGone(context: Context, d: UserDictionary): (() -> Unit)? {
+        if (saved.none { it.auto }) return null
+        val left = d.entries
+        val leftWords = left.mapTo(HashSet()) { it.reading to it.word }
+        val (auto, own) = saved.filter { (it.reading to it.word) !in leftWords }.partition { it.auto }
+        if (auto.isEmpty()) return null
+        return LearningStore.forgetWords(context, auto.mapTo(HashSet()) { it.reading to it.word }, UserDictionary.surfacesOf(left + own))
     }
 }

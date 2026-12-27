@@ -10,7 +10,7 @@ import app.shitate.ime.conversion.UserDictionary
  * エンジンは 1 つのスレッドから使う前提。[complete] 以外は、同じ専用スレッドから呼ぶこと。
  * 辞書とモデルは APK の資産 (無圧縮) をそのまま使う。
  */
-class KkcEngine private constructor(private var handle: Long) : AiLearner {
+class KkcEngine private constructor(private var handle: Long) : AiLearner, WordJudge {
 
     /** 変換でモデル (shuntelligence) をどう使うか */
     enum class Mode(val value: Int) {
@@ -85,6 +85,14 @@ class KkcEngine private constructor(private var handle: Long) : AiLearner {
         return n
     }
 
+    // ---- 組み立てた語の判定 ([UnknownWordSync] から使う) ----
+
+    override fun hasWord(reading: String, surface: String): Boolean =
+        handle != 0L && reading.isNotEmpty() && surface.isNotEmpty() && nativeHasWord(handle, reading, surface)
+
+    /** 少ない数で求めると並びが変わることがあるので、文節の候補と同じ数まで求める */
+    override fun candidatesOf(reading: String): List<String> = convert("", reading, max = EngineWorker.MAX_CANDIDATES).candidates
+
     // ---- AI 学習 ([AiLearningSync] から使う) ----
 
     override fun aiLoad(data: AiLearningData?) {
@@ -143,6 +151,7 @@ class KkcEngine private constructor(private var handle: Long) : AiLearner {
         @JvmStatic private external fun nativeSetRightContext(h: Long, text: String)
         @JvmStatic private external fun nativeHasRightContext(h: Long): Boolean
         @JvmStatic private external fun nativeComplete(h: Long, prefix: String, maxExtra: Int, maxOut: Int): Array<String>
+        @JvmStatic private external fun nativeHasWord(h: Long, r: String, s: String): Boolean
         @JvmStatic private external fun nativeUserClear(h: Long)
         @JvmStatic private external fun nativeUserAddLike(h: Long, r: String, s: String, tr: String, ts: String, bonus: Int): Int
         @JvmStatic private external fun nativeAiLoad(h: Long, tag: Int, model: FloatArray?, words: FloatArray?)

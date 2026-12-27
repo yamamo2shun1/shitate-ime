@@ -22,7 +22,7 @@ class Conversion private constructor(
     private val converter: Converter,
     /** 変換前の文字列の左右の文 (確定済み)。文節を変換し直すときの文脈に使う */
     val leftContext: String,
-    private val rightContext: String,
+    val rightContext: String,
     segments: List<Segment>,
     /** 打ったキーの並びと、読みの i 文字目がキーの何文字目までで決まったか (英数に変えるときに使う。分からなければ空) */
     private val keys: String = "",

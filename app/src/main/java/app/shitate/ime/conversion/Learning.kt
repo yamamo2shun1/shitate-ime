@@ -11,6 +11,8 @@ package app.shitate.ime.conversion
  * 読みは [maxReadings] 個まで (あふれたら、選んだ回数が少なく長く使っていない読みから捨てる)、
  * 1 つの読みに表記は [MAX_SURFACES] 個まで。保存はタブ区切りの文字列 ([serialize] / [parse])。
  * 文節の区切りも、[BOUNDARY_PREFIX] をつけた読みに、区切った読みを [BOUNDARY_SEPARATOR] でつないで覚える。
+ * 組み立てて確定した未知語の、数えかけの分 ([addPending]) は、別の入れ物に [MAX_PENDING] 語まで持つ
+ * (候補にも予測にも使わず、上の読みの数にも入れないので、互いに押し出さない)。
  * 入力中の候補を裏のスレッドで作るときにも読むので、読み書きはこの中で順番にする (synchronized)。
  * Android に依存しない (単体テストで確かめる)。
  */
@@ -19,7 +21,13 @@ class Learning(private val maxReadings: Int = MAX_READINGS) {
 
     private val map = HashMap<String, Entry>()
 
+    /** 数えかけの未知語 (読みと表記 → 数えた日。数えた順) */
+    private val pending = LinkedHashMap<Pair<String, String>, Int>()
+
     val size: Int @Synchronized get() = map.size
+
+    /** 覚えた中身も、数えかけの未知語も無いか (このときだけ、ファイルに残すものが無い) */
+    val isEmpty: Boolean @Synchronized get() = map.isEmpty() && pending.isEmpty()
 
     /** 覚えている読みか */
     @Synchronized fun contains(reading: String): Boolean = map.containsKey(reading)
@@ -102,7 +110,54 @@ class Learning(private val maxReadings: Int = MAX_READINGS) {
         return forgot
     }
 
-    @Synchronized fun clear() = map.clear()
+    @Synchronized fun clear() {
+        map.clear()
+        pending.clear()
+    }
+
+    // ---- 組み立てた未知語 ----
+
+    /** 数えかけの未知語 (数えた順) */
+    @Synchronized fun pendingWords(): List<Pair<String, String>> = pending.keys.toList()
+
+    @Synchronized fun isPending(reading: String, surface: String): Boolean = (reading to surface) in pending
+
+    /** 組み立てた未知語を 1 回数えた。[MAX_PENDING] 語を超えたら、いちばん前に数えたものから捨てる */
+    @Synchronized fun addPending(reading: String, surface: String, day: Int) {
+        if (reading.isEmpty() || surface.isEmpty() || (reading + surface).any { it == '\t' || it == '\n' }) return
+        val word = reading to surface
+        pending.remove(word)
+        pending[word] = day
+        while (pending.size > MAX_PENDING) pending.remove(pending.keys.first())
+    }
+
+    /** 数えかけの未知語から除く。除いたら true */
+    @Synchronized fun removePending(reading: String, surface: String): Boolean = pending.remove(reading to surface) != null
+
+    /**
+     * 覚えた中身のうち、登録語 [words] (読みと単語) から来たもの (読みと表記): 登録語とちょうど同じものと、両方の後ろに同じひらがなが付いたもの
+     * (「煌星学園」の「煌星学園に」)。[keep] (残す登録語とその活用形) の方が長く合うか、同じ長さで合えば、そちらから来たものとみなして入れない
+     */
+    @Synchronized fun derivedFrom(words: Set<Pair<String, String>>, keep: Set<Pair<String, String>>): List<Pair<String, String>> {
+        val out = ArrayList<Pair<String, String>>()
+        for ((reading, e) in map) for (surface in e.surfaces) {
+            var r = reading.length
+            var s = surface.length
+            while (r > 0 && s > 0) {
+                val word = reading.substring(0, r) to surface.substring(0, s)
+                if (word in keep) break
+                if (word in words) {
+                    out.add(reading to surface)
+                    break
+                }
+                // 終わりの同じひらがなを 1 字除いて、短い方を見る
+                if (reading[r - 1] != surface[s - 1] || !isKana(reading[r - 1])) break
+                r--
+                s--
+            }
+        }
+        return out
+    }
 
     /** [record] の前の、読みごとの覚えた中身 (確定を取り消したときに [restore] で戻す。覚えていなかった読みは null) */
     class Snapshot internal constructor(
@@ -110,6 +165,14 @@ class Learning(private val maxReadings: Int = MAX_READINGS) {
         internal val owner: Learning,
         internal val entries: Map<String, Triple<List<String>, Int, Int>?>,
     )
+
+    /** 数えかけの未知語を [words] に戻す ([forgetWords][app.shitate.ime.LearningStore.forgetWords] を取り消すとき) */
+    @Synchronized internal fun restorePending(words: Map<Pair<String, String>, Int>) {
+        pending.clear()
+        pending.putAll(words)
+    }
+
+    @Synchronized internal fun pendingSnapshot(): Map<Pair<String, String>, Int> = LinkedHashMap(pending)
 
     @Synchronized fun snapshot(readings: Collection<String>): Snapshot =
         Snapshot(this, readings.associateWith { r -> map[r]?.let { Triple(it.surfaces.toList(), it.count, it.day) } })
@@ -126,13 +189,19 @@ class Learning(private val maxReadings: Int = MAX_READINGS) {
         if (victim != null) map.remove(victim.key)
     }
 
-    /** 保存する形: 1 行目は見出し、以降は 読み <TAB> 回数 <TAB> 日 <TAB> 表記 (新しい順) … */
+    /**
+     * 保存する形: 1 行目は見出し、以降は 読み <TAB> 回数 <TAB> 日 <TAB> 表記 (新しい順) …。
+     * 数えかけの未知語は、その後ろに [PENDING_PREFIX] を付けた読みで、数えた順に書く (前の版は読める分だけを先頭から読むので、後ろに置く)
+     */
     @Synchronized fun serialize(): String = buildString {
         append(HEADER).append('\n')
         for ((reading, e) in map) {
             append(reading).append('\t').append(e.count).append('\t').append(e.day)
             for (s in e.surfaces) append('\t').append(s)
             append('\n')
+        }
+        for ((word, day) in pending) {
+            append(PENDING_PREFIX).append(word.first).append("\t1\t").append(day).append('\t').append(word.second).append('\n')
         }
     }
 
@@ -145,6 +214,12 @@ class Learning(private val maxReadings: Int = MAX_READINGS) {
         const val BOUNDARY_SEPARATOR = "|"
         private const val HEADER = "# Shitate IME learning v1"
 
+        /** 数えかけの未知語の数の上限と、保存するときの読みの頭 (かなの読みと分ける) */
+        const val MAX_PENDING = 200
+        private const val PENDING_PREFIX = "new:"
+
+        private fun isKana(c: Char) = c in 'ぁ'..'ゖ' || c == 'ー'
+
         /** [serialize] の形を読む。読めない行は飛ばす */
         fun parse(text: String, maxReadings: Int = MAX_READINGS): Learning {
             val l = Learning(maxReadings)
@@ -155,7 +230,12 @@ class Learning(private val maxReadings: Int = MAX_READINGS) {
                 val count = f[1].toIntOrNull() ?: continue
                 val day = f[2].toIntOrNull() ?: continue
                 val surfaces = f.drop(3).filter { it.isNotEmpty() }.distinct().take(MAX_SURFACES)
-                if (surfaces.isEmpty() || l.map.size >= maxReadings) continue
+                if (surfaces.isEmpty()) continue
+                if (f[0].startsWith(PENDING_PREFIX)) {
+                    l.addPending(f[0].removePrefix(PENDING_PREFIX), surfaces[0], day)
+                    continue
+                }
+                if (l.map.size >= maxReadings) continue
                 l.map[f[0]] = Entry(ArrayList(surfaces), count.coerceAtLeast(1), day)
             }
             return l

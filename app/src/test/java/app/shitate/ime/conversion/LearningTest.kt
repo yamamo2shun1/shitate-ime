@@ -180,4 +180,80 @@ class LearningTest {
         for (s in listOf("作製", "かな", "カナ", "2026年")) assertEquals(s, true, Learning.aiLearnable(s))
         for (s in listOf("", "：", ":", "2026", "ＡＢＣ", "ｶﾅ", "ｶﾅと")) assertEquals(s, false, Learning.aiLearnable(s))
     }
+
+    @Test fun pendingWordsAreNotOffered() {
+        val l = Learning()
+        assertTrue(l.isEmpty)
+        l.addPending("きらぼしがくえん", "煌星学園", 1)
+        assertFalse(l.isEmpty)
+        assertEquals("覚えた読みの数には入れない", 0, l.size)
+        assertTrue(l.isPending("きらぼしがくえん", "煌星学園"))
+        assertFalse(l.has("きらぼしがくえん", "煌星学園"))
+        assertFalse(l.contains("きらぼしがくえん"))
+        assertNull(l.top("きらぼしがくえん"))
+        assertEquals(emptyList<String>(), l.completions("きらぼし", 5))
+        assertFalse(l.hasCompletion("き", "煌星学園"))
+        assertTrue(l.removePending("きらぼしがくえん", "煌星学園"))
+        assertFalse(l.removePending("きらぼしがくえん", "煌星学園"))
+        assertTrue(l.isEmpty)
+    }
+
+    @Test fun pendingWordsKeepOrderAndDropTheOldest() {
+        val l = Learning()
+        for (i in 0 until Learning.MAX_PENDING) l.addPending("よみ", "語$i", 1)
+        // 数え直したものは、いちばん後に回る
+        l.addPending("よみ", "語0", 2)
+        l.addPending("よみ", "新", 2)
+        val expected = (2 until Learning.MAX_PENDING).map { "よみ" to "語$it" } + ("よみ" to "語0") + ("よみ" to "新")
+        assertEquals(expected, l.pendingWords())
+        assertEquals(expected, Learning.parse(l.serialize()).pendingWords())
+        // 上限より多く書いてあれば、前に数えたものから捨てる
+        val more = l.serialize() + "new:よみ\t1\t3\t後\n"
+        assertEquals(expected.drop(1) + ("よみ" to "後"), Learning.parse(more).pendingWords())
+        l.clear()
+        assertTrue(l.isEmpty)
+    }
+
+    /** 通常の学習と数えかけの語は、どちらが満杯でも押し出し合わない */
+    @Test fun pendingWordsAndLearningNeverPushEachOtherOut() {
+        val l = Learning(maxReadings = 2)
+        l.record("か", "蚊", 1)
+        l.record("き", "木", 1)
+        for (i in 0 until Learning.MAX_PENDING) l.addPending("よみ", "語$i", 1)
+        for (r in listOf(l, Learning.parse(l.serialize(), maxReadings = 2))) {
+            assertEquals(listOf("蚊", "木"), listOf("か", "き").map { r.top(it) })
+            assertEquals(Learning.MAX_PENDING, r.pendingWords().size)
+        }
+        l.record("く", "句", 2)
+        for (r in listOf(l, Learning.parse(l.serialize(), maxReadings = 2))) {
+            assertEquals("通常の学習どうしの追い出しは、これまでどおり", 2, r.size)
+            assertEquals("句", r.top("く"))
+            assertEquals(Learning.MAX_PENDING, r.pendingWords().size)
+        }
+    }
+
+    private fun derived(l: Learning, words: List<UserDictionary.Entry>, keep: List<UserDictionary.Entry> = emptyList()) =
+        l.derivedFrom(words.map { it.reading to it.word }.toSet(), UserDictionary.surfacesOf(keep)).map { it.second }.toSet()
+
+    @Test fun derivedFromFindsTheWordAndItsParticles() {
+        val l = Learning()
+        val r = "きらぼしがくえん"
+        for ((reading, surface) in listOf(r to "きら星学園", r to "煌星学園", r + "に" to "煌星学園に", r + "には" to "煌星学園には",
+            r + "ぶ" to "煌星学園部", r + "を" to "きら星学園を", "きらぼし" to "煌星", "がくえん" to "学園", "|" + r to "きら|ぼし|がくえん")) l.record(reading, surface, 1)
+        val word = UserDictionary.Entry(r, "煌星学園")
+        assertEquals(setOf("煌星学園", "煌星学園に", "煌星学園には"), derived(l, listOf(word)))
+        // ほかの登録語と、それに付属語の付いた形は残す
+        assertEquals(setOf("煌星学園"), derived(l, listOf(word), listOf(UserDictionary.Entry(r + "に", "煌星学園に"))))
+        // 消す語より短い登録語は、守る理由にならない
+        assertEquals(setOf("煌星学園", "煌星学園に", "煌星学園には"), derived(l, listOf(word), listOf(UserDictionary.Entry("きらぼし", "煌星"))))
+    }
+
+    @Test fun derivedFromKeepsInflectedForms() {
+        val l = Learning()
+        for ((reading, surface) in listOf("ぐぐ" to "愚愚", "ぐぐった" to "愚愚った", "ぐぐれば" to "愚愚れば", "ぐぐを" to "愚愚を", "ぐぐい" to "愚愚い", "ぐぐくて" to "愚愚くて")) l.record(reading, surface, 1)
+        val word = UserDictionary.Entry("ぐぐ", "愚愚")
+        assertEquals(6, derived(l, listOf(word)).size)
+        assertEquals(setOf("愚愚", "愚愚を", "愚愚い", "愚愚くて"), derived(l, listOf(word), listOf(UserDictionary.Entry("ぐぐる", "愚愚る", UserDictionary.Pos.GODAN))))
+        assertEquals(setOf("愚愚", "愚愚を", "愚愚った", "愚愚れば"), derived(l, listOf(word), listOf(UserDictionary.Entry("ぐぐい", "愚愚い", UserDictionary.Pos.ADJECTIVE))))
+    }
 }

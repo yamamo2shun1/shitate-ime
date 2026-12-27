@@ -164,6 +164,25 @@ class BackupStoreTest {
         assertEquals(expected, restoreDictionary(d).entries)
     }
 
+    /** 自動で登録した語の印・数えかけの語 (ほかに学習が無くても)・設定が、バックアップで戻る */
+    @Test fun unknownWordsSurviveBackupAndRestore() {
+        val d = UserDictionary()
+        d.addPack(UserDictionary.UNKNOWN_PACK)
+        d.add("しゅどう", "手動", UserDictionary.Pos.NOUN, UserDictionary.UNKNOWN_PACK)
+        d.addMissing(listOf(UserDictionary.Entry("きらぼしがくえん", "煌星学園")), UserDictionary.UNKNOWN_PACK)
+        LearningStore.clear(context)
+        LearningStore.update(LearningStore.get(context)) { it.addPending("はくおうりゅう", "珀桜龍", 20000) }
+        assertTrue(LearningStore.save(context))
+        LearningStore.setUnknownWordsOn(context, false)
+        val version = LearningStore.version
+        val restored = restoreDictionary(d)
+        assertTrue(LearningStore.version > version)
+        assertEquals(d.entries, restored.entries)
+        assertEquals(listOf("煌星学園"), restored.entries.filter { it.auto }.map { it.word })
+        assertEquals(listOf("はくおうりゅう" to "珀桜龍"), LearningStore.get(context).pendingWords())
+        assertFalse(LearningStore.isUnknownWordsOn(context))
+    }
+
     @Test fun oldBackupHasNoPacks() {
         BackupStore.restore(context, load())
         assertEquals(listOf(UserDictionary.Entry("しん", "新辞書")), UserDictionaryStore.get(context).entries)
@@ -267,7 +286,7 @@ class BackupStoreTest {
         restart()
         val before = HashMap(prefs.memory)
         val setters = listOf<() -> Unit>(
-            { LearningStore.setEnabled(context, false) }, { AiLearningStore.setEnabled(context, true) }, { ClipHistoryStore.setEnabled(context, false) }, { ClipHistoryStore.setEnabled(context, true) },
+            { LearningStore.setEnabled(context, false) }, { LearningStore.setUnknownWordsOn(context, false) }, { AiLearningStore.setEnabled(context, true) }, { ClipHistoryStore.setEnabled(context, false) }, { ClipHistoryStore.setEnabled(context, true) },
             { AppTheme.save(context, AppTheme.LIGHT) }, { InputStyleStore.update(context) { InputStyle(fullWidthDigits = true) } },
             { KeyboardPrefs.setKeyLabels(context, KeyboardLayout.KANA, KeyLabels.ALL) }, { KeyboardPrefs.setPreview(context, false) }, { KeyboardPrefs.setVibrate(context, false) },
             { KeyboardPrefs.setSound(context, true) }, { KeyboardPrefs.setBarTextPercent(context, 120) }, { KeyboardPrefs.setHeightPercent(context, 120) },

@@ -89,9 +89,11 @@ class UserDictionaryActivity : ThemedActivity() {
                 val e = getItem(position)!!
                 val row = (convertView as? LinearLayout) ?: entryRow()
                 (row.getChildAt(0) as TextView).text = e.word
-                (row.getChildAt(1) as TextView).text =
-                    if (e.pack.isEmpty()) getString(R.string.dict_item_sub, e.reading, e.pos.label)
-                    else getString(R.string.dict_item_sub_pack, e.reading, e.pos.label, packLabel(e.pack))
+                (row.getChildAt(1) as TextView).text = when {
+                    e.pack.isEmpty() -> getString(R.string.dict_item_sub, e.reading, e.pos.label)
+                    e.auto -> getString(R.string.dict_item_sub_auto, e.reading, e.pos.label, packLabel(e.pack))
+                    else -> getString(R.string.dict_item_sub_pack, e.reading, e.pos.label, packLabel(e.pack))
+                }
                 return row
             }
         }
@@ -570,7 +572,7 @@ class UserDictionaryActivity : ThemedActivity() {
     private fun finishExport(uri: Uri) {
         try {
             // 書き出す中身を作ってから保存先を開く (読めないときに、選んだファイルを空にしない)
-            val bytes = ConfigFile.encode(UserDictionaryStore.require(this).serialize())
+            val bytes = ConfigFile.encode(UserDictionaryStore.require(this).serialize(marks = false))
             // "wt" は上書きのときに前の中身を切り詰める。対応していない保存先では "w" で開く
             val out = try {
                 contentResolver.openOutputStream(uri, "wt")

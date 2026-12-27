@@ -67,6 +67,7 @@ object Backup {
         "bar_text_percent" to Type.INT,
         "keyboard_recent_symbols" to Type.STRING,
         "learning" to Type.BOOL,
+        "learn_unknown_words" to Type.BOOL,
         "ai_learning" to Type.BOOL,
         "theme" to Type.STRING,
     )

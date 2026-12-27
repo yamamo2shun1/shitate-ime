@@ -8,7 +8,8 @@ package app.shitate.ime.conversion
  *   動詞と形容詞は、代表語の活用形と同じ語尾の形も作って入れる (ぐぐる/ググる → ググった・ググれば)
  * - 読みがちょうど一致したときは候補の前に出し ([lookup])、入力中は読みの頭が合えば予測にも出す ([completions])
  * - 語はパック ([packs]) に分けて持てる。どのパックの語も同じように使う (パックは候補にも並びにも関わらない)
- * - ファイルの形は TSV (読み <TAB> 単語 <TAB> 品詞 <TAB> パック) ([serialize] / [parse])
+ * - 組み立てて確定した語を自動で登録したもの ([addMissing]) には印 ([Entry.auto]) を付け、自分で登録した語と見分ける
+ * - ファイルの形は TSV (読み <TAB> 単語 <TAB> 品詞 <TAB> パック <TAB> 印) ([serialize] / [parse])
  *
  * 品詞の代表語と活用の語尾の表は、shunti IME の Android 版
  * (https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next の android/app/src/main/java/com/shunti/japaneseime/UserDict.kt、
@@ -36,8 +37,11 @@ class UserDictionary {
         }
     }
 
-    /** 登録した語。[pack] は入れているパックの名前 (空ならパック無し) */
-    data class Entry(val reading: String, val word: String, val pos: Pos = Pos.NOUN, val pack: String = "")
+    /**
+     * 登録した語。[pack] は入れているパックの名前 (空ならパック無し)。
+     * [auto] は自動で登録した語の印 ([UNKNOWN_PACK] パックの語だけに付く。移す・直す・パックの名前を変えると外れる)
+     */
+    data class Entry(val reading: String, val word: String, val pos: Pos = Pos.NOUN, val pack: String = "", val auto: Boolean = false)
 
     /** 変換の網に入れる形: 読み・表記と、品詞を写す代表語の同じ形 */
     data class Form(val reading: String, val surface: String, val tmplReading: String, val tmplSurface: String)
@@ -102,14 +106,14 @@ class UserDictionary {
         return null
     }
 
-    /** [old] を差し替える (並びの位置はそのまま)。できなければ理由 (そのときは何も変えない) */
+    /** [old] を差し替える (並びの位置はそのまま)。どこかを変えたら、自動で登録した印は外れる。できなければ理由 (そのときは何も変えない) */
     fun replace(old: Entry, reading: String, word: String, pos: Pos, pack: String = old.pack): Problem? {
         val i = list.indexOf(old)
         if (i < 0) return add(reading, word, pos, pack)
         val e = Entry(normalizeReading(reading), word.trim(), pos, known(pack))
         check(e)?.let { return it }
         if (list.withIndex().any { (j, x) -> j != i && x.reading == e.reading && x.word == e.word }) return Problem.DUPLICATE
-        list[i] = e
+        if (e != old.copy(auto = false)) list[i] = e
         return null
     }
 
@@ -154,7 +158,7 @@ class UserDictionary {
         if (n == old) return null
         if (n in packList) return PackProblem.DUPLICATE
         packList[i] = n
-        list.replaceAll { if (it.pack == old) it.copy(pack = n) else it }
+        list.replaceAll { if (it.pack == old) it.copy(pack = n, auto = false) else it }
         return null
     }
 
@@ -166,7 +170,7 @@ class UserDictionary {
             list.removeAll { it.pack == name }
             return words
         }
-        list.replaceAll { if (it.pack == name) it.copy(pack = "") else it }
+        list.replaceAll { if (it.pack == name) it.copy(pack = "", auto = false) else it }
         return emptyList()
     }
 
@@ -178,7 +182,7 @@ class UserDictionary {
         list.replaceAll {
             if (it.pack != pack && (it.reading to it.word) in keys) {
                 n++
-                it.copy(pack = pack)
+                it.copy(pack = pack, auto = false)
             } else it
         }
         return n
@@ -186,14 +190,14 @@ class UserDictionary {
 
     /**
      * [words] のうち、まだ無い語をパック [pack] に足す (自動で覚えた語を入れるのに使う)。無いパックは、足す語があるときだけ作る。
-     * 登録済みの語は、パックも品詞も変えない。[pack] が空か、パックを作れなければ、語も足さない (自分で登録した語と混ざらないように)。足した数
+     * [UNKNOWN_PACK] に足した語には、自動で登録した印を付ける。登録済みの語は、パックも品詞も印も変えない。[pack] が空か、パックを作れなければ、語も足さない (自分で登録した語と混ざらないように)。足した数
      */
     fun addMissing(words: List<Entry>, pack: String): Int {
         val name = pack.trim()
         if (name.isEmpty()) return 0
         val seen = list.mapTo(HashSet()) { it.reading to it.word }
         val fresh = words
-            .map { Entry(normalizeReading(it.reading), it.word.trim(), it.pos, name) }
+            .map { Entry(normalizeReading(it.reading), it.word.trim(), it.pos, name, auto = name == UNKNOWN_PACK) }
             .filter { check(it) == null && seen.add(it.reading to it.word) }
             .take(MAX_ENTRIES - list.size)
         if (fresh.isEmpty()) return 0
@@ -231,7 +235,7 @@ class UserDictionary {
     /**
      * [other] のパックと語のうち、まだ無いものを足す。
      * 登録済みの語は、パック無しなら [other] のパックに入れ、もうパックに入っていれば動かさない。品詞は変えない。
-     * 語が上限になっても、登録済みの語をパックに入れるのは続ける
+     * 語が上限になっても、登録済みの語をパックに入れるのは続ける。足した語には、自動で登録した印を付けない
      */
     fun merge(other: UserDictionary): Merged {
         var newPacks = 0
@@ -251,7 +255,7 @@ class UserDictionary {
             if (i == null) {
                 if (list.size >= MAX_ENTRIES) continue
                 index[e.reading to e.word] = list.size
-                list.add(e.copy(pack = pack))
+                list.add(e.copy(pack = pack, auto = false))
                 added++
             } else if (pack.isNotEmpty() && list[i].pack.isEmpty()) {
                 list[i] = list[i].copy(pack = pack)
@@ -264,12 +268,14 @@ class UserDictionary {
     /** 変換の網に入れる形の一覧 */
     fun forms(): List<Form> = list.flatMap { forms(it) }
 
-    fun serialize(): String = buildString {
+    /** ファイルの形にする。[marks] なら、自動で登録した印も 5 列目に書く (画面からの書き出しには入れない。前の版は 5 列目を読まない) */
+    fun serialize(marks: Boolean = true): String = buildString {
         append(HEADER)
         for (p in packList) append(PACK_LINE).append(p).append('\n')
         for (e in list) {
             append(e.reading).append('\t').append(e.word).append('\t').append(e.pos.label)
             if (e.pack.isNotEmpty()) append('\t').append(e.pack)
+            if (marks && e.auto) append('\t').append(AUTO_MARK)
             append('\n')
         }
     }
@@ -289,6 +295,12 @@ class UserDictionary {
         /** パックの数と、名前の長さの上限 */
         const val MAX_PACKS = 100
         const val MAX_PACK = 20
+
+        /** 組み立てて確定した語を、自動で入れるパック */
+        const val UNKNOWN_PACK = "未知語"
+
+        /** 自動で登録した語の行の 5 列目 */
+        private const val AUTO_MARK = "自動"
 
         /** 読み込めるファイルの大きさの上限 (語とパックが全部最長でも約 3.7MB なので、書き出したものは必ず読める) */
         const val MAX_FILE_BYTES = 4_000_000
@@ -379,7 +391,8 @@ class UserDictionary {
                         if (pack.isNotEmpty()) {
                             // パックの行に無い名前なら、ここで作る。作れなければ、語はパック無しのまま
                             if (pack !in d.packList && d.addPack(pack) != null) packErrors.add("${i + 1}: $line")
-                            d.list[d.list.lastIndex] = d.list.last().copy(pack = d.known(pack))
+                            val auto = pack == UNKNOWN_PACK && cols.getOrNull(4)?.trim() == AUTO_MARK && pack in d.packList
+                            d.list[d.list.lastIndex] = d.list.last().copy(pack = d.known(pack), auto = auto)
                         }
                     }
                     Problem.DUPLICATE -> duplicates++
@@ -387,6 +400,16 @@ class UserDictionary {
                 }
             }
             return Parsed(d, errors, duplicates, packErrors)
+        }
+
+        /** [entries] の読みと単語の組と、変換に入れる活用形 ([forms]) の組 */
+        fun surfacesOf(entries: Collection<Entry>): Set<Pair<String, String>> {
+            val out = HashSet<Pair<String, String>>()
+            for (e in entries) {
+                out.add(e.reading to e.word)
+                for (f in forms(e)) out.add(f.reading to f.surface)
+            }
+            return out
         }
 
         // ---- 品詞の代表語 (どれもエンジンの辞書にある語) ----

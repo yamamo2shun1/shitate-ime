@@ -14,6 +14,7 @@ object LearningStore {
     private const val FILE = "learning.tsv"
     private const val PREFS = "app_settings"
     private const val KEY_ENABLED = "learning"
+    private const val KEY_UNKNOWN_WORDS = "learn_unknown_words"
     private const val TAG = "ShitateLearning"
     private const val LABEL = "学習"
 
@@ -23,6 +24,13 @@ object LearningStore {
     /** 前の読み取りに失敗したか (同じ記録を繰り返さない) */
     private var failed = false
 
+    /**
+     * 中身と設定の版: リセット・復元・設定の切り替えのたびに増える。
+     * 組み立てた語の判定は裏で動くので、頼んだときと版が違えば、その結果を捨てる ([app.shitate.ime.engine.UnknownWordSync])
+     */
+    var version = 0
+        private set
+
     /** 学習を使うか (覚える・覚えた表記を前に出す)。既定は使う。元の設定が分からない間は使わない ([AppFiles.settingsKnown]) */
     fun isEnabled(context: Context): Boolean =
         AppFiles.settingsKnown(context) && context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, true)
@@ -30,6 +38,20 @@ object LearningStore {
     /** 前の復元を元に戻し終えていなければ例外で、何も変えない */
     fun setEnabled(context: Context, on: Boolean) {
         AppFiles.editSettings(context).putBoolean(KEY_ENABLED, on).apply()
+        version++
+    }
+
+    /** 「組み立てた語を覚える」の切り替えの値。既定は使う。元の設定が分からない間は使わない */
+    fun isUnknownWordsOn(context: Context): Boolean =
+        AppFiles.settingsKnown(context) && context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_UNKNOWN_WORDS, true)
+
+    /** 組み立てた語を覚えるか。変換の学習を使うときだけ */
+    fun learnsUnknownWords(context: Context): Boolean = isEnabled(context) && isUnknownWordsOn(context)
+
+    /** 前の復元を元に戻し終えていなければ例外で、何も変えない */
+    fun setUnknownWordsOn(context: Context, on: Boolean) {
+        AppFiles.editSettings(context).putBoolean(KEY_UNKNOWN_WORDS, on).apply()
+        version++
     }
 
     /**
@@ -81,15 +103,50 @@ object LearningStore {
         dirty = true
     }
 
-    /** 変わっていれば保存する (別名で書いてから置き換える)。できなければ記録だけして、次の [save] でまた書く */
-    fun save(context: Context) {
-        val l = cached ?: return
-        if (!dirty) return
+    /** 変わっていれば保存する (別名で書いてから置き換える)。できなければ記録だけして false (次の [save] でまた書く) */
+    fun save(context: Context): Boolean {
+        val l = cached ?: return true
+        if (!dirty) return true
         try {
             AppFiles.write(context, FILE, l.serialize())
             dirty = false
         } catch (e: Exception) {
             Log.w(TAG, "学習を保存できませんでした: $e")
+        }
+        return !dirty
+    }
+
+    /**
+     * 辞書から無くなる登録語 [words] から来た分 ([Learning.derivedFrom]) と、その数えかけの分を忘れて、すぐ保存する。
+     * 忘れた分を戻して保存し直す処理を返す (忘れるものが無ければ、何も書かずに null)。
+     * 読めないか保存できなければ例外で、何も忘れない
+     */
+    fun forgetWords(context: Context, words: Set<Pair<String, String>>, keep: Set<Pair<String, String>>): (() -> Unit)? {
+        val l = try {
+            require(context)
+        } catch (e: IOException) {
+            throw IOException("学習のファイルを読めないので、変えていません", e)
+        }
+        val records = l.derivedFrom(words, keep)
+        val pending = words.filter { (r, w) -> l.isPending(r, w) }
+        if (records.isEmpty() && pending.isEmpty()) return null
+        val before = l.snapshot(records.map { it.first })
+        val pendingBefore = l.pendingSnapshot()
+        val undo = {
+            l.restore(before)
+            l.restorePending(pendingBefore)
+            markDirty()
+        }
+        for ((r, s) in records) l.forget(r, s)
+        for ((r, s) in pending) l.removePending(r, s)
+        markDirty()
+        if (!save(context)) {
+            undo()
+            throw IOException("学習を保存できないので、変えていません")
+        }
+        return {
+            undo()
+            save(context)
         }
     }
 
@@ -97,6 +154,7 @@ object LearningStore {
     fun replace(l: Learning) {
         cached = l
         dirty = false
+        version++
     }
 
     /**
@@ -115,5 +173,6 @@ object LearningStore {
         AppFiles.write(context, FILE, null)
         cached?.clear()
         dirty = false
+        version++
     }
 }

@@ -102,10 +102,13 @@
     <string name="settings_no_browser">ブラウザが見つかりません。</string>
     <string name="menu_learning">変換の学習を使う</string>
     <string name="menu_learning_desc">選び直した候補を覚えて、次から変換の 1 位と予測の前に出します。覚えた中身はこの端末の中にだけ保存します。パスワードの欄など、覚えないよう求められた欄では覚えません。</string>
+    <string name="menu_unknown_words">組み立てた語を覚える (変換の学習がオンのとき)</string>
+    <string name="menu_unknown_words_desc">変換できない語を、漢字 1 字ずつなどに分けて続けて確定すると、2 回目でユーザー辞書の「未知語」パックに入れ、次から候補に出します。読みは、打ったときの読みになります。</string>
+    <string name="unknown_word_added">「%1$s」を辞書に登録</string>
     <string name="menu_ai_learning">AI 学習 (変換の学習がオンのとき)</string>
     <string name="menu_ai_learning_desc">選び直した変換から、前の文に合った表記を選べるように、この端末の中で少しずつ育てます。残すのは表記の選ばれやすさなどの点数で、確定した文そのものは保存しません。オフにすると学ばず、変換にも使いませんが、それまでの中身は残り、バックアップにも入ります。候補の長押しの「忘れる」では消えません。消すときは、下の「学習をリセット」を使ってください。</string>
     <string name="menu_learning_reset">学習をリセット</string>
-    <string name="menu_learning_reset_desc">これまでに覚えた候補と、AI 学習の中身をすべて消します。</string>
+    <string name="menu_learning_reset_desc">これまでに覚えた候補と、AI 学習の中身をすべて消します。ユーザー辞書の「未知語」に入った語は残ります (ユーザー辞書の画面で消せます)。</string>
     <string name="menu_learning_reset_unreadable">変換の学習のファイルを読めないため、いまは覚えた候補を使えず、新しく覚えることもできません。AI 学習には影響しません。続くときは、リセットすると空からまた使えます (覚えた候補も AI 学習の中身も、両方消えます)。</string>
     <string name="menu_learning_reset_unreadable_ai">AI 学習のファイルを読めないため、いまは AI 学習が働きません。変換の学習には影響しません。続くときは、リセットすると空からまた使えます (覚えた候補も AI 学習の中身も、両方消えます)。</string>
     <string name="menu_learning_reset_unreadable_both">変換の学習と AI 学習のファイルを読めないため、いまはどちらも使えず、新しく覚えることもできません。続くときは、リセットすると空からまた使えます (覚えた候補も AI 学習の中身も、両方消えます)。</string>
@@ -248,7 +251,7 @@
 
     <!-- ユーザー辞書 -->
     <string name="dict_title">ユーザー辞書</string>
-    <string name="dict_help">登録した単語は変換の候補に入り、文の途中でも変換されます。読みがちょうど一致すると候補の先頭に、入力中は読みの頭が合えば予測に出ます。項目を押すと直したり削除したりできます。単語はパックに分けられ、長押しで選んでまとめて移せます。</string>
+    <string name="dict_help">登録した単語は変換の候補に入り、文の途中でも変換されます。読みがちょうど一致すると候補の先頭に、入力中は読みの頭が合えば予測に出ます。項目を押すと直したり削除したりできます。単語はパックに分けられ、長押しで選んでまとめて移せます。\n「自動登録」と出る単語は、組み立てて 2 回確定したので自動で入ったものです。消すと、選んで覚えた分も学習から消えます。移すか直すと、自分で登録した単語と同じになります。</string>
     <string name="dict_add">単語を登録</string>
     <string name="dict_edit">単語を直す</string>
     <string name="dict_reading">読み (ひらがな)</string>
@@ -259,6 +262,7 @@
     <string name="dict_delete_confirm">「%1$s」(%2$s) を削除しますか？</string>
     <string name="dict_item_sub">%1$s　・　%2$s</string>
     <string name="dict_item_sub_pack">%1$s　・　%2$s　・　%3$s</string>
+    <string name="dict_item_sub_auto">%1$s　・　%2$s　・　%3$s　・　自動登録</string>
     <string name="dict_empty">まだ単語を登録していません。</string>
     <string name="dict_unreadable">ユーザー辞書のファイルを読めませんでした。中身は消していません。開き直しても読めないときは、「バックアップから戻す」か、下のボタンで空から始められます。</string>
     <string name="dict_start_empty_confirm">読めないユーザー辞書のファイルを消して、空から始めます。いまの単語は元に戻せません。空から始めますか？</string>

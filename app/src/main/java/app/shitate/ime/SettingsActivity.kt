@@ -125,6 +125,9 @@ class SettingsActivity : ThemedActivity() {
         ui.switchRow(learning, getString(R.string.menu_learning), getString(R.string.menu_learning_desc), LearningStore.isEnabled(this)) {
             saveSetting { LearningStore.setEnabled(this, it) }
         }
+        ui.switchRow(learning, getString(R.string.menu_unknown_words), getString(R.string.menu_unknown_words_desc), LearningStore.isUnknownWordsOn(this)) {
+            saveSetting { LearningStore.setUnknownWordsOn(this, it) }
+        }
         ui.switchRow(learning, getString(R.string.menu_ai_learning), getString(R.string.menu_ai_learning_desc), AiLearningStore.isOn(this)) {
             saveSetting { AiLearningStore.setEnabled(this, it) }
         }

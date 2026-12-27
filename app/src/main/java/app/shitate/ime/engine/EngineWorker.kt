@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit
  *
  * [openEngine] はエンジンを開く (開けなければ null)。専用のスレッドで呼ぶ
  */
-class EngineWorker(private val openEngine: () -> KkcEngine?) : Conversion.Converter, AiLearningSync.Worker {
+class EngineWorker(private val openEngine: () -> KkcEngine?) : Conversion.Converter, AiLearningSync.Worker, UnknownWordSync.Worker {
     private val executor: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "kkc-engine") }
     private var engine: KkcEngine? = null   // 専用スレッドからだけ触る
 
@@ -92,6 +92,25 @@ class EngineWorker(private val openEngine: () -> KkcEngine?) : Conversion.Conver
 
     /** 予測: 読みが [prefix] で始まる辞書の語 (よく使う順) を引いて結果を待つ (メインスレッド以外から呼ぶ)。まだ開けていないときは空 */
     fun completeNow(prefix: String, max: Int): List<String> = call(emptyList()) { e -> e.complete(prefix, max) }
+
+    // ---- 組み立てた語の判定 ([UnknownWordSync]) ----
+
+    override fun judge(block: (WordJudge) -> Unit) {
+        try {
+            executor.execute {
+                val e = engine ?: return@execute
+                val t0 = System.nanoTime()
+                try {
+                    block(e)
+                } catch (t: Exception) {
+                    Log.w(TAG, "組み立てた語を調べられませんでした: $t")
+                }
+                if (BuildConfig.DEBUG) Log.d(TAG, "組み立てた語の判定 (%.1f ms)".format((System.nanoTime() - t0) / 1e6))
+            }
+        } catch (_: RejectedExecutionException) {
+            // 閉じた後 (IME の終わり) は何もしない
+        }
+    }
 
     // ---- AI 学習 ([AiLearningSync]) ----
 
@@ -178,7 +197,7 @@ class EngineWorker(private val openEngine: () -> KkcEngine?) : Conversion.Conver
         private const val RIGHT_CONTEXT = 80
 
         /** 文節の候補の数 */
-        private const val MAX_CANDIDATES = 100
+        const val MAX_CANDIDATES = 100
 
         /** [convertTop] でやり直すときに求める候補の数 */
         private const val RETRY_CANDIDATES = 10
