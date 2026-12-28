@@ -178,6 +178,45 @@ class BuildSiteTest(unittest.TestCase):
     def test_table(self):
         self.assertIn("<td><code>a|b</code></td>", self.body("| 一 | 二 |\n| --- | --- |\n| `a\\|b` | 三 |\n"))
 
+    # --- 動画 ---
+
+    def test_video(self):
+        self.write("site/video/a.mp4", "")
+        self.write("site/video/a.jpg", "")
+        self.assertEqual(
+            self.body("[動く & 音](../site/video/a.mp4)\n"),
+            '<figure class="video"><video controls preload="none" playsinline poster="video/a.jpg" '
+            'aria-label="動く &amp; 音"><source src="video/a.mp4" type="video/mp4">'
+            '<a href="video/a.mp4">動く &amp; 音</a></video></figure>',
+        )
+
+    def test_video_link_stays_link(self):
+        """文の途中のもの、外の URL、site/ の外のものは、埋め込まない。"""
+        for name in ("site/video/a.mp4", "site/video/a.jpg", "docs/b.mp4", "docs/b.jpg"):
+            self.write(name, "")
+        blob = build_site.BLOB_URL + "docs/b.mp4"
+        cases = {
+            "見る: [x](../site/video/a.mp4)\n": '<p>見る: <a href="video/a.mp4">x</a></p>',
+            "[x](../site/video/a.mp4)\n続き\n": '<p><a href="video/a.mp4">x</a>続き</p>',
+            "[x](https://example.com/a.mp4)\n": '<p><a href="https://example.com/a.mp4">x</a></p>',
+            "[x](https://example.com/site/video/a.mp4)\n": '<p><a href="https://example.com/site/video/a.mp4">x</a></p>',
+            "[x](b.mp4)\n": f'<p><a href="{blob}">x</a></p>',
+        }
+        for markdown, expected in cases.items():
+            with self.subTest(markdown):
+                self.assertEqual(self.body(markdown), expected)
+
+    def test_video_files_must_exist(self):
+        for name, missing in (("a.jpg", "a.mp4"), ("b.mp4", "b.jpg")):
+            with self.subTest(missing):
+                self.write(f"site/video/{name}", "")
+                self.write(GUIDE, f"# 説明書\n\n## 使い方\n\n[x](../site/video/{missing[0]}.mp4)\n")
+                errors, written = build_site.run(check=False)
+                self.assertEqual(written, [])
+                self.assertTrue(errors)
+                for error in errors:
+                    self.assertIn(f"site/video/{missing}", error)
+
     # --- 対応していない書き方は、行番号を出して断る ---
 
     def test_unsupported(self):
@@ -304,6 +343,7 @@ class BuildSiteTest(unittest.TestCase):
             "<a href=nai.html>x</a>": "site/nai.html",
             '<img src = "img/nai.png">': "site/img/nai.png",
             '<IMG SRC="img/nai.png"/>': "site/img/nai.png",
+            '<video poster="video/nai.jpg"></video>': "site/video/nai.jpg",
             '<a\nclass="x"\nhref="nai.html">x</a>': "site/nai.html",
             '<a href="nai.html?a=1&amp;b=2">x</a>': "site/nai.html",
             '<!-- <p id="例"></p> --><a href="#例">x</a>': "site/index.html#例",
