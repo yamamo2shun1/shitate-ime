@@ -41,6 +41,12 @@
 </div></section>
 
 <section class="section"><div class="wrap">
+<h2>動画で見る</h2>
+<p class="section-lead">スマートフォンだけの入力から、外付けキーボードをつないで、変換とアプリの切り替えまで。(52 秒、音が出ます。再生すると YouTube につながります)</p>
+<a class="movie" href="https://www.youtube.com/watch?v=_p_jMOgY43s"><img src="video/intro.jpg" alt="Shitate IME の紹介動画を再生する" width="1280" height="720"></a>
+</div></section>
+
+<section class="section"><div class="wrap">
 <h2>できること</h2>
 <div class="features">
 <div class="feature">
@@ -183,5 +189,21 @@
 <p><a href="./">Shitate IME</a> · <a href="privacy.html">プライバシーポリシー</a> · <a href="https://github.com/yamamo2shun1/shitate-ime">ソースコード (GitHub)</a> · <a href="https://github.com/yamamo2shun1/shitate-ime/issues">問い合わせ (Issues)</a></p>
 <p>© 2026 Shunichi Yamamoto</p>
 </div></footer>
+<script>
+// 紹介動画: 押されるまで YouTube につながない。押されたら、静止画を埋め込みに替える
+document.querySelector(".movie").addEventListener("click", function (e) {
+  if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  var f = document.createElement("iframe");
+  f.className = "movie";
+  f.title = "Shitate IME の紹介動画";
+  f.allow = "autoplay; encrypted-media; fullscreen; picture-in-picture";
+  f.allowFullscreen = true;
+  f.referrerPolicy = "strict-origin-when-cross-origin";
+  f.src = "https://www.youtube-nocookie.com/embed/" + new URL(this.href).searchParams.get("v") + "?autoplay=1&playsinline=1&rel=0";
+  this.replaceWith(f);
+  f.focus();
+});
+</script>
 </body>
 </html>
