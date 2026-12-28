@@ -98,7 +98,7 @@ Ctrl+\(
 | ファンクションキー | `F1`〜`F12` |
 | 空白・改行・削除 | `Space`、`Enter`、`NumpadEnter` (テンキーの Enter)、`Backspace`、`Delete`、`Tab`、`Escape` |
 | 矢印・移動 | `Left`、`Right`、`Up`、`Down`、`Home`、`End`、`PageUp`、`PageDown`、`Insert` |
-| 記号 (名前で書くとき) | `Grave` (`)、`Minus` (-)、`Comma` (,)、`Period` (.)、`Slash` (/)、`Semicolon` (;) |
+| 記号 (名前で書くとき) | `Grave` (`` ` ``)、`Minus` (-)、`Comma` (,)、`Period` (.)、`Slash` (/)、`Semicolon` (;) |
 | 日本語キーボード | `Henkan` (変換)、`Muhenkan` (無変換)、`Eisu` (英数)、`Kana` (かな)、`KatakanaHiragana` (カタカナ/ひらがな)、`ZenkakuHankaku` (半角/全角)、`Yen` (¥)、`Ro` (ろ)、`LanguageSwitch` |
 
 名前で書いた行は、キーの位置で合わせます。キーボードの配列によっては、名前と刻印が食い違うことがあります。

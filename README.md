@@ -182,13 +182,15 @@ Google Play 用のリリース版 (署名した AAB) の作り方は [docs/relea
 | `tools/fetch_engine_assets.ps1` | 辞書とモデルの取得 |
 | `tools/engine-cli/` | PC で変換エンジンを試す CLI |
 | `tools/gen_english_words.py` | 英単語の予測の一覧 (`assets/english_words.tsv`) を wordfreq から作る |
+| `tools/build_site.py` | `docs/` の md から `site/` の文書のページを作る。ずれとリンク切れも確かめる |
 | `icon/` | アプリのアイコンの元データ |
+| `CHANGELOG.md` | 版ごとの変更履歴 |
 | `docs/license-notices.md` | アプリ内のライセンス表示を保守するルール |
 | `docs/release.md` | リリース版 (Google Play 用の AAB) の作り方 |
 | `docs/play-listing.md`、`docs/play/` | Google Play の掲載情報・申告の答えと、掲載に使う画像 |
 | `docs/privacy-policy.md` | プライバシーポリシーの元。Play とアプリの設定からは、同じ中身のサイトのページ (https://shitate.jumbleq.io/privacy.html) を開く |
 | `docs/icon.svg` | 背景付きのアイコン (`icon/icon.svg` に背景を付けたもの。Play のアイコン `docs/play/icon-512.png` の元) |
-| `site/` | GitHub Pages のサイト (https://shitate.jumbleq.io/)。`.github/workflows/pages.yml` が main への push で出す。文書のページは `docs/` の md を HTML にしたものなので、md を直したら同じページも直す |
+| `site/` | GitHub Pages のサイト (https://shitate.jumbleq.io/)。`.github/workflows/pages.yml` が main への push で出す。文書のページは `docs/` の md から作るので、直接直さず、md を直したら `python tools/build_site.py` で作り直す |
 
 ## ライセンス
 

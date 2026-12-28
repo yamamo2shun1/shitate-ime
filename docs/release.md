@@ -41,11 +41,13 @@ keyPassword=<鍵ストアのパスワード>
 
 Google Play には、前に上げたものより大きい `versionCode` しか上げられません。
 `app/build.gradle.kts` の `defaultConfig` の `versionCode` (整数) を 1 つ上げ、
-`versionName` (画面に出す版、例: `0.1.0`) も合わせて直します。README の冒頭の版の表記も合わせます。
+`versionName` (画面に出す版、例: `0.1.0`) も合わせて直します。
 
 - 一度 Play Console に上げた `versionCode` は、そのリリースを公開しなくても、二度と使えません。
   内部テストに上げ直すたびに (中身の小さな直しでも) 1 つ上げます
 - 版の変更は、機能の変更とは別のコミットにします
+- [CHANGELOG.md](../CHANGELOG.md) の「未公開」は、ここでは版の見出しに替えません。公開しないまま次の版にまとめることが
+  あるので、製品版の公開を確かめてから替えます (手順は [play-listing.md の「製品版に出す」](play-listing.md#製品版に出す))
 
 ## 4. AAB を作る
 

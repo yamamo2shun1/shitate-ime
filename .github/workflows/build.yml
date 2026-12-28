@@ -1,4 +1,4 @@
-# push と pull request のたびに、debug 版のビルドと単体テストを流す。
+# push と pull request のたびに、debug 版のビルドと単体テストを流し、サイトの文書のずれとリンク切れを確かめる。
 # 辞書とモデル (engine-assets/、約 110MB) は取得しない: 単体テストには要らず、APK は辞書なしのまま作る
 # (ビルドは警告を出すだけで止めない。app/build.gradle.kts の checkEngineAssets)。
 # リリース版 (AAB) は署名の鍵が要るので、ここでは作らない (docs/release.md の手順で手元で作る)。
@@ -46,3 +46,14 @@ jobs:
             app/build/reports/tests/testDebugUnitTest/
             app/build/test-results/testDebugUnitTest/
           retention-days: 7
+
+  # site/ の文書のページが docs/ の md とそろっているかと、文書の中のリンクを確かめる。
+  # 失敗したら、手元で python tools/build_site.py を流して、できた HTML もコミットする
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: サイトの文書とリンクを確かめる
+        run: python3 tools/build_site.py --check
