@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>困ったときとバックアップ | Shitate IME</title>
+<meta name="description" content="Shitate IME がうまく動かないときに確かめることと、バックアップの書き出し・戻し方を説明します。">
+<link rel="icon" href="favicon.ico" sizes="32x32">
+<link rel="icon" href="img/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<meta name="theme-color" content="#3e3a39">
+<link rel="stylesheet" href="style.css">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Shitate IME">
+<meta property="og:locale" content="ja_JP">
+<meta property="og:title" content="困ったときとバックアップ">
+<meta property="og:description" content="Shitate IME がうまく動かないときに確かめることと、バックアップの書き出し・戻し方を説明します。">
+<meta property="og:url" content="https://shitate.jumbleq.io/troubleshooting.html">
+<meta property="og:image" content="https://shitate.jumbleq.io/img/feature.png">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+<!-- docs/troubleshooting.md から tools/build_site.py で作ったもの。ここは直接直さず、md を直して作り直す。 -->
+<header class="site-head"><div class="wrap">
+<a class="brand" href="./"><img src="img/icon.svg" alt="" width="34" height="34">Shitate IME</a>
+<nav><a href="./#説明書">使い方</a><a href="romaji-table.html">ローマ字テーブル</a><a href="keybindings.html">キーバインド設定</a><a href="privacy.html">プライバシー</a><a href="https://github.com/yamamo2shun1/shitate-ime">GitHub</a></nav>
+</div></header>
+<main class="wrap doc">
+<h1>困ったときとバックアップ</h1>
+<p>うまく動かないときに確かめることと、バックアップのしかたをまとめました。</p>
+<h2 id="入力">入力</h2>
+<h3 id="候補の帯が出ない・かなを打てない">候補の帯が出ない・かなを打てない</h3>
+<p>次の欄では、キーをそのままアプリに渡します。候補の帯は出ず、かな入力もできません。故障ではありません。</p>
+<ul><li>パスワードの欄</li><li>数字・電話番号・日付などの欄</li><li>端末アプリなど、キーをそのまま受け取る欄</li></ul>
+<p>ほかの欄でも出ないときは、設定のいちばん上で、Shitate IME が選ばれているかを確かめてください。選ばれていなければ、「キーボードを切り替える」で選びます。</p>
+<h3 id="画面のキーボードが出ない">画面のキーボードが出ない</h3>
+<p>外付けキーボードをつないでいる間は、画面のキーボードを出さず、候補の帯だけを出します。両方を使いたいときは、Android の「物理キーボード」の設定で、画面キーボードも出すように選びます (項目の名前は、端末によって違います)。</p>
+<h3 id="キーバインド設定やローマ字テーブルが効かない">キーバインド設定やローマ字テーブルが効かない</h3>
+<ul><li>保存した設定は、次に入力欄を選んだときから使われます。いったん別の欄を選ぶか、アプリを開き直してください。</li><li>編集の画面の下に「読めない行」が出ていないかを確かめてください。その行は使われません。</li><li>Android や端末メーカーの機能が先に使うキーは、IME に届きません。別のキーに割り当ててください。</li><li>割り当ては、入力前・入力中などの<a href="keybindings.html#状態">状態</a>ごとに決まります。使いたい状態に書いてあるかを確かめてください。</li></ul>
+<h3 id="日本語キーボードの記号がずれる">日本語キーボードの記号がずれる</h3>
+<p>Android では、選ぶまで、日本語キーボードも US 配列として扱われます。<a href="keybindings.html#日本語-(JIS)-キーボードを使う">JIS 配列を選んでください</a>。</p>
+<h3 id="再変換できない">再変換できない</h3>
+<p>読みが分かるのは、その入力欄で変換して確定した最近の 20 回分と、かなだけの文字列です。別の欄に移ると、それまでの分は使えません。くわしくは <a href="conversion.html#再変換と確定の取り消し">再変換と確定の取り消し</a> を見てください。</p>
+<h3 id="選んだ変換を覚えない">選んだ変換を覚えない</h3>
+<ul><li>設定の「変換の学習を使う」がオンになっているかを確かめてください。</li><li>パスワードの欄や、ブラウザのシークレット モードなど、アプリが「覚えないで」と求めている欄では覚えません。</li></ul>
+<h3 id="ランチャーが開かない">ランチャーが開かない</h3>
+<p><a href="launcher.html#開かないとき">ランチャーが開かないとき</a>を見てください。</p>
+<h2 id="ファイルを読めないとき">ファイルを読めないとき</h2>
+<p>どの場合も、先に画面を開き直してください。それで読めることがあります。</p>
+<p>続くときは、バックアップから戻すか、空から始めます。始める前に、次のことを確かめてください。</p>
+<ul><li><strong>バックアップから戻すと、すべてが置き換わります。</strong> 読めないものだけでなく、学習・AI 学習・ユーザー辞書・定型文・ローマ字テーブルとキーバインド設定・設定の全部が、バックアップの中身になります。</li><li><strong>空から始めると、消えた中身は元に戻せません。</strong> 消えるものは、下のとおり、場所によって違います。</li></ul>
+<h3 id="ユーザー辞書・定型文を「読めませんでした」と出る">ユーザー辞書・定型文を「読めませんでした」と出る</h3>
+<p>その画面の「空から始める」を押すと、読めなかった方 (ユーザー辞書か定型文) だけを消して、空から使えるようになります。もう一方と、学習や設定は残ります。</p>
+<h3 id="学習を「読めないため」と出る">学習を「読めないため」と出る</h3>
+<p>設定の「学習をリセット」の説明に、「変換の学習のファイルを読めないため」や「AI 学習のファイルを読めないため」と出ているときです。「学習をリセット」を押すと、空からまた使えます。</p>
+<ul><li>片方だけが読めないときも、変換の学習と AI 学習の両方が消えます。読めている方も残りません。</li><li>ユーザー辞書は消えません。自動で入った「未知語」パックの単語も残ります。</li></ul>
+<h2 id="バックアップ">バックアップ</h2>
+<h3 id="ファイルに書き出す">ファイルに書き出す</h3>
+<p>設定の「バックアップを書き出す」で、次のものを 1 つのファイル (<code>shitate_backup_20270101.zip</code> のような名前) に保存します。</p>
+<div class="table"><table><thead><tr><th>入るもの</th><th>入らないもの</th></tr></thead><tbody><tr><td>変換の学習、AI 学習</td><td>クリップボードの履歴 (固定した文も)</td></tr><tr><td>ユーザー辞書、定型文</td><td>ランチャーで起動した順</td></tr><tr><td>ローマ字テーブル、キーバインド設定</td><td></td></tr><tr><td>そのほかの設定</td><td></td></tr></tbody></table></div>
+<p>ファイルは暗号化しません。登録した単語や定型文も読める形で入るので、置き場所に気をつけてください。</p>
+<h3 id="ファイルから戻す">ファイルから戻す</h3>
+<ol><li>設定の「バックアップから戻す」を押し、ファイルを選びます。</li><li>入っている数が出るので、確かめて「置き換える」を押します。</li></ol>
+<ul><li>いまの中身は、バックアップの中身に置き換わります。足し合わせることはできません。バックアップに入っていないものは、空か既定に戻ります。</li><li>いまの中身を残しておきたいときは、戻す前に、別のファイルに書き出してください。</li><li>戻せなかったときは、いまの中身のままです。</li><li>クリップボードの履歴は、そのまま残ります。ただし、履歴を切った設定のバックアップを戻すと、消えます。ランチャーで起動した順も同じです。</li></ul>
+<h3 id="Android-の自動バックアップ">Android の自動バックアップ</h3>
+<p>ファイルに書き出すのと同じものが、Android の自動バックアップにも入ります。</p>
+<ul><li>Google アカウントへの保存は、画面ロックを設定した端末で、暗号化できるときだけ行います。</li><li>端末の引っ越しの機能でも移ります。</li><li>いつ保存するかは、Android が決めます。確実に残したいときは、ファイルに書き出してください。</li></ul>
+<h3 id="端末を替えるとき">端末を替えるとき</h3>
+<ol><li>前の端末で「バックアップを書き出す」を押し、ファイルを新しい端末に移します。</li><li>新しい端末に Shitate IME を入れ、「バックアップから戻す」でファイルを選びます。</li></ol>
+<h2 id="直らないとき">直らないとき</h2>
+<p>GitHub の <a href="https://github.com/yamamo2shun1/shitate-ime/issues">Issues</a> で知らせてください。端末の名前、Android のバージョン、Shitate IME の版 (設定の「このアプリについて」にあります)、起きたことの手順があると、調べやすくなります。</p>
+<p>Issues は、だれでも読めます。打った文章や、ユーザー辞書・定型文・バックアップのファイルなど、個人的な中身は貼らないでください。</p>
+</main>
+<footer class="site-foot"><div class="wrap">
+<p><a href="./">Shitate IME</a> · <a href="privacy.html">プライバシーポリシー</a> · <a href="https://github.com/yamamo2shun1/shitate-ime">ソースコード (GitHub)</a> · <a href="https://github.com/yamamo2shun1/shitate-ime/issues">問い合わせ (Issues)</a></p>
+<p>© 2026 Shunichi Yamamoto</p>
+</div></footer>
+</body>
+</html>
