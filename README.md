@@ -39,7 +39,7 @@ Android で物理キーボードをストレスなく使えるようにするこ
 
 ### ランチャー
 
-- 外付けキーボードの Alt+X で、名前を打ってアプリを起動できます。1.1.0 より後の版で使えます ([ランチャー](docs/launcher.md))
+- 外付けキーボードの Alt+X で、名前を打ってアプリを起動できます。1.2.0 以降の版で使えます ([ランチャー](docs/launcher.md))
 
 ### バックアップ
 
@@ -67,7 +67,7 @@ Android で物理キーボードをストレスなく使えるようにするこ
 | 字の種類を変える | F6〜F10 |
 | 取り消し | Esc、Ctrl+G |
 | 再変換 (入力前) | 変換、Shift+Space |
-| ランチャーを開く・閉じる (何も打っていないとき。1.1.0 より後の版) | Alt+X / Esc、Alt+X |
+| ランチャーを開く・閉じる (何も打っていないとき。1.2.0 以降の版) | Alt+X / Esc、Alt+X |
 | 確定の取り消し (確定の直後) | 既定は無し (キーバインド設定で `UndoCommit` を割り当てる) |
 
 全体は [keymap_default.tsv](app/src/main/assets/keymap_default.tsv)、ローマ字テーブルは [romaji_default.tsv](app/src/main/assets/romaji_default.tsv) にあります。
