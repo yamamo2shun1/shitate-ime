@@ -6,10 +6,12 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
+import android.view.Gravity
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import app.shitate.ime.engine.KkcEngine
@@ -34,8 +36,12 @@ class EngineTestActivity : ThemedActivity() {
         super.onCreate(savedInstanceState)
         val ui = SettingsUi(this)
         val (scroll, root) = ui.page()
-        // 上のステータスバー・タイトル、下のシステムバー・IME に重ならないようにする (Android 15 以降は端まで描く)
-        ui.applySystemBars(scroll, withIme = true)
+        // 上のステータスバー・タイトル、下のシステムバー・IME に重ならないようにする (Android 15 以降は端まで描く)。
+        // ScrollView は自分の余白も見えている範囲に数えるので、余白は外側の枠に付ける
+        // (ScrollView に付けると、打って試す欄が長くなったときに、カーソルが IME の下に隠れる)
+        scroll.setOnApplyWindowInsetsListener(null)
+        val screen = FrameLayout(this).apply { addView(scroll) }
+        ui.applySystemBars(screen, withIme = true)
         val gap = ui.dp(12)
 
         /** 角丸のまとまりの中に置く、下線の無い入力欄 */
@@ -61,13 +67,18 @@ class EngineTestActivity : ThemedActivity() {
             getSystemService(InputMethodManager::class.java).showInputMethodPicker()
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = gap })
 
-        // 物理キーで打って試す欄
+        // 物理キーで打って試す欄。改行や上下の移動も試せるように複数行にし、打った分だけ伸ばす
+        // (高さに上限を付けると、送れるページの中でさらに欄の中も送ることになり、指で送りにくい)
         ui.header(root, "打って試す")
-        ui.add(ui.group(root), field("ここで外付けキーボードで打って試す"))
+        ui.add(ui.group(root), field("ここで外付けキーボードで打って試す (Enter で改行)").apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            gravity = Gravity.TOP or Gravity.START
+            minLines = TRY_LINES
+        })
 
         // ここから下 (変換エンジンを試す欄) は開発用なので、リリース版では出さない
         if (!BuildConfig.DEBUG) {
-            setContentView(scroll)
+            setContentView(screen)
             return
         }
 
@@ -87,7 +98,7 @@ class EngineTestActivity : ThemedActivity() {
             setPadding(ui.dp(SettingsUi.ROW_PAD), gap, ui.dp(SettingsUi.ROW_PAD), 0)
         }
         root.addView(output, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        setContentView(scroll)
+        setContentView(screen)
 
         worker.execute {
             val t0 = System.nanoTime()
@@ -127,5 +138,10 @@ class EngineTestActivity : ThemedActivity() {
         worker.execute { engine?.close(); engine = null }
         worker.shutdown()
         super.onDestroy()
+    }
+
+    private companion object {
+        /** 打って試す欄の、はじめの行数 */
+        const val TRY_LINES = 5
     }
 }
