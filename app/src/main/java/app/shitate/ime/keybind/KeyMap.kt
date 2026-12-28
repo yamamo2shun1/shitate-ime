@@ -73,8 +73,15 @@ enum class KeyAction {
      * 矢印・Tab で選び、Enter か数字で入れ、Esc・⌫ でやめる
      */
     SHOW_CLIPBOARD,
+    /**
+     * 起動できるアプリを候補の帯に並べる (入力前・直接入力)。
+     * 矢印・Tab で選び、Enter で起動し、Esc・⌫・同じキーでやめる
+     */
+    SHOW_LAUNCHER,
     /** 何もしない (キーをアプリに渡さない) */
     NONE,
+    /** 割り当てを外す。表に行が無いのと同じに扱うので、[KeyMap.lookup] は返さない (多くのキーはアプリに渡る) */
+    UNBIND,
 }
 
 /**
@@ -98,9 +105,13 @@ class KeyMap private constructor(private val bindings: Map<Pair<ImeState, KeyStr
 
     val size: Int get() = bindings.size
 
-    /** [stroke] は押したキーの位置、[symbol] はそのキーで打たれる記号 (無ければ null)。両方に行があれば後の行が勝つ */
+    /**
+     * [stroke] は押したキーの位置、[symbol] はそのキーで打たれる記号 (無ければ null)。両方に行があれば後の行が勝つ。
+     * 勝った行が [KeyAction.UNBIND] なら null (負けた行は生き返らない)
+     */
     fun lookup(state: ImeState, stroke: KeyStroke, symbol: KeyStroke? = null): KeyAction? =
         listOfNotNull(bindings[state to stroke], symbol?.let { bindings[state to it] }).maxByOrNull { it.order }?.action
+            ?.takeIf { it != KeyAction.UNBIND }
 
     /** [other] の行を、この表の最後の行より後に足す (どの行にも [other] が勝つ) */
     fun overriddenBy(other: KeyMap): KeyMap {

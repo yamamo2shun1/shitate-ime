@@ -35,4 +35,9 @@ class BackupRulesTest {
     @Test fun clipHistoryIsNeverIncluded() {
         assertFalse(includes(root("data_extraction_rules.xml")).any { it.contains("clip_history") })
     }
+
+    @Test fun launcherRecentIsNeverIncluded() {
+        assertFalse(includes(root("data_extraction_rules.xml")).any { it.contains("launcher") })
+        assertFalse(Backup.FILES.any { it.contains("launcher") })
+    }
 }

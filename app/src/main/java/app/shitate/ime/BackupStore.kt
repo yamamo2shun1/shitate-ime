@@ -15,7 +15,7 @@ import java.io.InputStream
 
 /**
  * バックアップ ([Backup]) の書き出しと読み込み。中身は学習・AI 学習・ユーザー辞書・定型文・ローマ字テーブルとキーバインド設定・設定の値
- * (クリップボードの履歴は入れない)。読み込みは、いまの中身をバックアップの中身に置き換える (入っていないものは空にする)。
+ * (クリップボードの履歴と、ランチャーで起動した順は入れない)。読み込みは、いまの中身をバックアップの中身に置き換える (入っていないものは空にする)。
  */
 object BackupStore {
     private const val PREFS = "app_settings"
@@ -78,6 +78,9 @@ object BackupStore {
         // どちらの設定でも、いままでのコピーは後から拾わない (設定で切り替えたときと同じ)
         val historyOff = c.settings[ClipHistoryStore.KEY_ENABLED] == false
         if (historyOff) files[ClipHistoryStore.FILE] = null
+        // 起動した順を使わない設定になるときも、同じ
+        val recentOff = c.settings[LauncherStore.KEY_ENABLED] == false
+        if (recentOff) files[LauncherStore.FILE] = null
         val settings = KeyboardPrefs.withFaceLabels(c.settings) + (ClipHistoryStore.KEY_IGNORE_UP_TO to ClipHistoryStore.ignoreUpToNow(context))
         AppFiles.restoreTransaction(context).run(files, settings)
 
@@ -87,5 +90,6 @@ object BackupStore {
         UserDictionaryStore.replace(b.dictionary)
         PhraseStore.replace(b.phrases)
         if (historyOff) ClipHistoryStore.forgetCache()
+        if (recentOff) LauncherStore.forgetCache()
     }
 }

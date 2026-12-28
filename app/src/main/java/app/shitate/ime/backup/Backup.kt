@@ -50,6 +50,7 @@ object Backup {
         "full_width_symbols" to Type.BOOL,
         "full_width_space" to Type.BOOL,
         "clip_history_enabled" to Type.BOOL,
+        "launcher_recent" to Type.BOOL,
         "keyboard_theme" to Type.STRING,
         "keyboard_custom_colors" to Type.STRING,
         "keyboard_height_percent" to Type.INT,

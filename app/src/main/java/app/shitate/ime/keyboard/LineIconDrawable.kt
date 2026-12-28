@@ -9,10 +9,10 @@ import android.graphics.drawable.Drawable
 
 /**
  * 線で描く印 (真ん中に [size] 四方で描く)。候補の帯のクリップボード (📋 のかわり) と歯車 (設定)、
- * 記号の一覧の「最近使った字」の見出しの時計 (🕐 のかわり)
+ * 記号の一覧の「最近使った字」の見出しの時計 (🕐 のかわり)、ランチャーのアプリの一覧 (四角 4 つ)
  */
 class LineIconDrawable(private val kind: Kind, color: Int, private val size: Int, stroke: Float) : Drawable() {
-    enum class Kind { CLIPBOARD, GEAR, CLOCK }
+    enum class Kind { CLIPBOARD, GEAR, CLOCK, APPS }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.color = color
@@ -75,6 +75,15 @@ class LineIconDrawable(private val kind: Kind, color: Int, private val size: Int
                 canvas.drawCircle(cx, cy, r, paint)
                 canvas.drawLine(cx, cy, cx, cy - r * 0.62f, paint)
                 canvas.drawLine(cx, cy, cx + r * 0.45f, cy, paint)
+            }
+            Kind.APPS -> {
+                // 角の丸い四角を 2 × 2 に並べる
+                val w = s * 0.34f
+                val gap = s * 0.12f
+                for (x in listOf(cx - gap - w, cx + gap)) for (y in listOf(cy - gap - w, cy + gap)) {
+                    path.addRoundRect(x, y, x + w, y + w, s * 0.07f, s * 0.07f, Path.Direction.CW)
+                }
+                canvas.drawPath(path, paint)
             }
         }
     }

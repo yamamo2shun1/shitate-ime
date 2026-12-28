@@ -98,6 +98,12 @@ class SettingsActivity : ThemedActivity() {
                 .show()
         }
 
+        // ランチャー: 最近起動したアプリを前に出すか (切ると、覚えた順も消す)
+        ui.header(root, getString(R.string.launcher_title))
+        ui.switchRow(ui.group(root), getString(R.string.menu_launcher_recent), getString(R.string.menu_launcher_recent_desc), LauncherStore.enabled(this)) {
+            saveSetting { LauncherStore.setEnabled(this, it) }
+        }
+
         // 画面のキーボード: 見た目、押したキーの上下左右の字の表示と、キーの振動・音、変換中の ↵ の確定の範囲
         ui.header(root, getString(R.string.menu_keyboard))
         val keyboard = ui.group(root)
