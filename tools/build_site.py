@@ -12,10 +12,11 @@
 """
 
 import html
+import posixpath
 import re
 import sys
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 REPO_URL = "https://github.com/yamamo2shun1/shitate-ime"
@@ -92,9 +93,21 @@ ESCAPE = r"\\(?P<escaped>[!-/:-@\[-`{-~])"
 CODE_OR_ESCAPE = re.compile(ESCAPE + "|" + CODE)
 LINK = re.compile(r"\[([^\[\]]+)\]\(([^()\s]+)\)")
 BARE_URL = re.compile(r"https?://[!-;=?-~]+")
-# 変換した後に残っていたら、対応していない書き方 (斜体・取り消し線・HTML のタグ・閉じていないコードなど)
-UNSUPPORTED = re.compile(r"`|\*|~~|\]\(|<[A-Za-z/!]|(?<!\w)_\S")
-UNSUPPORTED_LINE = re.compile(r"\s|>|[*+] |\d+\) |(-{3,}|={3,}|_{3,})\s*$|<")
+# 変換した後に残っていたら、対応していない書き方 (斜体・取り消し線・HTML のタグ・文字参照・参照形式のリンク・脚注・
+# 閉じていないコードなど)。\0 は、できた HTML に替えておいた所
+UNSUPPORTED = re.compile(r"`|\*|~|\]\(|\]\s?\[|\[\^|<[A-Za-z/!\0]|&(#\d+|#[xX][0-9A-Fa-f]+|[A-Za-z]\w*);|(?<!\w)_\S")
+# 段落や箇条書きの行が、こう始まっていたら対応していない書き方。前の行につなげる前に見る
+UNSUPPORTED_LINE = re.compile(
+    r"\s|[>|#<]"  # 字下げしたコード、引用、| や # の書き間違い、HTML のタグ
+    r"|[-+*]\s|\d+[.)]\s"  # ITEM に合わない箇条書き (+ と *、1) など)
+    r"|[-+*=_\s]+$"  # 区切り線、下線で書く見出し、中身の無い項目
+    r"|\[[^\]]*\]:"  # 参照形式のリンクの定義
+    r"|\[[ xX]\]\s"  # チェックボックス
+    r"|:?-+:?\s*\|"  # 行の頭に | の無い表
+)
+# 行の終わりの改行の印 (空白 2 つか \)
+HARD_BREAK = re.compile(r"(\s{2,}|\\)$")
+REFERENCE = re.compile(r"\s*\[[^\]]+\]:\s")
 
 
 class BuildError(Exception):
@@ -179,6 +192,9 @@ class Page:
         path, _, anchor = url.partition("#")
         anchor = unquote(anchor)
         target = resolve(self.source, path) if path else self.source
+        if target and target.startswith("site/"):
+            # サイトのページへの直接のリンク。先があるかは、できた HTML のリンクと一緒に確かめる
+            return target[len("site/"):] + (f"#{anchor}" if anchor else "")
         if target is None or not (ROOT / target).exists():
             self.fail(index, f"リンクの先が無い: {url}")
         page = next((page for source, page, *_ in PAGES if source == target), None)
@@ -234,6 +250,13 @@ class Page:
             text += " " + line if text[-1].isascii() and line[0].isascii() else line
         return text
 
+    def check_line(self, index, text):
+        """段落や箇条書きの 1 行 (字下げを除いたもの) が、対応している書き方かを見る。"""
+        if FENCE.match(text) or UNSUPPORTED_LINE.match(text):
+            self.fail(index, f"対応していない書き方: {text.strip()[:20]}")
+        if HARD_BREAK.search(text):
+            self.fail(index, "対応していない書き方: 行の終わりの改行の印 (空白 2 つか \\)")
+
     def items(self, start, end):
         """start から end の前までの行を、1 つの箇条書きにする。"""
         indent, marker, _ = ITEM.fullmatch(self.lines[start]).groups()
@@ -241,20 +264,26 @@ class Page:
         if tag == "ol" and marker != "1.":
             self.fail(start, "番号付きの箇条書きが 1. から始まっていない")
         entries = []  # [最初の行の番号, 文の行, 入れ子の箇条書きの始まり (無ければ None)]
+        column = 0  # いまの項目の、文の始まる桁。入れ子はここから始まる
         for i in range(start, end):
             line = self.lines[i]
             m = ITEM.fullmatch(line)
             if m and len(m[1]) <= len(indent):
                 if m[1] != indent or (m[2] == "-") != (tag == "ul"):
                     self.fail(i, "箇条書きの字下げか印がそろっていない")
+                if ITEM.fullmatch(m[3]):
+                    self.fail(i, "1 行に箇条書きの印が 2 つある")
+                self.check_line(i, m[3])
                 entries.append([i, [m[3].strip()], None])
+                column = m.start(3)
             elif entries[-1][2] is not None:
                 continue  # 入れ子の中の行は、入れ子の側で読む
             elif m:
+                if len(m[1]) != column:
+                    self.fail(i, f"入れ子の箇条書きの字下げが、上の項目の文 ({column} 字) とそろっていない")
                 entries[-1][2] = i
-            elif FENCE.match(line) or line.lstrip()[0] in "|#>":
-                self.fail(i, "箇条書きの中では、文と箇条書きしか使えない")
             else:
+                self.check_line(i, line.lstrip())
                 entries[-1][1].append(line.strip())
         parts = []
         for n, (first, lines, nested) in enumerate(entries):
@@ -269,7 +298,7 @@ class Page:
             line = self.lines[i].strip()
             if len(line) < 2 or not line.endswith("|"):
                 self.fail(i, "表の行が | で終わっていない")
-            rows.append([cell.strip() for cell in re.split(r"(?<!\\)\|", line[1:-1])])
+            rows.append([cell.strip().replace("\\|", "|") for cell in re.split(r"(?<!\\)\|", line[1:-1])])
             if len(rows[-1]) != len(rows[0]):
                 self.fail(i, "表の列の数がそろっていない")
         if len(rows) < 3 or not all(re.fullmatch(r"-{3,}", cell) for cell in rows[1]):
@@ -283,11 +312,16 @@ class Page:
 
     def starts_block(self, index):
         line = self.lines[index]
-        return bool(FENCE.match(line) or HEADING.fullmatch(line) or line.startswith("|") or ITEM.fullmatch(line))
+        return bool(line.startswith("```") or HEADING.fullmatch(line) or line.startswith("|") or self.starts_list(index))
+
+    def starts_list(self, index):
+        m = ITEM.fullmatch(self.lines[index])
+        return bool(m and not m[1])
 
     def body(self):
         lines = self.lines
         blocks = []
+        last_list = None  # すぐ上のかたまりが箇条書きなら、その種類
         i = 0
         while i < len(lines):
             line = lines[i]
@@ -295,7 +329,10 @@ class Page:
             if not line.strip():
                 i += 1
                 continue
+            above, last_list = last_list, None
             if line.startswith("```"):
+                if "`" in line[3:]:
+                    self.fail(i, "対応していない書き方: ` が 4 つ以上か、1 行のコードブロック")
                 while end < len(lines) and lines[end].rstrip() != "```":
                     end += 1
                 if end == len(lines):
@@ -305,6 +342,8 @@ class Page:
                 end += 1
             elif m := HEADING.fullmatch(line):
                 level = len(m[1])
+                if m[2].rstrip().endswith("#"):
+                    self.fail(i, "対応していない書き方: # で終わる見出し")
                 anchor = next(self.anchors)
                 attribute = "" if level == 1 else f' id="{html.escape(anchor)}"'
                 blocks.append(f"<h{level}{attribute}>{self.inline(i, m[2].strip())}</h{level}>")
@@ -312,16 +351,17 @@ class Page:
                 while end < len(lines) and lines[end].startswith("|"):
                     end += 1
                 blocks.append(self.table(i, end))
-            elif UNSUPPORTED_LINE.match(line):
-                self.fail(i, f"対応していない書き方: {line.strip()[:20]}")
-            elif ITEM.fullmatch(line):
+            elif self.starts_list(i):
+                last_list = "ul" if line[0] == "-" else "ol"
+                if last_list == above:
+                    self.fail(i, "箇条書きの間に空行がある")
                 while end < len(lines) and lines[end].strip():
                     end += 1
                 blocks.append(self.items(i, end))
             else:
+                self.check_line(i, line)
                 while end < len(lines) and lines[end].strip() and not self.starts_block(end):
-                    if UNSUPPORTED_LINE.match(lines[end]):
-                        self.fail(end, f"対応していない書き方: {lines[end].strip()[:20]}")
+                    self.check_line(end, lines[end])
                     end += 1
                 blocks.append(f"<p>{self.inline(i, self.join([s.strip() for s in lines[i:end]]))}</p>")
             i = end
@@ -352,15 +392,41 @@ def build(source, page, description):
     )
 
 
-def check_target(where, target, anchor, errors):
-    """リポジトリの中の target (と、その見出し) があるかを見る。"""
-    if target is None or not (ROOT / target).exists():
+def check_target(where, target, anchor, pages, errors):
+    """リポジトリの中の target (と、その見出し) があるかを見る。作るページは、いまのファイルではなく pages で見る。"""
+    page = target[len("site/"):] if target and target.startswith("site/") else None
+    if page not in pages and (target is None or not (ROOT / target).exists()):
         errors.append(f"{where}: リンクの先が無い: {target or 'リポジトリの外'}")
-    elif anchor and target.endswith(".md") and anchor not in github_anchors(read(target)):
+        return
+    if not anchor:
+        return
+    if page in pages:
+        found = [html.unescape(i) for i in re.findall(r'\sid="([^"]+)"', pages[page])]
+    elif target.endswith(".md"):
+        found = github_anchors(read(target))
+    else:
+        return
+    if anchor not in found:
         errors.append(f"{where}: リンクの先の見出しが無い: {target}#{anchor}")
 
 
-def check_md_links(source, errors):
+def md_links(line):
+    """1 行の中のリンクと画像の先を返す。読めない書き方が残っていれば、2 つ目に理由を返す。"""
+    # コードの中のリンクは例なので見ない。消してしまうと [`x`](y) の表示名が空になるので、字に替える
+    line = CODE_OR_ESCAPE.sub("x", line)
+    urls = re.findall(r'(?:href|src)="([^"]+)"', line)
+    # 画像にリンクを付けた [![x](y)](z) も読めるように、内側から順に字に替える
+    while m := LINK.search(line):
+        urls.append(m[2])
+        line = line[:m.start()] + "x" + line[m.end():]
+    if "](" in line:
+        return urls, "確かめられないリンクの書き方 (題名付き・括弧や空白の入った URL・行をまたぐものなど)"
+    if REFERENCE.match(line):
+        return urls, "参照形式のリンクは確かめられない。[文](先) の形で書く"
+    return urls, None
+
+
+def check_md_links(source, pages, errors):
     in_code = False
     for number, line in enumerate(read(source).splitlines(), 1):
         if FENCE.match(line):
@@ -368,14 +434,16 @@ def check_md_links(source, errors):
             continue
         if in_code:
             continue
-        line = CODE_OR_ESCAPE.sub("", line)
-        urls = [m[2] for m in LINK.finditer(line)] + re.findall(r'(?:href|src)="([^"]+)"', line)
+        where = f"{source}:{number}"
+        urls, problem = md_links(line)
+        if problem:
+            errors.append(f"{where}: {problem}")
         for url in urls:
-            if re.match(r"[a-z]+:", url):
+            parts = urlsplit(html.unescape(url))
+            if parts.scheme or parts.netloc:
                 continue
-            path, _, anchor = url.partition("#")
-            target = resolve(source, path) if path else source
-            check_target(f"{source}:{number}", target, unquote(anchor), errors)
+            target = resolve(source, parts.path) if parts.path else source
+            check_target(where, target, unquote(parts.fragment), pages, errors)
 
 
 def published_images():
@@ -389,24 +457,33 @@ def published_images():
     return result
 
 
+def published_file(page, path, images):
+    """page にある相対の path が指す、公開されるファイルの元のパス。サイトの外なら None。"""
+    name = posixpath.normpath(posixpath.join("/", posixpath.dirname(page), path)).lstrip("/") if path else page
+    # normpath は / より上の .. を捨てるので、外へ出ていないかは、/ を付けずに見る
+    if not path.startswith("/") and posixpath.normpath(posixpath.join(posixpath.dirname(page), path)).startswith(".."):
+        return None
+    if path.endswith("/") or not name:
+        name = posixpath.join(name, "index.html")
+    return next((re.sub(p, s, name) for p, s in images if re.fullmatch(p, name)), f"site/{name}")
+
+
 def check_html_links(page, pages, images, errors):
     where = f"site/{page}"
     for url in re.findall(r'\s(?:href|src)="([^"]+)"', pages[page]):
-        path, _, anchor = html.unescape(url).partition("#")
-        path, anchor = unquote(path), unquote(anchor)
-        if path.startswith(BLOB_URL):
-            check_target(where, path[len(BLOB_URL):], anchor, errors)
+        url = html.unescape(url)
+        if url.startswith(BLOB_URL):
+            path, _, anchor = url[len(BLOB_URL):].partition("#")
+            check_target(where, unquote(path), unquote(anchor), pages, errors)
             continue
-        if re.match(r"[a-z]+:", path):
+        parts = urlsplit(url)
+        if parts.scheme or parts.netloc:
             continue
-        name = page if not path else "index.html" if path == "./" else path
-        if name in pages:
-            ids = [html.unescape(i) for i in re.findall(r'\sid="([^"]+)"', pages[name])]
-            if anchor and anchor not in ids:
-                errors.append(f"{where}: リンクの先の見出しが無い: {url}")
-            continue
-        origin = next((re.sub(p, s, name) for p, s in images if re.fullmatch(p, name)), f"site/{name}")
-        check_target(where, origin, "", errors)
+        origin = published_file(page, unquote(parts.path), images)
+        if origin is None:
+            errors.append(f"{where}: 公開するサイトの外へのリンク: {url}")
+        else:
+            check_target(where, origin, unquote(parts.fragment), pages, errors)
 
 
 def first_difference(old, new):
@@ -417,13 +494,8 @@ def first_difference(old, new):
     return min(len(old), len(new)) + 1
 
 
-def main():
-    sys.stdout.reconfigure(encoding="utf-8")
-    sys.stderr.reconfigure(encoding="utf-8")
-    if sys.argv[1:] not in ([], ["--check"]):
-        raise SystemExit(__doc__)
-    check = bool(sys.argv[1:])
-
+def run(check):
+    """作るか、check なら比べるだけにする。(誤りの一覧, 書き出したページの一覧) を返す。誤りがあれば何も書かない。"""
     errors = []
     built = {}
     for source, page, _, description in PAGES:
@@ -431,28 +503,45 @@ def main():
             built[page] = build(source, page, description)
         except BuildError as e:
             errors.append(str(e))
-    if not errors:
-        # 作るページは、いまのファイルではなく、これから書く中身で確かめる
-        pages = {p.name: p.read_text(encoding="utf-8") for p in sorted((ROOT / "site").glob("*.html"))} | built
-        images = published_images()
-        for source in ["README.md", "CHANGELOG.md", *(f"docs/{p.name}" for p in sorted((ROOT / "docs").glob("*.md")))]:
-            check_md_links(source, errors)
-        for page in pages:
-            check_html_links(page, pages, images, errors)
+    if errors:
+        return errors, []
 
-    for source, page, *_ in PAGES if not errors else []:
+    # 作るページは、いまのファイルではなく、これから書く中身で確かめる (ファイルが無くても作れる)
+    pages = {p.name: p.read_text(encoding="utf-8") for p in sorted((ROOT / "site").glob("*.html"))} | built
+    images = published_images()
+    for source in ["README.md", "CHANGELOG.md", *(f"docs/{p.name}" for p in sorted((ROOT / "docs").glob("*.md")))]:
+        check_md_links(source, pages, errors)
+    for page in pages:
+        check_html_links(page, pages, images, errors)
+    if errors:
+        return errors, []
+
+    written = []
+    for source, page, *_ in PAGES:
         path = ROOT / "site" / page
         # 改行コードはそろえて比べる (Windows の作業ツリーは CRLF、リポジトリは LF)
-        old = path.read_bytes().decode("utf-8") if path.exists() else ""
-        if old.replace("\r\n", "\n") == built[page]:
+        old = path.read_bytes().decode("utf-8") if path.exists() else None
+        if old is not None and old.replace("\r\n", "\n") == built[page]:
             continue
-        if check:
+        if not check:
+            path.write_text(built[page], encoding="utf-8", newline="\r\n" if "\r\n" in (old or "") else "\n")
+            written.append(page)
+        elif old is None:
+            errors.append(f"site/{page}: 無い。python tools/build_site.py で {source} から作る")
+        else:
             line = first_difference(old, built[page])
             errors.append(f"site/{page}:{line}: {source} とずれている。python tools/build_site.py で作り直す")
-        else:
-            path.write_text(built[page], encoding="utf-8", newline="\r\n" if "\r\n" in old else "\n")
-            print(f"site/{page} を書き出した")
+    return errors, written
 
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+    if sys.argv[1:] not in ([], ["--check"]):
+        raise SystemExit(__doc__)
+    errors, written = run(check=bool(sys.argv[1:]))
+    for page in written:
+        print(f"site/{page} を書き出した")
     for error in errors:
         print(error)
     if errors:

@@ -182,7 +182,7 @@ Google Play 用のリリース版 (署名した AAB) の作り方は [docs/relea
 | `tools/fetch_engine_assets.ps1` | 辞書とモデルの取得 |
 | `tools/engine-cli/` | PC で変換エンジンを試す CLI |
 | `tools/gen_english_words.py` | 英単語の予測の一覧 (`assets/english_words.tsv`) を wordfreq から作る |
-| `tools/build_site.py` | `docs/` の md から `site/` の文書のページを作る。ずれとリンク切れも確かめる |
+| `tools/build_site.py` | `docs/` の md から `site/` の文書のページを作る。ずれとリンク切れも確かめる。テストは `tools/test_build_site.py` |
 | `icon/` | アプリのアイコンの元データ |
 | `CHANGELOG.md` | 版ごとの変更履歴 |
 | `docs/license-notices.md` | アプリ内のライセンス表示を保守するルール |

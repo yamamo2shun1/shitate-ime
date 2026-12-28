@@ -55,5 +55,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: サイトを作るスクリプトのテスト
+        run: python3 tools/test_build_site.py
+
       - name: サイトの文書とリンクを確かめる
         run: python3 tools/build_site.py --check
