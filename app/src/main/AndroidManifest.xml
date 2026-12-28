@@ -29,7 +29,7 @@
             </intent-filter>
         </activity>
 
-        <!-- 設定のトップ (システムの「画面キーボード」の設定からも開くので exported) -->
+        <!-- 設定のトップ (Android の設定の、使えるキーボードの一覧からも開くので exported) -->
         <activity
             android:name=".SettingsActivity"
             android:exported="true"

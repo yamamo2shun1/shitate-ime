@@ -45,7 +45,13 @@ object BackupStore {
         val dictionary: UserDictionary,
         val phrases: PhraseList,
         val aiLearning: AiLearningData?,
-    )
+    ) {
+        /** 戻すと、クリップボードの履歴が消えるか (履歴を残さない設定になる。設定が入っていなければ、既定の「残す」) */
+        val clearsHistory: Boolean get() = contents.settings[ClipHistoryStore.KEY_ENABLED] == false
+
+        /** 戻すと、ランチャーで起動した順が消えるか (順を使わない設定になる) */
+        val clearsRecentApps: Boolean get() = contents.settings[LauncherStore.KEY_ENABLED] == false
+    }
 
     /** バックアップを読む (まだ置き換えない)。読めなければ例外 */
     fun load(input: InputStream): Loaded {
@@ -76,11 +82,9 @@ object BackupStore {
         )
         // 履歴を残さない設定になるなら、いまの履歴も消す (設定で切ったときと同じ)。
         // どちらの設定でも、いままでのコピーは後から拾わない (設定で切り替えたときと同じ)
-        val historyOff = c.settings[ClipHistoryStore.KEY_ENABLED] == false
-        if (historyOff) files[ClipHistoryStore.FILE] = null
+        if (b.clearsHistory) files[ClipHistoryStore.FILE] = null
         // 起動した順を使わない設定になるときも、同じ
-        val recentOff = c.settings[LauncherStore.KEY_ENABLED] == false
-        if (recentOff) files[LauncherStore.FILE] = null
+        if (b.clearsRecentApps) files[LauncherStore.FILE] = null
         val settings = KeyboardPrefs.withFaceLabels(c.settings) + (ClipHistoryStore.KEY_IGNORE_UP_TO to ClipHistoryStore.ignoreUpToNow(context))
         AppFiles.restoreTransaction(context).run(files, settings)
 
@@ -89,7 +93,7 @@ object BackupStore {
         AiLearningStore.replace(b.aiLearning)
         UserDictionaryStore.replace(b.dictionary)
         PhraseStore.replace(b.phrases)
-        if (historyOff) ClipHistoryStore.forgetCache()
-        if (recentOff) LauncherStore.forgetCache()
+        if (b.clearsHistory) ClipHistoryStore.forgetCache()
+        if (b.clearsRecentApps) LauncherStore.forgetCache()
     }
 }

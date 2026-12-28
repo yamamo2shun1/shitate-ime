@@ -20,7 +20,7 @@ import app.shitate.ime.keyboard.KeyboardPrefs
 /**
  * Shitate IME の設定のトップ。部品は [SettingsUi] (Android の設定アプリ風)。
  *
- * - Android の設定の「画面キーボード」を開く (Shitate IME を有効にする)
+ * - Android の設定で、使えるキーボードの一覧を開く (Shitate IME を有効にする)
  * - キーボード (入力方法) を切り替える
  * - ローマ字テーブルとキーバインド設定の編集 ([ConfigEditorActivity]) を開く
  * - 句読点・記号・スペース ([InputStyleActivity]) を開く
@@ -32,7 +32,7 @@ import app.shitate.ime.keyboard.KeyboardPrefs
  * - 学習・AI 学習・ユーザー辞書・定型文・ローマ字テーブルとキーバインド設定・設定のバックアップ ([BackupStore]) を書き出す・戻す
  * - ライセンス ([LicenseActivity]) とバージョンを表示し、プライバシーポリシー (サイトの privacy.html) をブラウザで開く
  *
- * システムの「画面キーボード」の設定 (method.xml の settingsActivity) からも開く。
+ * Android の設定の、使えるキーボードの一覧 (method.xml の settingsActivity) からも開く。
  */
 class SettingsActivity : ThemedActivity() {
 
@@ -305,7 +305,7 @@ class SettingsActivity : ThemedActivity() {
         }, REQ_BACKUP_IMPORT)
     }
 
-    /** 読んだバックアップの中身の数を見せ、確かめてから置き換える */
+    /** 読んだバックアップの中身の数と、バックアップに入らないものが残るかを見せ、確かめてから置き換える */
     private fun finishBackupImport(uri: Uri) {
         val loaded = try {
             contentResolver.openInputStream(uri)?.use { BackupStore.load(it) }
@@ -326,6 +326,8 @@ class SettingsActivity : ThemedActivity() {
             has(app.shitate.ime.backup.Backup.KEYMAP),
             c.settings.size,
             getString(if (loaded.aiLearning != null) R.string.backup_present else R.string.backup_ai_absent),
+            getString(if (loaded.clearsHistory) R.string.backup_history_cleared else R.string.backup_kept),
+            getString(if (loaded.clearsRecentApps) R.string.backup_recent_cleared else R.string.backup_kept),
         )
         AlertDialog.Builder(this)
             .setTitle(R.string.menu_backup_import)

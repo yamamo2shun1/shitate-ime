@@ -640,6 +640,33 @@ class BackupStoreTest {
         assertEquals(listOf(maps, chrome), LauncherStore.recent(context))
     }
 
+    /** 置き換える前に見せる「残る・消える」が、戻した後の結果と合う (設定が入っていなければ、どちらも残る) */
+    @Test fun clearsAreToldBeforeRestoring() {
+        for (history in listOf(true, false, null)) for (recent in listOf(true, false, null)) {
+            val label = "履歴 $history、起動した順 $recent"
+            ClipHistoryStore.setEnabled(context, true)
+            LauncherStore.setEnabled(context, true)
+            File(dir, "clip_history.tsv").writeText("$now\t1\t固定した文\n")
+            restart()
+            launchBoth()
+            val loaded = load(buildMap {
+                put("theme", "light")
+                history?.let { put("clip_history_enabled", it) }
+                recent?.let { put("launcher_recent", it) }
+            })
+            assertEquals(label, history == false, loaded.clearsHistory)
+            assertEquals(label, recent == false, loaded.clearsRecentApps)
+            BackupStore.restore(context, loaded)
+            for (when_ in listOf("直後", "起動し直した後")) {
+                assertEquals("$label $when_", if (loaded.clearsHistory) emptyList() else listOf("固定した文"), history())
+                assertEquals("$label $when_", if (loaded.clearsRecentApps) emptyList() else listOf(maps, chrome), LauncherStore.recent(context))
+                assertEquals("$label $when_", !loaded.clearsHistory, File(dir, "clip_history.tsv").exists())
+                assertEquals("$label $when_", !loaded.clearsRecentApps, recentFile().exists())
+                restart()
+            }
+        }
+    }
+
     @Test fun failedCommitKeepsEverything() {
         for (stored in listOf(false, true)) {
             words(); phrases()
