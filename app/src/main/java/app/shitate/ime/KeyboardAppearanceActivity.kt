@@ -33,7 +33,7 @@ import app.shitate.ime.keyboard.KeyboardTheme
 import java.io.IOException
 
 /**
- * 画面のキーボードの見た目: 配色 ([KeyboardTheme]、カスタムなら 5 色) と高さ、面ごとの上下左右の字 ([KeyLabels])、広い画面での置き場所 ([KeyboardSide])、候補の帯の字の大きさを選ぶ。
+ * 画面のキーボードの見た目: 配色 ([KeyboardTheme]、カスタムなら 5 色) と高さ、↵ の幅、面ごとの上下左右の字 ([KeyLabels])、広い画面での置き場所 ([KeyboardSide])、候補の帯の字の大きさを選ぶ。
  * 上に実際のキーボードの見本を出し、選ぶたびに変える。選んだらすぐ保存し、IME は次に入力欄を選んだときから使う。
  * 標準・壁紙の色の見本は、アプリの画面のテーマではなく端末の明るい・暗い表示に合わせる (キーボードと同じ)。
  */
@@ -107,31 +107,16 @@ class KeyboardAppearanceActivity : ThemedActivity() {
         customNote = ui.note(root, getString(R.string.kb_custom_desc))
 
         // 高さ
-        ui.header(root, getString(R.string.kb_height))
-        val heightGroup = ui.group(root)
-        val value = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            setTextColor(ui.textSecondary)
-        }
-        ui.row(heightGroup, getString(R.string.kb_height_title), trailing = value)
-        val steps = (KeyboardPrefs.HEIGHT_MAX - KeyboardPrefs.HEIGHT_MIN) / KeyboardPrefs.HEIGHT_STEP
-        val seek = SeekBar(this).apply {
-            max = steps
-            progress = (KeyboardPrefs.heightPercent(this@KeyboardAppearanceActivity) - KeyboardPrefs.HEIGHT_MIN) / KeyboardPrefs.HEIGHT_STEP
-            setPadding(ui.dp(SettingsUi.ROW_PAD), ui.dp(4), ui.dp(SettingsUi.ROW_PAD), ui.dp(20))
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(bar: SeekBar, p: Int, fromUser: Boolean) {
-                    if (fromUser) {
-                        if (saveSetting { KeyboardPrefs.setHeightPercent(this@KeyboardAppearanceActivity, KeyboardPrefs.HEIGHT_MIN + p * KeyboardPrefs.HEIGHT_STEP) }) refresh()
-                    }
-                }
-                override fun onStartTrackingTouch(bar: SeekBar) = Unit
-                override fun onStopTrackingTouch(bar: SeekBar) = Unit
-            })
-        }
-        heightGroup.addView(seek, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        heightValue = value
-        ui.note(root, getString(R.string.kb_height_desc))
+        heightValue = percentSlider(
+            root, R.string.kb_height, R.string.kb_height_title, R.string.kb_height_desc,
+            KeyboardPrefs.HEIGHT_MIN, KeyboardPrefs.HEIGHT_MAX, KeyboardPrefs.HEIGHT_STEP, KeyboardPrefs.heightPercent(this),
+        ) { KeyboardPrefs.setHeightPercent(this, it) }
+
+        // ↵ の幅 (広げた分だけ左隣のキーを狭くする)
+        enterWidthValue = percentSlider(
+            root, R.string.kb_enter_width, R.string.kb_enter_width_title, R.string.kb_enter_width_desc,
+            KeyboardPrefs.ENTER_WIDTH_MIN, KeyboardPrefs.ENTER_WIDTH_MAX, KeyboardPrefs.ENTER_WIDTH_STEP, KeyboardPrefs.enterWidthPercent(this),
+        ) { KeyboardPrefs.setEnterWidthPercent(this, it) }
 
         // 面ごとの上下左右の字 (選んだら、見本をその面にする)
         ui.header(root, getString(R.string.kb_labels))
@@ -155,30 +140,10 @@ class KeyboardAppearanceActivity : ThemedActivity() {
         ui.note(root, getString(R.string.kb_side_desc))
 
         // 候補の帯の字の大きさ (外付けキーボードのときの帯にも効く)
-        ui.header(root, getString(R.string.kb_bar_text))
-        val barGroup = ui.group(root)
-        val barValue = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            setTextColor(ui.textSecondary)
-        }
-        ui.row(barGroup, getString(R.string.kb_bar_text_title), trailing = barValue)
-        val barSeek = SeekBar(this).apply {
-            max = (KeyboardPrefs.BAR_TEXT_MAX - KeyboardPrefs.BAR_TEXT_MIN) / KeyboardPrefs.BAR_TEXT_STEP
-            progress = (KeyboardPrefs.barTextPercent(this@KeyboardAppearanceActivity) - KeyboardPrefs.BAR_TEXT_MIN) / KeyboardPrefs.BAR_TEXT_STEP
-            setPadding(ui.dp(SettingsUi.ROW_PAD), ui.dp(4), ui.dp(SettingsUi.ROW_PAD), ui.dp(20))
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(bar: SeekBar, p: Int, fromUser: Boolean) {
-                    if (fromUser) {
-                        if (saveSetting { KeyboardPrefs.setBarTextPercent(this@KeyboardAppearanceActivity, KeyboardPrefs.BAR_TEXT_MIN + p * KeyboardPrefs.BAR_TEXT_STEP) }) refresh()
-                    }
-                }
-                override fun onStartTrackingTouch(bar: SeekBar) = Unit
-                override fun onStopTrackingTouch(bar: SeekBar) = Unit
-            })
-        }
-        barGroup.addView(barSeek, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        barTextValue = barValue
-        ui.note(root, getString(R.string.kb_bar_text_desc))
+        barTextValue = percentSlider(
+            root, R.string.kb_bar_text, R.string.kb_bar_text_title, R.string.kb_bar_text_desc,
+            KeyboardPrefs.BAR_TEXT_MIN, KeyboardPrefs.BAR_TEXT_MAX, KeyboardPrefs.BAR_TEXT_STEP, KeyboardPrefs.barTextPercent(this),
+        ) { KeyboardPrefs.setBarTextPercent(this, it) }
 
         // 見本を上に固定し、その下で設定を送る
         val screen = ui.column().apply {
@@ -195,7 +160,39 @@ class KeyboardAppearanceActivity : ThemedActivity() {
     }
 
     private var heightValue: TextView? = null
+    private var enterWidthValue: TextView? = null
     private var barTextValue: TextView? = null
+
+    /**
+     * 標準に対する % ([min]〜[max]、[step] きざみ。初めは [current]) をつまみで選ぶ欄 (見出し・行・つまみ・説明) を足す。
+     * 動かすたびに [save] で保存する。返すのは、行の右に値を出すところ (字は [refresh] で入れる)
+     */
+    private fun percentSlider(
+        root: LinearLayout, header: Int, title: Int, desc: Int, min: Int, max: Int, step: Int, current: Int, save: (Int) -> Unit,
+    ): TextView {
+        ui.header(root, getString(header))
+        val group = ui.group(root)
+        val value = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextColor(ui.textSecondary)
+        }
+        ui.row(group, getString(title), trailing = value)
+        val seek = SeekBar(this).apply {
+            this.max = (max - min) / step
+            progress = (current - min) / step
+            setPadding(ui.dp(SettingsUi.ROW_PAD), ui.dp(4), ui.dp(SettingsUi.ROW_PAD), ui.dp(20))
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar, p: Int, fromUser: Boolean) {
+                    if (fromUser && saveSetting { save(min + p * step) }) refresh()
+                }
+                override fun onStartTrackingTouch(bar: SeekBar) = Unit
+                override fun onStopTrackingTouch(bar: SeekBar) = Unit
+            })
+        }
+        group.addView(seek, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        ui.note(root, getString(desc))
+        return value
+    }
 
     /** 見本を [face] の面 ([KeyboardLayout.KANA] など) にする */
     private fun showFace(face: String) {
@@ -225,7 +222,7 @@ class KeyboardAppearanceActivity : ThemedActivity() {
             .show()
     }
 
-    /** 見本・カスタムの色・高さの表示を、保存した設定に合わせる */
+    /** 見本・カスタムの色・高さなどの表示を、保存した設定に合わせる */
     private fun refresh() {
         val theme = KeyboardPrefs.theme(this)
         val colors = KeyboardPrefs.colors(this)
@@ -235,8 +232,11 @@ class KeyboardAppearanceActivity : ThemedActivity() {
         // 縦の空きが少ない画面では、実際のキーボードと同じだけ低くする
         preview.heightScale = percent / 100f *
             KeyboardFit.heightFit(resources.configuration.screenHeightDp, FlickKeyboardView.STANDARD_ROWS_HEIGHT_DP)
-        heightValue?.text = getString(R.string.kb_height_value, percent)
-        barTextValue?.text = getString(R.string.kb_height_value, KeyboardPrefs.barTextPercent(this))
+        heightValue?.text = getString(R.string.kb_percent_value, percent)
+        val enterWidth = KeyboardPrefs.enterWidthPercent(this)
+        preview.enterScale = enterWidth / 100f
+        enterWidthValue?.text = getString(R.string.kb_percent_value, enterWidth)
+        barTextValue?.text = getString(R.string.kb_percent_value, KeyboardPrefs.barTextPercent(this))
 
         val custom = theme == KeyboardTheme.CUSTOM
         for (v in listOf(customHeader, customGroup, customNote)) v.visibility = if (custom) View.VISIBLE else View.GONE

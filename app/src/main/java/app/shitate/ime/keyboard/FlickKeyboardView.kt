@@ -27,6 +27,8 @@ import android.widget.PopupWindow
  * あa1 | ゛ わ 、 | ↵
  * ```
  *
+ * ↵ は幅を広げられる ([enterScale])。広げた分だけ、左隣の文字のキー (「、」など) を狭くする。
+ *
  * キーを押したら [Listener] に知らせる (文字のキーはフリックの向きも)。⌫・◀・▶ は押し続けると繰り返す。
  * ふだんはキーの真ん中の字だけを出す (英字の面はキーの英字をまとめて出す)。[keyLabels] で選べば上下左右の字も小さく添える
  * (キーが低い・端末の字が大きいなどで収まらなければ、縮めるか、出さない。[KeyboardFit.placeLabels])。
@@ -114,6 +116,11 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
             requestLayout()
             invalidate()
         }
+
+    /** ↵ の幅の倍率 (設定の「↵ の幅」。1 が標準で、上の ⌫ などと同じ幅)。広げた分だけ左隣のキーを狭くする */
+    var enterScale: Float = 1f
+        set(value) { if (field != value) { field = value; invalidate() } }
+
     private val gap = 3 * density
     private val radius = 6 * density
     private val flickThreshold = 22 * density
@@ -171,27 +178,18 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
 
     // ---- 配置 ----
 
-    /** 列の左端と右端 (左右の列は細め) */
-    private fun colBounds(col: Int): Pair<Float, Float> {
-        val unit = width / UNITS
-        val left = when (col) {
-            0 -> 0f
-            4 -> width - unit * SIDE
-            else -> unit * SIDE + unit * CENTER * (col - 1)
-        }
-        val w = if (col == 0 || col == 4) unit * SIDE else unit * CENTER
-        return left to left + w
-    }
+    /** [row] の段の、[col] の列の左端と右端 */
+    private fun colBounds(col: Int, row: Int): Pair<Float, Float> = colBounds(width, col, if (row == ENTER_ROW) enterScale else 1f)
 
     private fun keyRect(col: Int, row: Int, out: RectF) {
-        val (l, r) = colBounds(col)
+        val (l, r) = colBounds(col, row)
         out.set(l + gap, row * rowHeight + gap, r - gap, (row + 1) * rowHeight - gap)
     }
 
     private fun hit(x: Float, y: Float): Pair<Int, Int>? {
         if (y < 0 || y >= rowHeight * ROWS || x < 0 || x >= width) return null
         val row = (y / rowHeight).toInt()
-        val col = (0..4).firstOrNull { x < colBounds(it).second } ?: 4
+        val col = (0..4).firstOrNull { x < colBounds(it, row).second } ?: 4
         return col to row
     }
 
@@ -231,7 +229,7 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
         }
         // 上下左右の字 (設定で選んだもの)。文字のキーは面でそろえ、動作のキーはキーごとに収める
         val cells = restCells(col, row)
-        val side = cells?.let { if (flick != null) faceFit().side else placeSides(rect.width(), rect.height(), listOf(keyInk(it, false))) }
+        val side = cells?.let { if (flick != null) faceFit().of(flick).side else placeSides(rect.width(), rect.height(), listOf(keyInk(it, false))) }
         val scale = side?.scale ?: ownScale(label, flick)
         val icon = if (flick == null) KeyIcon.of(label) else null
         if (icon != null) drawIcon(canvas, icon, rect.centerX(), rect.centerY(), color, scale)
@@ -252,47 +250,66 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
 
     // ---- 字の大きさ ----
 
-    /**
-     * 文字のキーの字の収め方 (面の全部のキーで同じ)。[side] は上下左右の字の置き方 (出さないなら null)、
-     * [center] は真ん中の字だけを出すときの倍率。[keys]・[width]・[height]・[grouped]・[shown] は計算したときのもの
-     */
-    private class FaceFit(
-        val keys: List<KeyboardLayout.FlickKey>, val width: Float, val height: Float, val grouped: Boolean, val shown: KeyLabels,
-        val side: KeyboardFit.Placement?, val center: Float,
-    ) {
+    /** 文字のキーの字の収め方。[side] は上下左右の字の置き方 (出さないなら null)、[center] は真ん中の字だけを出すときの倍率 */
+    private class KeyFit(val side: KeyboardFit.Placement?, val center: Float) {
         /** 真ん中の字の倍率。上下左右の字を添えないキーも、添えるキーとそろえる */
         val scale: Float get() = side?.scale ?: center
+    }
+
+    /**
+     * 面の文字のキーの字の収め方。[all] は面の全部のキーで同じもの、[narrow] は ↵ を広げた分だけ狭くした [narrowKey] のもの
+     * (狭いキーに合わせて、ほかのキーの字まで縮めないように分ける)。
+     * [keys]・[width]・[height]・[grouped]・[shown]・[enterScale] は計算したときのもの
+     */
+    private class FaceFit(
+        val keys: List<KeyboardLayout.FlickKey>, val width: Float, val height: Float, val grouped: Boolean, val shown: KeyLabels, val enterScale: Float,
+        val all: KeyFit, val narrowKey: KeyboardLayout.FlickKey?, val narrow: KeyFit,
+    ) {
+        fun of(key: KeyboardLayout.FlickKey): KeyFit = if (key === narrowKey) narrow else all
     }
 
     /** いまの面とキーの大きさでの収め方 (変わったときだけ計算し直す)。大文字・小文字の切り替えで字の大きさが変わらないように、両方で測る */
     private fun faceFit(): FaceFit {
         val w = width / UNITS * CENTER - gap * 2
         val h = rowHeight - gap * 2
-        faceFit?.let { if (it.keys === keys && it.width == w && it.height == h && it.grouped == groupLabels && it.shown == keyLabels) return it }
+        faceFit?.let { if (it.keys === keys && it.width == w && it.height == h && it.grouped == groupLabels && it.shown == keyLabels && it.enterScale == enterScale) return it }
         val normal = keys.filter { it.special != "dakuten" }
-        val inks = normal.map { k ->
+        fun inks(k: KeyboardLayout.FlickKey): KeyboardFit.KeyInk {
             fun side(dir: FlickDirection) = keyLabels.side(k, dir)?.let { sideInk(cases(it)) }
-            if (k.special == "case") KeyboardFit.KeyInk(centerInk(CASE_LABELS, true), up = if (keyLabels == KeyLabels.ALL) sideInk(CASE_UP_LABELS) else null)
+            return if (k.special == "case") KeyboardFit.KeyInk(centerInk(CASE_LABELS, true), up = if (keyLabels == KeyLabels.ALL) sideInk(CASE_UP_LABELS) else null)
             else KeyboardFit.KeyInk(
                 centerInk(cases(if (groupLabels && keyLabels.hidesAny(k)) grouped(k) else k.center), true),
                 side(FlickDirection.LEFT), side(FlickDirection.UP), side(FlickDirection.RIGHT), side(FlickDirection.DOWN),
             )
         }
-        val centers = normal.map { k ->
+        fun center(k: KeyboardLayout.FlickKey) =
             centerInk(if (k.special == "case") CASE_LABELS else cases(if (groupLabels) grouped(k) else k.center), true)
+        val all = KeyFit(
+            if (keyLabels == KeyLabels.NONE) null else placeSides(w, h, normal.map(::inks)),
+            KeyboardFit.centerScale(w, h, normal.map(::center), density),
+        )
+        val narrowKey = if (enterScale > 1f) flickAt(3, ENTER_ROW) else null
+        val narrow = if (narrowKey == null) all else {
+            val nw = colBounds(3, ENTER_ROW).let { (l, r) -> r - l } - gap * 2
+            KeyFit(
+                all.side?.let { KeyboardFit.placeNarrow(nw, h, inks(narrowKey), it, minSideScale(), density) },
+                minOf(all.scale, KeyboardFit.centerScale(nw, h, listOf(center(narrowKey)), density)),
+            )
         }
-        val side = if (keyLabels == KeyLabels.NONE) null else placeSides(w, h, inks)
-        return FaceFit(keys, w, h, groupLabels, keyLabels, side, KeyboardFit.centerScale(w, h, centers, density)).also { faceFit = it }
+        return FaceFit(keys, w, h, groupLabels, keyLabels, enterScale, all, narrowKey, narrow).also { faceFit = it }
     }
 
     private fun placeSides(w: Float, h: Float, inks: List<KeyboardFit.KeyInk>): KeyboardFit.Placement? =
-        KeyboardFit.placeLabels(w, h, inks, MIN_SIDE_DP * density / px(SIDE_SP), density)
+        KeyboardFit.placeLabels(w, h, inks, minSideScale(), density)
+
+    /** 上下左右の字を縮める倍率の下限 */
+    private fun minSideScale(): Float = MIN_SIDE_DP * density / px(SIDE_SP)
 
     /** 上下左右の字を添えないキーの、真ん中の字の倍率 ([rect] のキー) */
     private fun ownScale(label: String, flick: KeyboardLayout.FlickKey?): Float {
-        if (flick != null && flick.special != "dakuten") return faceFit().scale
+        if (flick != null && flick.special != "dakuten") return faceFit().of(flick).scale
         val own = KeyboardFit.centerScale(rect.width(), rect.height(), listOf(centerInk(listOf(label), flick != null)), density)
-        return if (flick == null) own else minOf(own, faceFit().scale)
+        return if (flick == null) own else minOf(own, faceFit().all.scale)
     }
 
     /** 十字の字 ([crossCells]) の外形 */
@@ -332,7 +349,7 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
             return when {
                 flick.special == "dakuten" -> "゛゜小"
                 flick.special == "case" -> caseLabel
-                groupLabels && (faceFit().side == null || keyLabels.hidesAny(flick)) -> shown(grouped(flick))
+                groupLabels && (faceFit().of(flick).side == null || keyLabels.hidesAny(flick)) -> shown(grouped(flick))
                 else -> shown(flick.center)
             }
         }
@@ -568,10 +585,28 @@ class FlickKeyboardView(context: Context, private val listener: Listener) : View
         /** 標準の高さ (倍率 1) のときの、段の高さの合計 (dp。ナビゲーションバーの分の余白は入れない) */
         const val STANDARD_ROWS_HEIGHT_DP = (ROW_DP * ROWS).toFloat()
 
+        /** ↵ のある段 (一番下) */
+        private const val ENTER_ROW = ROWS - 1
+
         /** 列の幅の比 (左右の列 : 真ん中の列) */
         private const val SIDE = 1.0f
         private const val CENTER = 1.3f
         private const val UNITS = SIDE * 2 + CENTER * 3
+
+        /**
+         * 幅 [totalWidth] のキーボードの、[col] の列の左端と右端 (左右の列は細め)。
+         * 右の列を標準の [lastScale] 倍に広げ、その分だけ左隣の列を狭くする
+         */
+        fun colBounds(totalWidth: Int, col: Int, lastScale: Float = 1f): Pair<Float, Float> {
+            val unit = totalWidth / UNITS
+            fun left(c: Int): Float = when (c) {
+                0 -> 0f
+                4 -> totalWidth - unit * SIDE * lastScale
+                5 -> totalWidth.toFloat()
+                else -> unit * SIDE + unit * CENTER * (c - 1)
+            }
+            return left(col) to left(col + 1)
+        }
 
         /** 幅 [totalWidth] のキーボードの、左右の列 (⌫ などの列) の幅 */
         fun sideColumnWidth(totalWidth: Int): Int = (totalWidth * SIDE / UNITS).toInt()

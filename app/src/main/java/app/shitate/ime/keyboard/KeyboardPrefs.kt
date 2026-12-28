@@ -12,7 +12,7 @@ import java.nio.file.Files
 /**
  * 画面のキーボードの設定 (アプリの設定 SharedPreferences に保存する): 押していないキーの字の出し方 (面ごと)、押したキーの上下左右の字の表示、キーの振動と音、
  * 変換中の ↵ の確定の範囲、最近使った記号、
- * 配色 ([KeyboardTheme]) と高さ、候補の帯の字の大きさ、広い画面での置き場所 ([KeyboardSide])。
+ * 配色 ([KeyboardTheme]) と高さ、↵ の幅、候補の帯の字の大きさ、広い画面での置き場所 ([KeyboardSide])。
  * 変えるもの (set…・update…) は、前の復元を元に戻し終えていなければ例外で、何も変えない ([AppFiles.editSettings])。
  */
 object KeyboardPrefs {
@@ -29,6 +29,7 @@ object KeyboardPrefs {
     private const val KEY_THEME = "keyboard_theme"
     private const val KEY_CUSTOM = "keyboard_custom_colors"
     private const val KEY_HEIGHT = "keyboard_height_percent"
+    private const val KEY_ENTER_WIDTH = "keyboard_enter_width_percent"
     private const val KEY_SOUND = "keyboard_sound"
     private const val KEY_ENTER_SEGMENT = "keyboard_enter_segment"
     private const val KEY_BAR_TEXT = "bar_text_percent"
@@ -39,6 +40,12 @@ object KeyboardPrefs {
     const val HEIGHT_MAX = 130
     const val HEIGHT_STEP = 5
     const val HEIGHT_DEFAULT = 100
+
+    /** ↵ の幅 (標準の幅に対する %) の範囲と刻み。広げた分だけ左隣のキーが狭くなるので、そのキーを押せる幅が残るところまで */
+    const val ENTER_WIDTH_MIN = 100
+    const val ENTER_WIDTH_MAX = 150
+    const val ENTER_WIDTH_STEP = 5
+    const val ENTER_WIDTH_DEFAULT = 100
 
     /** 候補の帯の字の大きさ (標準の大きさに対する %) の範囲と刻み */
     const val BAR_TEXT_MIN = 80
@@ -208,6 +215,14 @@ object KeyboardPrefs {
         AppFiles.editSettings(context).putInt(KEY_HEIGHT, percent.coerceIn(HEIGHT_MIN, HEIGHT_MAX)).apply()
     }
 
+    /** ↵ の幅 (標準の幅に対する %。[ENTER_WIDTH_MIN]〜[ENTER_WIDTH_MAX])。広げた分だけ左隣のキーを狭くする */
+    fun enterWidthPercent(context: Context): Int =
+        prefs(context).getInt(KEY_ENTER_WIDTH, ENTER_WIDTH_DEFAULT).coerceIn(ENTER_WIDTH_MIN, ENTER_WIDTH_MAX)
+
+    fun setEnterWidthPercent(context: Context, percent: Int) {
+        AppFiles.editSettings(context).putInt(KEY_ENTER_WIDTH, percent.coerceIn(ENTER_WIDTH_MIN, ENTER_WIDTH_MAX)).apply()
+    }
+
     /** 端末がいま暗い表示か (アプリの画面のテーマではなく、端末の設定) */
     fun systemNight(): Boolean =
         (Resources.getSystem().configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
@@ -230,7 +245,7 @@ object KeyboardPrefs {
     /** 画面のキーボードの見た目を変える設定をまとめた文字列 (変わったら IME が画面のキーボードを作り直す) */
     fun appearanceKey(context: Context, night: Boolean = systemNight()): String {
         val c = colors(context, night)
-        return listOf(c.background, c.key, c.actionKey, c.pressed, c.text, c.hint, c.accent, c.accentText, heightPercent(context), side(context).key)
+        return listOf(c.background, c.key, c.actionKey, c.pressed, c.text, c.hint, c.accent, c.accentText, heightPercent(context), enterWidthPercent(context), side(context).key)
             .joinToString(",")
     }
 

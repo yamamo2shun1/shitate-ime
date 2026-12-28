@@ -11,7 +11,7 @@ import kotlin.math.min
  *   ([MAX_WIDTH_DP] まで) にする ([contentWidth])。どちらに寄せるかは [KeyboardSide]。反対の側には候補などの欄を出す
  * - 縦の空きが少ない画面 (スマートフォンの横画面) では、キーボードの段の高さが画面の高さの [MAX_HEIGHT_FRACTION] を超えないように
  *   低くする ([heightFit])。設定の「高さ」はその上に掛ける
- * - キーの真ん中の字と上下左右の字が、重ならず、キーからはみ出さないように置く ([placeLabels]・[centerScale])
+ * - キーの真ん中の字と上下左右の字が、重ならず、キーからはみ出さないように置く ([placeLabels]・[placeNarrow]・[centerScale])
  */
 object KeyboardFit {
     const val WIDE_MIN_DP = 600
@@ -71,14 +71,32 @@ object KeyboardFit {
             down = height / 2 - space - scale * (keys.mapNotNull { it.down?.bottom }.maxOrNull() ?: 0f),
         )
         atEdge(1f).let { if (fits(it)) return it }
-        var low = min(minScale, 1f)
+        val low = min(minScale, 1f)
         if (!fits(atEdge(low))) return null
-        var high = 1f
+        return atEdge(largest(low, 1f) { fits(atEdge(it)) })
+    }
+
+    /**
+     * ほかのキーより幅の狭いキー [key] (幅 [width]・高さ [height]) に、ほかのキーの置き方 [base] とそろえて上下左右の字を置く置き方。
+     * 上下の字の位置は同じで、左右の字だけを狭い幅に合わせて寄せる。収まらなければ [minScale] まで縮め、それでも収まらなければ null
+     */
+    fun placeNarrow(width: Float, height: Float, key: KeyInk, base: Placement, minScale: Float, space: Float): Placement? {
+        fun at(scale: Float) = Placement(scale, width * SIDE_X, base.up, base.down)
+        fun fits(scale: Float) = fits(width, height, key, at(scale), space)
+        if (fits(base.scale)) return at(base.scale)
+        val low = min(minScale, base.scale)
+        return if (fits(low)) at(largest(low, base.scale, ::fits)) else null
+    }
+
+    /** 収まる倍率 [low] と収まらない倍率 [high] の間で、[fits] が収まるとする、できるだけ大きい倍率 */
+    private fun largest(low: Float, high: Float, fits: (Float) -> Boolean): Float {
+        var l = low
+        var h = high
         repeat(SEARCH_STEPS) {
-            val mid = (low + high) / 2
-            if (fits(atEdge(mid))) low = mid else high = mid
+            val mid = (l + h) / 2
+            if (fits(mid)) l = mid else h = mid
         }
-        return atEdge(low)
+        return l
     }
 
     /** 字がどれも重ならず、キーの中に収まるか */

@@ -291,6 +291,7 @@ class BackupStoreTest {
             { AppTheme.save(context, AppTheme.LIGHT) }, { InputStyleStore.update(context) { InputStyle(fullWidthDigits = true) } },
             { KeyboardPrefs.setKeyLabels(context, KeyboardLayout.KANA, KeyLabels.ALL) }, { KeyboardPrefs.setPreview(context, false) }, { KeyboardPrefs.setVibrate(context, false) },
             { KeyboardPrefs.setSound(context, true) }, { KeyboardPrefs.setBarTextPercent(context, 120) }, { KeyboardPrefs.setHeightPercent(context, 120) },
+            { KeyboardPrefs.setEnterWidthPercent(context, 130) },
             { KeyboardPrefs.setSide(context, KeyboardSide.LEFT) }, { KeyboardPrefs.setTheme(context, KeyboardTheme.DARK) },
             { KeyboardPrefs.setEnterCommitsSegment(context, true) },
             { KeyboardPrefs.updateCustom(context, { false }) { CustomColors(1, 2, 3, 4, 5) } },
