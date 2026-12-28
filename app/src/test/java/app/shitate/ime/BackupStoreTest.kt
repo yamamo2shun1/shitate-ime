@@ -86,7 +86,7 @@ class BackupStoreTest {
 
     /** プロセスの作り直し: メモリの中身を捨て、設定を読み直し、起動したときの処理をする */
     private fun restart() {
-        for (store in listOf(LearningStore, AiLearningStore, UserDictionaryStore, PhraseStore, ClipHistoryStore)) store.setField("cached", null)
+        for (store in listOf(LearningStore, AiLearningStore, UserDictionaryStore, PhraseStore, ClipHistoryStore, LauncherStore)) store.setField("cached", null)
         for (name in listOf("read", "dirty")) AiLearningStore.setField(name, false)
         for (store in listOf(UserDictionaryStore, PhraseStore)) store.setField("unread", false)
         LearningStore.setField("dirty", false)
@@ -111,7 +111,7 @@ class BackupStoreTest {
 
     @After fun tearDown() {
         dir.deleteRecursively()
-        for (store in listOf(LearningStore, AiLearningStore, UserDictionaryStore, PhraseStore, ClipHistoryStore)) store.setField("cached", null)
+        for (store in listOf(LearningStore, AiLearningStore, UserDictionaryStore, PhraseStore, ClipHistoryStore, LauncherStore)) store.setField("cached", null)
         for (name in listOf("read", "dirty")) AiLearningStore.setField(name, false)
         for (store in listOf(UserDictionaryStore, PhraseStore)) store.setField("unread", false)
         AppFiles.setField("transaction", null)
@@ -287,6 +287,7 @@ class BackupStoreTest {
         val before = HashMap(prefs.memory)
         val setters = listOf<() -> Unit>(
             { LearningStore.setEnabled(context, false) }, { LearningStore.setUnknownWordsOn(context, false) }, { AiLearningStore.setEnabled(context, true) }, { ClipHistoryStore.setEnabled(context, false) }, { ClipHistoryStore.setEnabled(context, true) },
+            { LauncherStore.setEnabled(context, false) }, { LauncherStore.setEnabled(context, true) },
             { AppTheme.save(context, AppTheme.LIGHT) }, { InputStyleStore.update(context) { InputStyle(fullWidthDigits = true) } },
             { KeyboardPrefs.setKeyLabels(context, KeyboardLayout.KANA, KeyLabels.ALL) }, { KeyboardPrefs.setPreview(context, false) }, { KeyboardPrefs.setVibrate(context, false) },
             { KeyboardPrefs.setSound(context, true) }, { KeyboardPrefs.setBarTextPercent(context, 120) }, { KeyboardPrefs.setHeightPercent(context, 120) },
@@ -559,6 +560,84 @@ class BackupStoreTest {
         assertEquals(emptyList<String>(), history())
         restart()
         assertEquals(emptyList<String>(), history())
+    }
+
+    private val chrome = "com.android.chrome/com.google.android.apps.chrome.Main"
+    private val maps = "com.google.android.apps.maps/com.google.android.maps.MapsActivity"
+    private fun recentFile() = File(dir, "launcher_recent.txt")
+
+    private fun launchBoth() {
+        for (id in listOf(chrome, maps)) LauncherStore.launched(context, id, setOf(chrome, maps))
+        assertEquals(listOf(maps, chrome), LauncherStore.recent(context))
+        assertEquals("$maps\n$chrome\n", recentFile().readText())
+    }
+
+    /** 切ったら、起動し直しても、また入れても、前の順は戻らない */
+    @Test fun launcherOrderIsGoneOnceSwitchedOff() {
+        launchBoth()
+        LauncherStore.setEnabled(context, false)
+        assertFalse(recentFile().exists())
+        LauncherStore.launched(context, chrome, setOf(chrome))
+        assertFalse(recentFile().exists())
+        restart()
+        assertFalse(LauncherStore.enabled(context))
+        LauncherStore.setEnabled(context, true)
+        assertEquals(emptyList<String>(), LauncherStore.recent(context))
+        restart()
+        assertTrue(LauncherStore.enabled(context))
+        assertEquals(emptyList<String>(), LauncherStore.recent(context))
+    }
+
+    /** 消せなければ、入ったままで、順も残る */
+    @Test fun launcherStaysOnWhenItsOrderCannotBeDeleted() {
+        launchBoth()
+        val ops = AppFiles.ops
+        AppFiles.ops = object : RestoreTransaction.FileOps() {
+            override fun delete(file: File) = throw IOException("消せない")
+        }
+        AppFiles.setField("transaction", null)
+        try {
+            try { LauncherStore.setEnabled(context, false); fail("断らなかった") } catch (e: IOException) { }
+            assertTrue(LauncherStore.enabled(context))
+            assertEquals(listOf(maps, chrome), LauncherStore.recent(context))
+        } finally {
+            AppFiles.ops = ops
+        }
+        restart()
+        assertTrue(LauncherStore.enabled(context))
+        assertEquals(listOf(maps, chrome), LauncherStore.recent(context))
+    }
+
+    @Test fun launcherOrderIsNotUsedWhileSettingsAreUnknown() {
+        launchBoth()
+        val text = interruptWithUnknownSettings()
+        assertFalse(LauncherStore.enabled(context))
+        assertEquals(emptyList<String>(), LauncherStore.recent(context))
+        LauncherStore.launched(context, chrome, setOf(chrome, maps))
+        assertEquals("$maps\n$chrome\n", recentFile().readText())
+        marker().writeText(text)
+        assertEquals(listOf(maps, chrome), LauncherStore.recent(context))
+    }
+
+    /** 切る設定を戻したら、設定・ファイル・メモリの順がそろって消える。戻せなければ、どれも元のまま */
+    @Test fun restoringOffClearsLauncherOrderTogether() {
+        launchBoth()
+        prefs.commitFails = true
+        restoreFails(mapOf("launcher_recent" to false))
+        prefs.commitFails = false
+        restart()
+        assertTrue(LauncherStore.enabled(context))
+        assertEquals(listOf(maps, chrome), LauncherStore.recent(context))
+
+        BackupStore.restore(context, load(mapOf("launcher_recent" to false)))
+        assertFalse(recentFile().exists())
+        assertFalse(LauncherStore.enabled(context))
+        LauncherStore.setEnabled(context, true)
+        assertEquals(emptyList<String>(), LauncherStore.recent(context))
+        // 入れたままの設定を戻すときは、この端末の順を残す
+        launchBoth()
+        BackupStore.restore(context, load(mapOf("launcher_recent" to true)))
+        assertEquals(listOf(maps, chrome), LauncherStore.recent(context))
     }
 
     @Test fun failedCommitKeepsEverything() {

@@ -77,6 +77,29 @@ class KeyMapTest {
         assertEquals(KeyAction.UNDO_COMMIT, user.lookup(ImeState.PRECOMPOSITION, KeyStroke.parse("Ctrl+Backspace")!!))
     }
 
+    @Test fun launcherOpensOnlyBeforeInput() {
+        val altX = KeyStroke.parse("Alt+X")!!
+        for (s in listOf(ImeState.DIRECT, ImeState.PRECOMPOSITION)) assertEquals(KeyAction.SHOW_LAUNCHER, keyMap.lookup(s, altX))
+        for (s in listOf(ImeState.COMPOSITION, ImeState.CONVERSION)) assertNull(keyMap.lookup(s, altX))
+        // 別のキーに移し、Alt+X の割り当てを外す
+        val user = keyMap.overriddenBy(KeyMap.parse("Direct\tCtrl+L\tShowLauncher\nDirect\tAlt+X\tUnbind"))
+        assertTrue(user.errors.isEmpty())
+        assertEquals(KeyAction.SHOW_LAUNCHER, user.lookup(ImeState.DIRECT, KeyStroke.parse("Ctrl+L")!!))
+        assertNull(user.lookup(ImeState.DIRECT, altX))
+        assertEquals(KeyAction.SHOW_LAUNCHER, user.lookup(ImeState.PRECOMPOSITION, altX))
+    }
+
+    @Test fun unbindNeverRevivesTheOtherStyle() {
+        val position = KeyStroke.parse("Ctrl+Shift+9")!!
+        val symbol = KeyStroke.parse("Ctrl+\\(")!!
+        fun action(vararg lines: String) = composition(*lines).lookup(ImeState.COMPOSITION, position, symbol)
+        assertNull(action("Ctrl+Shift+9\tCommit", "Ctrl+\\(\tUnbind"))
+        assertNull(action("Ctrl+\\(\tCommit", "Ctrl+Shift+9\tUnbind"))
+        // 外した後に書いた行は効く
+        assertEquals(KeyAction.CANCEL, action("Ctrl+Shift+9\tUnbind", "Ctrl+\\(\tCancel"))
+        assertEquals(KeyAction.CANCEL, action("Ctrl+Shift+9\tUnbind", "Ctrl+Shift+9\tCancel"))
+    }
+
     @Test fun candidatePageKeysWhileConverting() {
         assertEquals(KeyAction.NEXT_CANDIDATE_PAGE, keyMap.lookup(ImeState.CONVERSION, KeyStroke.parse("PageDown")!!))
         assertEquals(KeyAction.PREV_CANDIDATE_PAGE, keyMap.lookup(ImeState.CONVERSION, KeyStroke.parse("PageUp")!!))

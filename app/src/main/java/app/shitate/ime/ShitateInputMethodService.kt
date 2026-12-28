@@ -1,6 +1,8 @@
 package app.shitate.ime
 
+import android.app.KeyguardManager
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Intent
 import android.content.res.Configuration
 import android.content.res.ColorStateList
@@ -10,8 +12,10 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.inputmethodservice.InputMethodService
 import android.inputmethodservice.InputMethodService.Insets
 import android.os.Build
@@ -27,13 +31,16 @@ import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
+import android.window.OnBackInvokedDispatcher
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -81,11 +88,15 @@ import app.shitate.ime.keybind.KeyMap
 import app.shitate.ime.keybind.KeyStroke
 import app.shitate.ime.keybind.Modifiers
 import app.shitate.ime.keybind.PassedKeys
+import app.shitate.ime.launcher.LauncherApp
+import app.shitate.ime.launcher.LauncherRecent
+import app.shitate.ime.launcher.LauncherState
 import app.shitate.ime.romaji.InputStyle
 import app.shitate.ime.romaji.KanaVariants
 import app.shitate.ime.romaji.RomajiComposer
 import app.shitate.ime.romaji.RomajiTable
 import java.io.IOException
+import java.text.Collator
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 
@@ -204,6 +215,10 @@ class ShitateInputMethodService : InputMethodService() {
 
     /** 広い画面で、キーボードの横の空いた側に出す欄 ([sideMode]): モード・📋・⚙ の行と、候補を折り返して並べるところ */
     private var sideModeLabel: TextView? = null
+
+    /** ランチャーを開いている間、モードの字の代わりに出す印 (帯・横の欄) */
+    private var launcherBadge: View? = null
+    private var sideLauncherBadge: View? = null
     private var sideModifierLabel: TextView? = null
     private var sideHint: TextView? = null
     private var sideClipButton: View? = null
@@ -216,6 +231,28 @@ class ShitateInputMethodService : InputMethodService() {
      */
     private var clipChoices: List<String>? = null
     private var clipIndex = 0
+
+    /** ランチャー (キーバインド設定の ShowLauncher) の状態 */
+    private val launcher = LauncherState({ composer.table }, ::isLocked)
+
+    /** 前に読んだ、起動できるアプリの一覧 (名前の順。起動した順には並べておかない) */
+    private var launcherApps: List<LauncherApp>? = null
+
+    /** 起動できるアプリの一覧を読むスレッド */
+    private val launcherExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "launcher") }
+
+    /** ランチャーを開いている間だけ、キーの入力先にする窓の View (アプリが IME より先にキーを取るのを防ぐ) */
+    private var launcherKeyView: View? = null
+
+    /** 隠れていた IME の窓を、ランチャーのために出したか (閉じるときに隠す) */
+    private var launcherShowedWindow = false
+
+    /**
+     * アプリ (かランチャー) が IME の窓を出すよう頼んでいるか (ランチャーを閉じるときに、窓を隠すかを決める)。
+     * 入力欄の無い画面や、欄を選んだまま窓を隠した画面では、帯の View が出ていても Android が窓を隠していることがあるので、
+     * View の状態では決められない。アプリを移ったときは隠した知らせ ([onWindowHidden]) が来ないことがあるので、そこでも消す
+     */
+    private var windowRequested = false
 
     /** クリップボードのコピーの聞き手 (履歴に残す) */
     private var clipListener: ClipboardManager.OnPrimaryClipChangedListener? = null
@@ -337,6 +374,11 @@ class ShitateInputMethodService : InputMethodService() {
     }
 
     override fun onDestroy() {
+        launcher.close()
+        launcherCleanup = null
+        dropLauncherWindow()
+        mainHandler.removeCallbacks(launcherHide)
+        launcherExecutor.shutdownNow()
         clipListener?.let { getSystemService(ClipboardManager::class.java)?.removePrimaryClipChangedListener(it) }
         mainHandler.removeCallbacks(saveLearning)
         LearningStore.save(this)
@@ -376,6 +418,7 @@ class ShitateInputMethodService : InputMethodService() {
 
     override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
+        if (noField()) windowRequested = false
         // 設定の画面でユーザーの表が保存されていたら読み直す (入力中の文字列は下で捨てるので、ここで差し替えてよい)
         loadSettings()
         // 設定で配色・帯の字の大きさを変えていたら、候補の帯を作り直す (外付けキーボードのときも、ここは通る)
@@ -405,6 +448,8 @@ class ShitateInputMethodService : InputMethodService() {
         noteWrite()
         aiOn = AiLearningStore.isEnabled(this)
         aiLearning.sync(aiOn) { AiLearningStore.require(this) }
+        // 同じ欄の入力のやり直しでは onFinishInput が来ない。パスワードなど手を加えない欄に変わっていたら、ここで閉じる
+        if (launcher.isOpen && passthrough && !noField()) closeLauncher()
         // 物理キーボードのときは入力の画面 (ソフトキーボード) が出ないので、候補の帯でモード・変換前の文字列・候補を見せる
         // (広い画面で画面のキーボードを出すときは、帯の代わりに横の欄に出す)
         applyCandidatesShown(force = true)
@@ -415,6 +460,7 @@ class ShitateInputMethodService : InputMethodService() {
     override fun onUnbindInput() {
         // 別のアプリに移る: 前のアプリに渡した文字を持ち越さない
         passedKeys.clear()
+        windowRequested = false
         super.onUnbindInput()
     }
 
@@ -455,6 +501,7 @@ class ShitateInputMethodService : InputMethodService() {
     override fun onFinishInput() {
         candidatesExpanded = false
         clipChoices = null
+        if (launcher.isOpen) closeLauncher()
         directWord = ""
         directTyping = false
         // 欄を離れたら修飾キーの印を消す (次のキーの知らせで読み直す)
@@ -477,6 +524,8 @@ class ShitateInputMethodService : InputMethodService() {
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
                                    candidatesStart: Int, candidatesEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        // ランチャーを開いた後で、欄のカーソルが動いた (画面をタップしたなど)。準備中のものは、開く前に打った文字の知らせのことがある
+        if (launcher.isActive && (oldSelStart != newSelStart || oldSelEnd != newSelEnd)) closeLauncher()
         // 欄が始まる前に、渡した文字が欄に入った知らせが来る
         if (passthrough) passedKeys.moved(oldSelStart, oldSelEnd, newSelStart, newSelEnd)
         // 文字列を選んだ: 次に消すか打つと、選んだ分が消える (何字かは分からない)
@@ -570,9 +619,12 @@ class ShitateInputMethodService : InputMethodService() {
     /** いま候補の帯を出しているか ([applyCandidatesShown] で決めた値。まだ決めていなければ null) */
     private var candidatesShown: Boolean? = null
 
-    /** 候補の帯を出すか隠すかを合わせる: 手を加えない欄と、横の欄を出しているときは隠す */
+    /** 候補の帯を出すか: 手を加えない欄と、横の欄を出しているときは出さない (入力欄の無い画面でも、ランチャーを開いていれば出す) */
+    private fun wantCandidates(): Boolean = (!passthrough || launcher.isOpen) && !sideMode()
+
+    /** 候補の帯を出すか隠すかを合わせる ([wantCandidates]) */
     private fun applyCandidatesShown(force: Boolean = false) {
-        val want = !passthrough && !sideMode()
+        val want = wantCandidates()
         if (!force && want == candidatesShown) return
         candidatesShown = want
         setCandidatesViewShown(want)
@@ -600,14 +652,27 @@ class ShitateInputMethodService : InputMethodService() {
      * 外付けキーボードのときも窓を出す (画面のキーボードは出さず、帯だけを出す。パスワードなどの欄では帯を出さないので既定のまま)
      */
     override fun onShowInputRequested(flags: Int, configChange: Boolean): Boolean {
-        if (!onEvaluateInputViewShown() && !passthrough) return true
-        return super.onShowInputRequested(flags, configChange)
+        val show = (!onEvaluateInputViewShown() && (!passthrough || launcher.isOpen)) || super.onShowInputRequested(flags, configChange)
+        if (show) windowRequested = true
+        return show
+    }
+
+    override fun onWindowShown() {
+        super.onWindowShown()
+        if (launcher.isOpen) addLauncherKeyWindow(retry = false)
+    }
+
+    override fun onWindowHidden() {
+        super.onWindowHidden()
+        windowRequested = false
+        // 準備中なら、まだ出していないだけかもしれないので、時間切れを待つ
+        if (launcher.isActive) closeLauncher()
     }
 
     override fun onComputeInsets(outInsets: Insets) {
         super.onComputeInsets(outInsets)
         // 外付けキーボードをつないだ・外した、画面を回したときに、候補の帯と横の欄のどちらを出すかを合わせ直す
-        if (candidatesShown != null && (!passthrough && !sideMode()) != candidatesShown) mainHandler.post { applyCandidatesShown() }
+        if (candidatesShown != null && wantCandidates() != candidatesShown) mainHandler.post { applyCandidatesShown() }
         // 全画面入力のときは既定のまま (上の打っている欄と「次へ」などのボタンもタッチできるように)
         if (isFullscreenMode) return
         // 候補の帯を出しているときは、アプリの画面を帯の上端までにする (画面のキーボードのときも、帯だけのときも)。
@@ -652,6 +717,17 @@ class ShitateInputMethodService : InputMethodService() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         trackModifiers(event, up = false)
+        // ランチャーを開いているとき: キーを受ける窓がフォーカスを得る前のキーは、ここに届く (アプリには渡さない)
+        if (launcher.isOpen && !KeyEvent.isModifierKey(keyCode)) {
+            launcherKey(keyCode, event)
+            consumedKeys.add(keyCode)
+            return true
+        }
+        if (noField() && launcherStroke(event)) {
+            showLauncher()
+            consumedKeys.add(keyCode)
+            return true
+        }
         if (passthrough || currentInputConnection == null || KeyEvent.isModifierKey(keyCode)) {
             notePassedKey(keyCode, event)
             return super.onKeyDown(keyCode, event)
@@ -886,7 +962,12 @@ class ShitateInputMethodService : InputMethodService() {
                 ImeState.PRECOMPOSITION, ImeState.DIRECT -> showClipChoices()
                 else -> Unit
             }
-            KeyAction.NONE -> Unit
+            KeyAction.SHOW_LAUNCHER -> when (state) {
+                ImeState.PRECOMPOSITION, ImeState.DIRECT -> showLauncher()
+                else -> Unit
+            }
+            // UNBIND は KeyMap.lookup が返さない
+            KeyAction.NONE, KeyAction.UNBIND -> Unit
         }
         return true
     }
@@ -1365,6 +1446,7 @@ class ShitateInputMethodService : InputMethodService() {
             visibility = View.GONE
         }
         bar.addView(modeLabel, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        launcherBadge = createLauncherBadge().also { bar.addView(it) }
         bar.addView(modifierLabel, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = pad })
         bar.addView(candidateScroll, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         settingsButton = TextView(this).apply {
@@ -1451,7 +1533,7 @@ class ShitateInputMethodService : InputMethodService() {
         sideClipButton?.visibility = if (canShowClip()) View.VISIBLE else View.INVISIBLE
         val button = settingsButton ?: return
         val soft = softKeyboardShown()
-        button.visibility = if (soft || !hasCandidates()) View.VISIBLE else View.GONE
+        button.visibility = if (soft || (!hasCandidates() && !launcher.isActive)) View.VISIBLE else View.GONE
         applyBarForKeyboard()
         val candidates = soft && hasCandidates()
         // ▾ / ▴ は文字だと下に寄るので、三角を描いてボタンの真ん中 (隣の候補の文字と同じ高さ) に置く
@@ -1807,6 +1889,7 @@ class ShitateInputMethodService : InputMethodService() {
 
     /** アプリの設定を開く (入力中・変換中なら確定してから、キーボードを閉じて開く) */
     private fun openSettings() {
+        closeLauncher()
         if (alphaWord.isNotEmpty()) commitAlphaWord(null)
         if (conversion != null) commitConversion() else if (!composer.isEmpty) commitComposing()
         lastCommit = null
@@ -1985,12 +2068,14 @@ class ShitateInputMethodService : InputMethodService() {
     private val flickListener = object : FlickKeyboardView.Listener {
         override fun onFlick(key: KeyboardLayout.FlickKey, dir: FlickDirection) {
             clipChoices = null
+            closeLauncher()
             softFlick(key, dir)
             refreshKeyboard()
         }
 
         override fun onAction(key: FlickKeyboardView.ActionKey, dir: FlickDirection) {
             clipChoices = null
+            closeLauncher()
             softAction(key, dir)
             refreshKeyboard()
         }
@@ -2240,7 +2325,7 @@ class ShitateInputMethodService : InputMethodService() {
 
     /** 📋 を出せるか: 何も打っていない入力前・直接入力 (パスワードなどの欄では出さない) */
     private fun canShowClip(): Boolean =
-        !passthrough && conversion == null && composer.isEmpty && alphaWord.isEmpty() && directWord.isEmpty()
+        !passthrough && !launcher.isActive && conversion == null && composer.isEmpty && alphaWord.isEmpty() && directWord.isEmpty()
 
     /** 帯の 📋: 画面のキーボードを出していればキーボードの場所に、外付けキーボードなら帯に並べる (もう一度押すと閉じる) */
     private fun toggleClip() {
@@ -2322,6 +2407,308 @@ class ShitateInputMethodService : InputMethodService() {
             }
         }
         return true
+    }
+
+    // ---- ランチャー ----
+
+    /**
+     * 入力欄にカーソルが無い画面か。端末アプリの欄も inputType は TYPE_NULL だが、欄の InputConnection がある。
+     * 欄が無ければ、InputConnection は無いか、アプリとつないだときのもの (currentInputBinding) のまま
+     */
+    private fun noField(): Boolean {
+        if (currentInputEditorInfo?.inputType != InputType.TYPE_NULL) return false
+        val ic = currentInputConnection
+        return ic == null || ic === currentInputBinding?.connection
+    }
+
+    /** ランチャーを開くキーか (入力欄が無いときと、開いているとき。ほかは [perform] で開く) */
+    private fun launcherStroke(event: KeyEvent): Boolean = !KeyEvent.isModifierKey(event.keyCode) &&
+        keyMap.lookup(if (mode == Mode.KANA) ImeState.PRECOMPOSITION else ImeState.DIRECT, KeyStroke.from(event), KeyStroke.symbolFrom(event)) ==
+        KeyAction.SHOW_LAUNCHER
+
+    /** ロック画面か (ランチャーを開かず、起動もしない) */
+    private fun isLocked(): Boolean = getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+    private fun showLauncher() {
+        cleanUpLauncher()
+        if (launcher.isOpen || isLocked()) return
+        clipChoices = null
+        val session = launcher.open(launcherApps?.let { LauncherRecent.order(it, LauncherStore.recent(this)) }, currentInputEditorInfo?.packageName)
+        launcherShowedWindow = !windowRequested
+        // 続けて押した Enter・Esc をアプリが先に取らないよう、キーを受ける窓を先に出す。
+        // IME の窓が隠れている間に足した窓は、その後で見えても入力先にならない (Android は足したときに入力先を選ぶ) ので、
+        // そのときは出てから足す ([onWindowShown])
+        if (windowRequested) addLauncherKeyWindow(retry = true)
+        if (!launcher.isOpen) return
+        applyCandidatesShown()
+        // 窓が隠れていることがある (入力欄が無い、欄を選んだまま隠した) ので、いつも出すように頼む (出ていれば何も起きない)
+        requestShowSelf(0)
+        mainHandler.postDelayed(launcherTimeout, LAUNCHER_FOCUS_MS)
+        if (launcherKeyView == null) mainHandler.postDelayed(launcherRenew, LAUNCHER_RENEW_MS)
+        loadLauncherApps(session)
+        updateViews()
+    }
+
+    /** 開いてから決めた時間がたっても、キーを受ける窓がフォーカスを得ていなければ閉じる (閉じるときに外すので、次に開いたときには残らない) */
+    private val launcherTimeout = Runnable { launcherStep(launcher.expired(launcher.session)) }
+
+    /**
+     * しばらく待ってもフォーカスが来なければ、キーを受ける窓を足し直す。
+     * フォーカスが移ったばかりの窓を外すと、入力欄が始め直しになって閉じてしまうので、待つ時間は窓を描いてから数える
+     */
+    private val launcherRenew = Runnable {
+        if (launcher.phase == LauncherState.Phase.PREPARING) {
+            removeLauncherKeyWindow()
+            addLauncherKeyWindow(retry = true)
+        }
+    }
+
+    /** 起動できるアプリの一覧を裏で読む (名前の順。2 回目からは前の一覧を出しておき、違っていれば替える) */
+    private fun loadLauncherApps(session: Int) {
+        val pm = packageManager
+        val before = launcherApps
+        launcherExecutor.execute {
+            val list = try {
+                pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+                    .map { LauncherApp(it.loadLabel(pm).toString(), ComponentName(it.activityInfo.packageName, it.activityInfo.name).flattenToString()) }
+                    .distinctBy { it.id }
+                    .sortedWith(compareBy(Collator.getInstance()) { it.label })
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "アプリの一覧を読めませんでした: $e")
+                before.orEmpty()
+            }
+            mainHandler.post {
+                if (list.isNotEmpty()) launcherApps = list
+                launcherStep(launcher.loaded(session, LauncherRecent.order(list, LauncherStore.recent(this))))
+            }
+        }
+    }
+
+    /** [launcher] を変えた後にすること: 語を引く・起動する・閉じる・描き直す */
+    private fun launcherStep(step: LauncherState.Step) {
+        when (step) {
+            LauncherState.Step.Stay -> {
+                if (!launcher.isOpen) return
+                launcher.takeWordsRequest()?.let(::findLauncherWords)
+                if (launcher.isActive) {
+                    // 待つものはもう無い (残しておくと、期限が来たときに帯を作り直し、押している途中のタップが消える)
+                    mainHandler.removeCallbacks(launcherTimeout)
+                    mainHandler.removeCallbacks(launcherRenew)
+                    updateViews()
+                }
+            }
+            is LauncherState.Step.Launch -> launch(step.app)
+            is LauncherState.Step.Close -> {
+                afterLauncher()
+                if (step.failed) Toast.makeText(this, R.string.launcher_open_failed, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun closeLauncher() = launcherStep(launcher.cancel())
+
+    /** 状態だけを先に閉じたときの、残りの片付け ([cleanUpLauncherLater]) */
+    private var launcherCleanup: (() -> Unit)? = null
+
+    /**
+     * キーを受ける窓の知らせの中では窓を外せないので、片付けだけを後にする。
+     * 状態は先に閉じておく: 後にすると、先に並んでいた一覧や語の結果で、保留した Enter のアプリが起動することがある
+     */
+    private fun cleanUpLauncherLater(cleanup: () -> Unit) {
+        launcherCleanup = cleanup
+        mainHandler.post { cleanUpLauncher() }
+    }
+
+    private fun cleanUpLauncher() {
+        val cleanup = launcherCleanup ?: return
+        launcherCleanup = null
+        cleanup()
+    }
+
+    /**
+     * アプリの画面に触れて閉じる。タップした欄のために、アプリがこの後で IME の窓を出すよう頼むことがあるので、
+     * 出していた窓は少し待ってから、頼まれていなければ隠す
+     */
+    private fun closeLauncherByTouch() {
+        val step = launcher.cancel()
+        if (step == LauncherState.Step.Stay) return
+        cleanUpLauncherLater {
+            val showed = launcherShowedWindow
+            launcherShowedWindow = false
+            launcherStep(step)
+            if (showed) {
+                windowRequested = false
+                mainHandler.removeCallbacks(launcherHide)
+                mainHandler.postDelayed(launcherHide, LAUNCHER_HIDE_MS)
+            }
+        }
+    }
+
+    private val launcherHide = Runnable { if (!windowRequested && !launcher.isOpen) requestHideSelf(0) }
+
+    /** ランチャーを閉じた後の片付け: キーを受ける窓を外し、IME の窓と帯を開く前に戻す */
+    private fun afterLauncher() {
+        dropLauncherWindow()
+        applyCandidatesShown()
+        updateViews()
+        if (launcherShowedWindow) requestHideSelf(0)
+        launcherShowedWindow = false
+    }
+
+    /** キーを受ける窓とタイマーだけを外す */
+    private fun dropLauncherWindow() {
+        mainHandler.removeCallbacks(launcherTimeout)
+        mainHandler.removeCallbacks(launcherRenew)
+        removeLauncherKeyWindow()
+    }
+
+    private fun removeLauncherKeyWindow() {
+        val view = launcherKeyView ?: return
+        launcherKeyView = null
+        window?.window?.windowManager?.removeViewImmediate(view)
+    }
+
+    private fun launch(app: LauncherApp) {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            .setComponent(ComponentName.unflattenFromString(app.id))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        try {
+            startActivity(intent)
+            LauncherStore.launched(this, app.id, launcherApps.orEmpty().mapTo(HashSet()) { it.id })
+        } catch (e: RuntimeException) {
+            // 一覧を読んだ後で消された・止められたアプリ (ActivityNotFoundException・SecurityException)
+            Log.w(TAG, "アプリを起動できませんでした: $e")
+            Toast.makeText(this, getString(R.string.launcher_launch_failed, app.label), Toast.LENGTH_SHORT).show()
+        }
+        afterLauncher()
+    }
+
+    /** 漢字などの名前を探す語を、裏でエンジンから引く。引けなければ、語が無いものとして続ける */
+    private fun findLauncherWords(r: LauncherState.WordsRequest) {
+        fun done(words: List<String>) = launcherStep(launcher.words(r.session, r.search, words))
+        if (!engine.isReady) return done(emptyList())
+        val worker = engine
+        // 動いている予測の結果は要らないので捨てる
+        predictionGen++
+        try {
+            predictionExecutor.execute {
+                val words = try {
+                    worker.convertSegment("", r.reading, "") + worker.completeNow(r.reading, LAUNCHER_WORDS)
+                } catch (e: RuntimeException) {
+                    Log.w(TAG, "ランチャーの語を引けませんでした: $e")
+                    emptyList()
+                }
+                mainHandler.post { done(words) }
+            }
+        } catch (_: RejectedExecutionException) {
+            done(emptyList())
+        }
+    }
+
+    /**
+     * ランチャーを開いている間のキーを受ける窓を足す。
+     * IME がキーを受けるのはアプリの後なので、Enter・Esc を先に取るアプリでは、書きかけの文が送られたり、閉じられなかったりする。
+     * IME の窓に付く小さな窓を入力先にすると、アプリにはキーが渡らない。入力欄とのつながりはそのまま残る (FLAG_ALT_FOCUSABLE_IM)。
+     * IME の窓がまだ無ければ、[retry] なら出たとき ([onWindowShown]) にもう一度呼ぶ。そこでも出せなければあきらめて閉じる
+     */
+    private fun addLauncherKeyWindow(retry: Boolean) {
+        if (launcherKeyView != null) return
+        val session = launcher.session
+        val ime = window?.window
+        if (ime?.decorView?.windowToken == null) {
+            if (!retry) launcherStep(launcher.windowFailed(session))
+            return
+        }
+        val view = object : View(this) {
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                val up = event.action == KeyEvent.ACTION_UP
+                trackModifiers(event, up)
+                if (up) {
+                    consumedKeys.remove(event.keyCode)
+                } else if (!KeyEvent.isModifierKey(event.keyCode)) {
+                    // このキーで閉じると、離した知らせは onKeyUp に届くので、そこで受ける
+                    consumedKeys.add(event.keyCode)
+                    launcherKey(event.keyCode, event)
+                }
+                return true
+            }
+
+            /**
+             * アプリの画面に触れたら閉じる。この窓が入力先の間は、別の欄をタップしても欄が変わった知らせが来ないため。
+             * 位置が分かるのは IME の窓 (帯・横の欄・画面のキーボード) に触れたときだけで、ほかのアプリなら 0 になる
+             */
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                if (launcherKeyView === this && event.actionMasked == MotionEvent.ACTION_OUTSIDE && event.rawX == 0f && event.rawY == 0f) {
+                    closeLauncherByTouch()
+                }
+                return true
+            }
+
+            override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+                super.onWindowFocusChanged(hasWindowFocus)
+                // 外した窓の知らせは使わない
+                if (launcherKeyView !== this) return
+                if (hasWindowFocus) {
+                    // 保留した Enter で起動すると窓を外すので、後で使う。それまでにフォーカスを失っていたら使わない
+                    mainHandler.post { if (launcherKeyView === this && hasWindowFocus()) launcherStep(launcher.focusGained(session)) }
+                } else {
+                    val step = launcher.focusLost(session)
+                    if (step != LauncherState.Step.Stay) cleanUpLauncherLater { launcherStep(step) }
+                }
+            }
+        }
+        view.isFocusable = true
+        view.isFocusableInTouchMode = true
+        val params = WindowManager.LayoutParams(
+            1, 1, WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG,
+            WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.START
+            title = "ShitateLauncherKeys"
+        }
+        try {
+            ime.windowManager.addView(view, params)
+        } catch (e: RuntimeException) {
+            // 窓が消えるところだった (BadTokenException など)
+            Log.w(TAG, "ランチャーのキーを受ける窓を出せませんでした: $e")
+            launcherStep(launcher.windowFailed(session))
+            return
+        }
+        launcherKeyView = view
+        mainHandler.removeCallbacks(launcherRenew)
+        view.post { if (launcherKeyView === view) mainHandler.postDelayed(launcherRenew, LAUNCHER_RENEW_MS) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            view.findOnBackInvokedDispatcher()
+                ?.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { closeLauncher() }
+        }
+        view.requestFocus()
+    }
+
+    /** ランチャーを開いているときのキー。修飾キーのほかは、使わないキーもアプリに渡さない */
+    private fun launcherKey(keyCode: Int, event: KeyEvent) {
+        if (!launcher.isOpen) return
+        if (launcherStroke(event)) {
+            // 開いたキーを押し続けているときの繰り返しでは閉じない
+            if (event.repeatCount == 0) closeLauncher()
+            return
+        }
+        launcherStep(
+            when (keyCode) {
+                KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BACK -> launcher.cancel()
+                KeyEvent.KEYCODE_DEL -> launcher.backspace()
+                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> launcher.enter(repeat = event.repeatCount > 0)
+                KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN -> launcher.move(1)
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_UP -> launcher.move(-1)
+                KeyEvent.KEYCODE_TAB -> launcher.move(if (event.isShiftPressed) -1 else 1)
+                else -> {
+                    val ch = event.getUnicodeChar(event.metaState)
+                    if (event.isCtrlPressed || event.isAltPressed || event.isMetaPressed || ch !in 0x21..0x7e) return
+                    launcher.type(ch.toChar())
+                }
+            },
+        )
     }
 
     private val clipPanelListener = object : ClipPanelView.Listener {
@@ -2427,6 +2814,7 @@ class ShitateInputMethodService : InputMethodService() {
         }
         modeLabel?.text = label
         sideModeLabel?.text = label
+        showLauncherMark()
         updateModifierLabel()
         updateSettingsButton()
         updateCandidateList()
@@ -2435,8 +2823,33 @@ class ShitateInputMethodService : InputMethodService() {
         renderSide(content)
     }
 
-    /** 帯・横の欄の候補 1 つ ([onLongClick] があれば長押しで呼ぶ) */
-    private class BarChip(val text: String, val selected: Boolean, val onLongClick: ((View) -> Unit)?, val onClick: () -> Unit)
+    /** ランチャーの印: アクセントの色で塗った角の丸い四角に、アプリの一覧の線の印 */
+    private fun createLauncherBadge(c: BarColors = colors): View = View(this).apply {
+        contentDescription = getString(R.string.launcher_title)
+        background = LayerDrawable(arrayOf(
+            GradientDrawable().apply { setColor(c.accent); cornerRadius = dp(8) / 1f },
+            LineIconDrawable(LineIconDrawable.Kind.APPS, c.accentText, dp(ICON_SIZE), dp(ICON_STROKE) / 1f),
+        ))
+        layoutParams = LinearLayout.LayoutParams(dp(LAUNCHER_BADGE_SIZE), dp(LAUNCHER_BADGE_SIZE)).apply { marginEnd = dp(8) }
+        visibility = View.GONE
+    }
+
+    /** ランチャーを開いていることを見せる: モードの字を印に替え、帯の上端にアクセントの色の線を引く */
+    private fun showLauncherMark() {
+        val on = launcher.isActive
+        for (label in listOfNotNull(modeLabel, sideModeLabel)) label.visibility = if (on) View.GONE else View.VISIBLE
+        for (badge in listOfNotNull(launcherBadge, sideLauncherBadge)) badge.visibility = if (on) View.VISIBLE else View.GONE
+        candidateBar?.foreground = if (!on) null else LayerDrawable(arrayOf(ColorDrawable(colors.accent))).apply {
+            setLayerGravity(0, Gravity.TOP or Gravity.FILL_HORIZONTAL)
+            setLayerHeight(0, dp(LAUNCHER_LINE_HEIGHT))
+        }
+    }
+
+    /** 帯・横の欄の候補 1 つ ([onLongClick] があれば長押しで呼ぶ。[dotLabel] があれば後ろに丸を付け、読み上げではこれを読む) */
+    private class BarChip(
+        val text: String, val selected: Boolean, val onLongClick: ((View) -> Unit)?, val numbered: Boolean = true,
+        val dotLabel: String? = null, val onClick: () -> Unit,
+    )
 
     /** 帯・横の欄に並べる中身: 案内 ([hint]。無ければ null) と、番号つきの候補 */
     private class BarContent(val hint: String?, val chips: List<BarChip>)
@@ -2447,6 +2860,22 @@ class ShitateInputMethodService : InputMethodService() {
      * 打ちかけの文字は入力欄に出ているので、ここには出さない (候補と並ぶと、押せると思ってタップしてしまう)
      */
     private fun barContent(): BarContent {
+        if (launcher.isActive) {
+            val typed = if (mode == Mode.KANA) launcher.query?.display.orEmpty() else launcher.typed
+            if (launcher.found.isEmpty()) {
+                val note = getString(if (launcher.loading) R.string.launcher_loading else R.string.launcher_empty)
+                return BarContent("$typed  $note".trim(), emptyList())
+            }
+            val selected = launcher.selected
+            val session = launcher.session
+            val search = launcher.search
+            return BarContent(typed.ifEmpty { null }, launcher.found.map { app ->
+                val front = if (launcher.isFront(app)) getString(R.string.launcher_front, app.label) else null
+                BarChip(app.label, app == selected, null, numbered = false, dotLabel = front) {
+                    launcherStep(launcher.pick(session, search, app))
+                }
+            })
+        }
         clipChoices?.let { items ->
             if (items.isEmpty()) return BarContent(getString(R.string.clip_bar_empty), emptyList())
             return BarContent(null, items.mapIndexed { i, text ->
@@ -2483,7 +2912,7 @@ class ShitateInputMethodService : InputMethodService() {
         content.hint?.let { row.addView(hintText(it)) }
         var selectedView: View? = null
         content.chips.forEachIndexed { i, chip ->
-            val v = candidateChip(i, chip.text, chip.selected, chip.onLongClick, chip.onClick)
+            val v = candidateChip(i, chip.text, chip.selected, chip.onLongClick, chip.numbered, chip.dotLabel, chip.onClick)
             row.addView(v, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
             if (chip.selected) selectedView = v
         }
@@ -2499,7 +2928,7 @@ class ShitateInputMethodService : InputMethodService() {
         flow.removeAllViews()
         var selectedView: View? = null
         content.chips.forEachIndexed { i, chip ->
-            val v = candidateChip(i, chip.text, chip.selected, chip.onLongClick, chip.onClick).apply {
+            val v = candidateChip(i, chip.text, chip.selected, chip.onLongClick, chip.numbered, chip.dotLabel, chip.onClick).apply {
                 minHeight = dp(SIDE_CHIP_HEIGHT)
                 gravity = Gravity.CENTER
             }
@@ -2563,6 +2992,7 @@ class ShitateInputMethodService : InputMethodService() {
             setOnClickListener { openSettings() }
         }
         header.addView(mode, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        sideLauncherBadge = createLauncherBadge().also { header.addView(it) }
         header.addView(modifier, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = pad })
         header.addView(hint, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         header.addView(clip, LinearLayout.LayoutParams(dp(BAR_BUTTON_WIDTH), dp(BAR_BUTTON_WIDTH)))
@@ -2587,16 +3017,33 @@ class ShitateInputMethodService : InputMethodService() {
         }
     }
 
-    /** 候補の帯の候補 1 つ (番号つき。選んでいれば色を付ける。[onLongClick] があれば長押しで呼ぶ) */
-    private fun candidateChip(i: Int, text: String, selected: Boolean, onLongClick: ((View) -> Unit)? = null, onClick: () -> Unit): TextView {
+    /**
+     * 候補の帯の候補 1 つ (番号つき。[numbered] が false なら番号なし。選んでいれば色を付ける。[onLongClick] があれば長押しで呼ぶ。
+     * [dotLabel] があれば後ろに丸を付ける ([BarChip]))
+     */
+    private fun candidateChip(
+        i: Int, text: String, selected: Boolean, onLongClick: ((View) -> Unit)? = null, numbered: Boolean = true,
+        dotLabel: String? = null, onClick: () -> Unit,
+    ): TextView {
         val pad = dp(10)
         return TextView(this).apply {
             setTextColor(colors.text)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, barSp(18f))
             isSingleLine = true
-            this.text = getString(R.string.ime_candidate, i + 1, text)
+            this.text = if (numbered) getString(R.string.ime_candidate, i + 1, text) else text
             setPadding(pad, pad / 2, pad, pad / 2)
             if (selected) setBackgroundColor(SELECTED_COLOR)
+            dotLabel?.let {
+                contentDescription = it
+                val accent = colors.accent
+                val dot = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(accent)
+                    setSize(dp(DOT_SIZE), dp(DOT_SIZE))
+                }
+                setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, dot, null)
+                compoundDrawablePadding = dp(6)
+            }
             setOnClickListener { onClick() }
             if (onLongClick != null) setOnLongClickListener { v -> onLongClick(v); true }
         }
@@ -2605,10 +3052,10 @@ class ShitateInputMethodService : InputMethodService() {
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     /** 候補の帯の色 (画面のキーボードの配色に合わせる) */
-    private class BarColors(val background: Int, val text: Int, val hint: Int)
+    private class BarColors(val background: Int, val text: Int, val hint: Int, val accent: Int, val accentText: Int)
 
     private val colors: BarColors
-        get() = keyboardColors.let { BarColors(it.background, it.text, it.hint) }
+        get() = keyboardColors.let { BarColors(it.background, it.text, it.hint, it.accent, it.accentText) }
 
     private companion object {
         const val TAG = "ShitateIME"
@@ -2653,6 +3100,9 @@ class ShitateInputMethodService : InputMethodService() {
         /** 横の欄の候補の高さ (dp。指で押しやすく) */
         const val SIDE_CHIP_HEIGHT = 44
 
+        /** 画面に出ているアプリに付ける丸の大きさ (dp) */
+        const val DOT_SIZE = 8
+
         /** 直接入力の英単語の予測で、カーソルの前を読む字の数 (これより長い英単語には予測を出さない) */
         const val DIRECT_WORD_CONTEXT = 48
 
@@ -2679,6 +3129,22 @@ class ShitateInputMethodService : InputMethodService() {
 
         /** 帯の案内に知らせを出しておく時間 */
         const val NOTICE_MS = 4000L
+
+        /** ランチャーを開いてから、キーを受ける窓がフォーカスを得るのを待つ時間 (ミリ秒) */
+        const val LAUNCHER_FOCUS_MS = 1000L
+
+        /** その間に、キーを受ける窓を足し直す間隔 (フォーカスが来るのにかかる時間より長くする) */
+        const val LAUNCHER_RENEW_MS = 300L
+
+        /** アプリの画面に触れて閉じた後、アプリが IME の窓を頼むのを待つ時間 (ミリ秒) */
+        const val LAUNCHER_HIDE_MS = 400L
+
+        /** ランチャーの印の大きさと、帯の上端の線の太さ (dp) */
+        const val LAUNCHER_BADGE_SIZE = 32
+        const val LAUNCHER_LINE_HEIGHT = 3
+
+        /** ランチャーで、読みから始まる語をエンジンから引く数 */
+        const val LAUNCHER_WORDS = 30
 
         /** 選んでいる候補の背景 (明るい画面でも暗い画面でも見えるよう半透明) */
         const val SELECTED_COLOR = 0x553D8BFD
