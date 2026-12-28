@@ -140,6 +140,18 @@ img { max-width: 100%; height: auto; }
 .shots figure { flex: none; margin: 0; width: 250px; scroll-snap-align: start; }
 .shots img { display: block; border-radius: 14px; box-shadow: 0 10px 28px rgba(0, 0, 0, .18); }
 
+.video { margin: 28px 0; }
+.video video {
+  display: block;
+  width: 100%;
+  max-width: 520px;
+  height: auto;
+  aspect-ratio: 1280 / 1382;
+  border-radius: 14px;
+  background: var(--sumi);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .18);
+}
+
 .band {
   background: var(--sumi);
   color: var(--on-sumi);

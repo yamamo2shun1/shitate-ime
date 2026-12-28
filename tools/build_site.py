@@ -7,6 +7,8 @@
 - 使うのは Python の標準ライブラリだけ
 - 読める書き方は、見出し・段落・箇条書き (入れ子と番号付きも)・表・コードブロック・コード・太字・リンク・
   裸の URL・\\ での打ち消し。それ以外は、崩れた HTML を黙って作らないように、場所を出して失敗する
+- site/ の中の .mp4 への相対リンクだけの 1 行の段落は、再生ボタンの付いた動画にする (GitHub ではリンクのまま読める)。
+  再生する前に出す静止画は、同じ名前の .jpg にする
 - リンクを確かめるのは、README.md・CHANGELOG.md・docs/ 直下の md・site/ の HTML の、リポジトリの中へのもの。
   外の URL は、相手の都合で失敗するので見ない
 """
@@ -133,6 +135,7 @@ CODE = r"(?<!`)(?P<ticks>`+)(?!`)(?P<code>.+?)(?<!`)(?P=ticks)(?!`)"
 ESCAPE = r"\\(?P<escaped>[!-/:-@\[-`{-~])"
 CODE_OR_ESCAPE = re.compile(ESCAPE + "|" + CODE)
 LINK = re.compile(r"\[([^\[\]]+)\]\(([^()\s]+)\)")
+VIDEO = re.compile(r"\[([^\[\]]+)\]\(([^()\s]+\.mp4)\)")
 BARE_URL = re.compile(r"https?://[!-;=?-~]+")
 # 変換した後に残っていたら、対応していない書き方 (斜体・取り消し線・HTML のタグ・文字参照・参照形式のリンク・脚注・
 # 閉じていないコードなど)。\0 は、できた HTML に替えておいた所
@@ -405,9 +408,26 @@ class Page:
                 while end < len(lines) and lines[end].strip() and not self.starts_block(end):
                     self.check_line(end, lines[end])
                     end += 1
-                blocks.append(f"<p>{self.inline(i, self.join([s.strip() for s in lines[i:end]]))}</p>")
+                if end == i + 1 and (m := VIDEO.fullmatch(line.strip())) and self.in_site(m[2]):
+                    blocks.append(self.video(i, m[1], m[2]))
+                else:
+                    blocks.append(f"<p>{self.inline(i, self.join([s.strip() for s in lines[i:end]]))}</p>")
             i = end
         return "\n".join(blocks)
+
+    def in_site(self, url):
+        """公開するサイト (site/) の中のファイルへの、相対のリンクか。"""
+        parts = urlsplit(url)
+        return not parts.scheme and not parts.netloc and (resolve(self.source, parts.path) or "").startswith("site/")
+
+    def video(self, index, name, url):
+        src = html.escape(self.href(index, url))
+        poster = src.removesuffix(".mp4") + ".jpg"
+        name = html.escape(plain(name))
+        return (
+            f'<figure class="video"><video controls preload="none" playsinline poster="{poster}" aria-label="{name}">'
+            f'<source src="{src}" type="video/mp4"><a href="{src}">{name}</a></video></figure>'
+        )
 
     def title(self):
         found = headings(self.text)
@@ -437,7 +457,7 @@ def build(source, page, description):
 
 
 class Tags(HTMLParser):
-    """HTML のタグから、リンクと画像の先 (行の番号, URL) と、id を集める。コメントと、文にした例 (&lt;a …) は拾わない。"""
+    """HTML のタグから、リンクと画像・動画の先 (行の番号, URL) と、id を集める。コメントと、文にした例 (&lt;a …) は拾わない。"""
 
     def __init__(self, text):
         super().__init__()
@@ -450,7 +470,7 @@ class Tags(HTMLParser):
         for name, value in attrs:
             if value is None:
                 continue
-            if name in ("href", "src"):
+            if name in ("href", "src", "poster"):
                 self.urls.append((self.getpos()[0], value))
             elif name == "id":
                 self.ids.add(value)
