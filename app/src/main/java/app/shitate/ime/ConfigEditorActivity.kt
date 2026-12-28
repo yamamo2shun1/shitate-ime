@@ -516,7 +516,8 @@ class ConfigEditorActivity : ThemedActivity() {
                 MotionEvent.ACTION_MOVE -> {
                     val dy = lastY - ev.y
                     lastY = ev.y
-                    if (dy != 0f && touched?.canScrollVertically(if (dy > 0) 1 else -1) == true) return false
+                    // 縦に動いていないときも中身に渡す (親は押し始めからの縦の動きで見るので、横に動いただけでページに移ってしまう)
+                    if (touched?.let { dy == 0f || it.canScrollVertically(if (dy > 0) 1 else -1) } == true) return false
                 }
             }
             return super.onInterceptTouchEvent(ev)
