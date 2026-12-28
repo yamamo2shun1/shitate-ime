@@ -25,7 +25,8 @@ REPO_URL = "https://github.com/yamamo2shun1/shitate-ime"
 BLOB_URL = REPO_URL + "/blob/main/"
 SITE_URL = "https://shitate.jumbleq.io/"
 
-# (元の md, 出すページ, 上のナビでの名前, 検索や共有のときに出る説明)。ナビには、この順に並ぶ
+# (元の md, 出すページ, 上のナビでの名前, 検索や共有のときに出る説明)。ナビには、この順に並ぶ。
+# romaji-table.html・keybindings.html・privacy.html はアプリからも開くので、出すページの名前 (URL) を変えない
 PAGES = [
     (
         "docs/romaji-table.md",

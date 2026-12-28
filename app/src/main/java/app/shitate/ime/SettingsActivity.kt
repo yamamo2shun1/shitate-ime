@@ -183,11 +183,7 @@ class SettingsActivity : ThemedActivity() {
         }
         // このアプリはインターネットにつながないので、ポリシーはブラウザで開く
         ui.navRow(about, getString(R.string.menu_privacy), getString(R.string.menu_privacy_desc)) {
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY_POLICY_URL)))
-            } catch (e: ActivityNotFoundException) {
-                Toast.makeText(this, R.string.settings_no_browser, Toast.LENGTH_LONG).show()
-            }
+            ui.openInBrowser(PRIVACY_POLICY_URL)
         }
         ui.row(about, getString(R.string.menu_version_title), getString(R.string.menu_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE))
 

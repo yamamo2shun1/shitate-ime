@@ -3,10 +3,12 @@ package app.shitate.ime
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
@@ -26,6 +28,8 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.Menu
 import android.view.MenuItem
+import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.EditText
@@ -49,6 +53,9 @@ import java.io.InputStream
  * タイトルの右の「読み込み」「書き出し」で、編集中の表をファイル (TSV) と行き来できる。
  * 読み込んだ中身は編集欄に入るだけで、「保存」を押すまで設定は変わらない。
  * 保存していない変更があるときは、どちらも始める前に確かめる。
+ *
+ * 詳しい書き方は、編集欄の上のリンクからサイトの説明書をブラウザで開いて読む。
+ * 文字が大きいときや画面が低いときは、ボタンの列より上をページごと送れる ([EditorPage])。
  */
 class ConfigEditorActivity : ThemedActivity() {
 
@@ -59,7 +66,9 @@ class ConfigEditorActivity : ThemedActivity() {
     private val drafts = HashMap<ConfigKind, String>()
 
     private lateinit var editor: EditText
+    private lateinit var page: EditorPage
     private lateinit var help: TextView
+    private lateinit var helpLink: TextView
     private lateinit var status: TextView
     private val tabButtons = HashMap<ConfigKind, TextView>()
     private lateinit var ui: SettingsUi
@@ -88,6 +97,11 @@ class ConfigEditorActivity : ThemedActivity() {
         // 画面の上下のシステムバーと、文字の入力の画面に重ならないようにする (Android 15 以降は端まで描く)
         ui.applySystemBars(root, extra = pad, withIme = true)
 
+        // ボタンの列より上。高さが足りているときは編集欄が余りを使い、足りないときだけページごと送れる
+        val body = ui.column()
+        page = EditorPage(this).apply { addView(body) }
+        root.addView(page, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+
         // 種類の切り替え (開いている種類を差し色で塗る)
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for (k in ConfigKind.entries) {
@@ -97,16 +111,18 @@ class ConfigEditorActivity : ThemedActivity() {
                 if (tabs.childCount > 0) marginStart = pad / 2
             })
         }
-        root.addView(tabs, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        body.addView(tabs, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         help = TextView(this).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setTextColor(ui.textSecondary)
-            setPadding(ui.dp(4), pad, ui.dp(4), pad)
+            setPadding(ui.dp(4), pad, ui.dp(4), 0)
         }
-        root.addView(help, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        body.addView(help, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        helpLink = ui.link(body) { ui.openInBrowser(if (kind == ConfigKind.ROMAJI) ROMAJI_GUIDE_URL else KEYMAP_GUIDE_URL) }
+        (helpLink.layoutParams as LinearLayout.LayoutParams).bottomMargin = pad / 3
 
-        editor = EditText(this).apply {
+        editor = TableEditText(this).apply {
             typeface = Typeface.MONOSPACE
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             gravity = Gravity.TOP or Gravity.START
@@ -138,7 +154,7 @@ class ConfigEditorActivity : ThemedActivity() {
                 }
             })
         }
-        root.addView(editor, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        body.addView(editor, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
 
         status = TextView(this).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
@@ -147,7 +163,8 @@ class ConfigEditorActivity : ThemedActivity() {
             maxLines = 6
             movementMethod = ScrollingMovementMethod()
         }
-        root.addView(status, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        body.addView(status, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        page.scrollables = listOf(editor, status)
 
         // 操作のボタン (保存だけ差し色で塗る)
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -231,10 +248,13 @@ class ConfigEditorActivity : ThemedActivity() {
         if (k == kind) return
         kind = k
         showKind()
+        page.showTop()
     }
 
     private fun showKind() {
-        help.text = getString(if (kind == ConfigKind.ROMAJI) R.string.settings_help_romaji else R.string.settings_help_keymap)
+        val romaji = kind == ConfigKind.ROMAJI
+        help.text = getText(if (romaji) R.string.settings_help_romaji else R.string.settings_help_keymap)
+        helpLink.setText(if (romaji) R.string.settings_help_romaji_link else R.string.settings_help_keymap_link)
         for ((k, b) in tabButtons) {
             // 今の種類のボタンは差し色で塗る (どれを開いているかが分かる)
             ui.setButtonStyle(b, filled = k == kind)
@@ -446,7 +466,69 @@ class ConfigEditorActivity : ThemedActivity() {
         }
     }
 
+    /**
+     * 表を書く欄。[EditorPage] の中で高さの制限なしに測られたときは、全文の高さではなく [MIN_LINES] 行分だけを求める
+     * (長い表でページが伸びないように。画面の高さが余っていれば、その分まで広がる)
+     */
+    private class TableEditText(context: Context) : EditText(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val height = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) {
+                MeasureSpec.makeMeasureSpec(MIN_LINES * lineHeight + compoundPaddingTop + compoundPaddingBottom, MeasureSpec.EXACTLY)
+            } else {
+                heightMeasureSpec
+            }
+            super.onMeasure(widthMeasureSpec, height)
+        }
+    }
+
+    /** 中身が画面に収まらないときだけ送れるページ。[scrollables] の上のドラッグは、その向きに中身を送れる間は中身に渡す */
+    private class EditorPage(context: Context) : ScrollView(context) {
+        var scrollables: List<View> = emptyList()
+        private var touched: View? = null
+        private var lastY = 0f
+        private var holdTop = false
+
+        init {
+            isFillViewport = true
+            // 続きがあると分かるように、送れるときは出したままにする
+            isScrollbarFadingEnabled = false
+            // フォーカスは中のボタンやリンクに当てる (枠に当たると、ページ全体に印が付く)
+            isFocusable = false
+        }
+
+        /** 先頭に戻す。中身を替えた直後の描画で、編集欄がカーソルの行まで送り直すのは止める (次に打てばカーソルの行が出る) */
+        fun showTop() {
+            scrollTo(0, 0)
+            holdTop = true
+            postOnAnimation { post { holdTop = false } }
+        }
+
+        override fun requestChildRectangleOnScreen(child: View, rectangle: Rect, immediate: Boolean): Boolean =
+            !holdTop && super.requestChildRectangleOnScreen(child, rectangle, immediate)
+
+        override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    val y = ev.y + scrollY
+                    touched = scrollables.firstOrNull { y >= it.top && y < it.bottom }
+                    lastY = ev.y
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dy = lastY - ev.y
+                    lastY = ev.y
+                    // 縦に動いていないときも中身に渡す (親は押し始めからの縦の動きで見るので、横に動いただけでページに移ってしまう)
+                    if (touched?.let { dy == 0f || it.canScrollVertically(if (dy > 0) 1 else -1) } == true) return false
+                }
+            }
+            return super.onInterceptTouchEvent(ev)
+        }
+    }
+
     private companion object {
+        // アプリから開くので、サイトのページの URL は変えない (tools/build_site.py の PAGES)
+        const val ROMAJI_GUIDE_URL = "https://shitate.jumbleq.io/romaji-table.html"
+        const val KEYMAP_GUIDE_URL = "https://shitate.jumbleq.io/keybindings.html"
+        const val MIN_LINES = 4
         const val STATE_KIND = "kind"
         const val MENU_IMPORT = 1
         const val MENU_EXPORT = 2

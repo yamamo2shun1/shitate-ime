@@ -1,11 +1,15 @@
 package app.shitate.ime
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.net.Uri
 import android.os.Build
 import android.util.TypedValue
 import android.view.Gravity
@@ -18,6 +22,7 @@ import android.widget.RadioButton
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
+import android.widget.Toast
 
 /**
  * アプリの画面 (設定・編集・ライセンスなど) の部品。Android の設定アプリのように、
@@ -210,6 +215,33 @@ class SettingsUi(private val activity: Activity) {
         v.setTextColor(fg)
         val shape = rounded(bg, dp(100).toFloat())
         v.background = RippleDrawable(ColorStateList.valueOf((fg and 0x00FFFFFF) or 0x33000000), shape, null)
+    }
+
+    /** 押すとサイトのページを開くリンク (差し色の字に下線)。文は呼ぶ側で入れる */
+    fun link(parent: LinearLayout, onClick: () -> Unit): TextView {
+        val v = TextView(activity).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minHeight = dp(44)
+            setPadding(dp(4), dp(10), dp(4), dp(10))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextColor(color(R.color.ui_accent))
+            typeface = MEDIUM
+            paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG
+            background = themeDrawable(android.R.attr.selectableItemBackground)
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+        parent.addView(v, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        return v
+    }
+
+    /** [url] をブラウザで開く (このアプリはインターネットにつながない)。ブラウザが無ければ案内を出す */
+    fun openInBrowser(url: String) {
+        try {
+            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(activity, R.string.settings_no_browser, Toast.LENGTH_LONG).show()
+        }
     }
 
     fun rounded(fill: Int, radius: Float): GradientDrawable = GradientDrawable().apply {
