@@ -18,6 +18,8 @@ PAGES = [
     (GUIDE, "guide.html", "説明書", "説明書の説明。"),
     ("docs/privacy-policy.md", "privacy.html", "プライバシー", "ポリシーの説明。"),
 ]
+# 作るページのナビは、トップの「説明書」の見出しを開く
+MAIN = '<main id="説明書">'
 FILES = {
     "README.md": "# 見本\n\n[説明書](docs/guide.md#使い方)\n",
     "CHANGELOG.md": "# 変更履歴\n",
@@ -32,7 +34,7 @@ FILES = {
         "cp docs/icon.svg _site/img/apple-touch-icon.png\n"
         "cp docs/shots/*.png _site/img/shots/\n"
     ),
-    "site/index.html": '<main><a href="guide.html#使い方">x</a><img src="img/shots/01.png"></main>',
+    "site/index.html": MAIN + '<a href="guide.html#使い方">x</a><img src="img/shots/01.png"></main>',
     "site/style.css": "",
     "site/favicon.ico": "",
 }
@@ -114,6 +116,42 @@ class BuildSiteTest(unittest.TestCase):
         self.assertFalse((self.root / "site/privacy.html").exists())
         self.assertEqual(build_site.run(check=False), ([], ["privacy.html"]))
         self.assertEqual(build_site.run(check=True), ([], []))
+
+    # --- 上のナビ ---
+
+    def test_nav(self):
+        nav = self.html().split("<nav>")[1].split("</nav>")[0]
+        self.assertEqual(
+            nav,
+            '<a href="./#説明書">使い方</a><a href="guide.html" aria-current="page">説明書</a>'
+            f'<a href="privacy.html">プライバシー</a><a href="{build_site.REPO_URL}">GitHub</a>',
+        )
+
+    def test_page_without_nav_name(self):
+        """ナビでの名前が None のページは、作って確かめるが、どのページのナビにも出さない。"""
+        self.write("docs/more.md", "# もっと\n\n[説明書](guide.md#使い方)\n")
+        pages = [("docs/more.md", "more.html", None, "もっとの説明。"), *PAGES]
+        with mock.patch.object(build_site, "PAGES", pages):
+            self.assertEqual(build_site.run(check=False), ([], ["more.html"]))
+            for page in ("more.html", "guide.html", "privacy.html"):
+                nav = self.html(page).split("<nav>")[1].split("</nav>")[0]
+                self.assertNotIn("more.html", nav)
+                self.assertNotIn("None", nav)
+            self.append("docs/more.md", "\n足した文。\n")
+            errors, _ = build_site.run(check=True)
+            self.assertEqual(len(errors), 1, errors)
+            self.assertIn("site/more.html", errors[0])
+
+    def test_nav_target_must_exist(self):
+        """トップの「説明書」の見出しが無くなったら、それを開く全部のページで失敗する。"""
+        self.write("site/index.html", "<main></main>")
+        for check in (True, False):
+            errors, written = build_site.run(check)
+            self.assertEqual(written, [])
+            self.assertEqual(len(errors), len(PAGES), errors)
+            for error, page in zip(errors, ("guide.html", "privacy.html")):
+                self.assertIn(f"site/{page}:", error)
+                self.assertIn("リンクの先の見出しが無い: site/index.html#説明書", error)
 
     # --- 読める書き方 ---
 
@@ -256,7 +294,7 @@ class BuildSiteTest(unittest.TestCase):
         }
         for url, expected in cases.items():
             with self.subTest(url):
-                self.write("site/index.html", f'<main><a href="{url}">x</a></main>')
+                self.write("site/index.html", f'{MAIN}<a href="{url}">x</a></main>')
                 self.assert_fails("site/index.html:1: ", expected)
 
     def test_html_attributes(self):
@@ -283,11 +321,11 @@ class BuildSiteTest(unittest.TestCase):
         )
         for markup, expected in bad.items():
             with self.subTest(markup):
-                self.write("site/index.html", f"<main>\n{markup}</main>")
+                self.write("site/index.html", f"{MAIN}\n{markup}</main>")
                 self.assert_fails("site/index.html:2: ", expected)
         for markup in good:
             with self.subTest(markup):
-                self.write("site/index.html", f"<main>\n{markup}</main>")
+                self.write("site/index.html", f"{MAIN}\n{markup}</main>")
                 self.assertEqual(build_site.run(check=True), ([], []))
 
     def test_html_example_in_generated_page(self):
@@ -314,7 +352,7 @@ class BuildSiteTest(unittest.TestCase):
             build_site.BLOB_URL + "docs/release.md#手順",
         ):
             with self.subTest(url):
-                self.write("site/index.html", f'<main><a href="{url}">x</a></main>')
+                self.write("site/index.html", f'{MAIN}<a href="{url}">x</a></main>')
                 self.assertEqual(build_site.run(check=True), ([], []))
 
 

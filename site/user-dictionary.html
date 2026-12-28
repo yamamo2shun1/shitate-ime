@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ユーザー辞書 | Shitate IME</title>
+<meta name="description" content="Shitate IME のユーザー辞書の使い方。単語の登録と品詞、パック分け、ファイルでの書き出しと読み込みを説明します。">
+<link rel="icon" href="favicon.ico" sizes="32x32">
+<link rel="icon" href="img/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<meta name="theme-color" content="#3e3a39">
+<link rel="stylesheet" href="style.css">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Shitate IME">
+<meta property="og:locale" content="ja_JP">
+<meta property="og:title" content="ユーザー辞書">
+<meta property="og:description" content="Shitate IME のユーザー辞書の使い方。単語の登録と品詞、パック分け、ファイルでの書き出しと読み込みを説明します。">
+<meta property="og:url" content="https://shitate.jumbleq.io/user-dictionary.html">
+<meta property="og:image" content="https://shitate.jumbleq.io/img/feature.png">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+<!-- docs/user-dictionary.md から tools/build_site.py で作ったもの。ここは直接直さず、md を直して作り直す。 -->
+<header class="site-head"><div class="wrap">
+<a class="brand" href="./"><img src="img/icon.svg" alt="" width="34" height="34">Shitate IME</a>
+<nav><a href="./#説明書">使い方</a><a href="romaji-table.html">ローマ字テーブル</a><a href="keybindings.html">キーバインド設定</a><a href="privacy.html">プライバシー</a><a href="https://github.com/yamamo2shun1/shitate-ime">GitHub</a></nav>
+</div></header>
+<main class="wrap doc">
+<h1>ユーザー辞書</h1>
+<p>変換で出ない名前や専門用語を、自分で登録できます。登録した単語は、変換の候補と予測に出て、文の途中でも変換されます。</p>
+<h2 id="単語を登録する">単語を登録する</h2>
+<ol><li>アプリの設定で「ユーザー辞書」を開きます。</li><li>「単語を登録」を押し、読み・単語・パック・品詞を入れます。</li><li>「登録」を押します。次に入力欄を選んだときから使われます。</li></ol>
+<p>一覧の単語を押すと、直したり、削除したりできます。</p>
+<ul><li>読みはひらがなで入れます。カタカナで入れると、ひらがなに直します。</li><li>読みがちょうど一致すると、候補の先頭に出ます (同じ読みで別の表記を選んで覚えているときは、そちらが先に出ます)。</li><li>入力中は、読みの頭が合うと予測にも出ます。</li></ul>
+<h3 id="品詞">品詞</h3>
+<p>品詞は、文の中でどう変換するかを決めるのに使います。迷ったら「名詞」で構いません。</p>
+<div class="table"><table><thead><tr><th>品詞</th><th>登録のしかた</th></tr></thead><tbody><tr><td>名詞・人名・地名</td><td>そのまま入れます</td></tr><tr><td>動詞 (五段)</td><td>終止形で入れます。例: ぐぐる / ググる</td></tr><tr><td>動詞 (一段)</td><td>「る」で終わる終止形で入れます。例: たべる / 食べる</td></tr><tr><td>形容詞</td><td>「い」で終わる形で入れます。例: えもい / エモい</td></tr></tbody></table></div>
+<p>動詞と形容詞は、「ググった」「エモく」のように活用した形も変換できます。</p>
+<h3 id="上限">上限</h3>
+<div class="table"><table><thead><tr><th>項目</th><th>上限</th></tr></thead><tbody><tr><td>単語の数</td><td>10,000 語</td></tr><tr><td>読みの長さ</td><td>32 字</td></tr><tr><td>単語の長さ</td><td>64 字</td></tr><tr><td>パックの数</td><td>100 個</td></tr><tr><td>パックの名前の長さ</td><td>20 字</td></tr></tbody></table></div>
+<h2 id="パックに分ける">パックに分ける</h2>
+<p>単語を、仕事・趣味などのパックに分けて持てます。整理のためのもので、どのパックの単語も同じように変換と予測に使います。</p>
+<ul><li><strong>作る・名前を変える・消す</strong>: 画面の右上のメニューから行います。名前を変えるときと消すときは、先に「表示」でそのパックを選びます。</li><li><strong>表示するパックを選ぶ</strong>: 一覧の上の「表示」を押します。</li><li><strong>単語を移す</strong>: 一覧の単語を長押しして選び、「パックへ移す」を押します。「すべて選ぶ」で、出ている単語をまとめて選べます。</li><li>単語の入ったパックを消すときは、単語を「パック無しに移す」か「単語も消す」かを選びます。消した単語は元に戻せません。</li></ul>
+<h2 id="自動で登録した単語">自動で登録した単語</h2>
+<p><a href="conversion.html#組み立てた語を覚える">組み立てた語を覚える</a>がオンのときは、変換できない語を分けて 2 回確定すると、「未知語」パックに自動で入ります。一覧では「自動登録」と付きます。</p>
+<ul><li>読みが違うときは、単語を押して直します。</li><li>要らない単語は、削除します。その語を組み立てたときに覚えた学習も、一緒に消えます。</li><li>直すか、別のパックへ移すと、「自動登録」が外れ、自分で登録した単語と同じ扱いになります。</li><li>設定の「学習をリセット」では消えません。</li></ul>
+<h2 id="ファイルに書き出す・読み込む">ファイルに書き出す・読み込む</h2>
+<p>画面の右上の「書き出し」「読み込み」で、ファイル (TSV) と行き来できます。</p>
+<ul><li>書き出すファイルには、単語とパックが入ります。「自動登録」の印は入りません。</li><li>読み込むと、まだ無い単語だけを足します。いまの単語は消えません。足す前に、足す数と、読めない行を確かめられます。</li><li>登録済みの単語は、パック無しのときだけ、ファイルに書いてあるパックに入ります。品詞は変わりません。</li><li>読み込めるファイルは、4,000,000 バイト (約 4MB) までです。UTF-8・UTF-16 (BOM 付き)・Shift_JIS を読めます。</li></ul>
+<h3 id="ファイルの書き方">ファイルの書き方</h3>
+<p>1 行に 1 語、「読み」「単語」「品詞」「パック」をタブで区切って書きます。パックに分けるときは、先に <code>#pack</code> の行でパックの名前を並べます。</p>
+<pre><code>#pack	仕事
+したて	仕立	名詞	仕事
+ぐぐる	ググる	動詞 (五段)
+えもい	エモい	形容詞
+やまだ	山田</code></pre>
+<ul><li>品詞は、名詞・人名・地名・動詞 (五段)・動詞 (一段)・形容詞のどれかです。省くと名詞になります。ほかの品詞の行は、読めない行として飛ばします。</li><li>パック無しの単語は、3 列までで構いません。</li><li><code>#pack</code> の行が 1 つも無いファイルでは、4 列目を読みません。4 列目がコメントになっている、ほかの IME のファイルと取り違えないためです。</li><li><code>#</code> で始まるほかの行と、空の行は、読み飛ばします。</li></ul>
+<h2 id="1.0.4-までの版へ移すとき">1.0.4 までの版へ移すとき</h2>
+<p>1.0.4 までの版には、パックがありません。</p>
+<ul><li>書き出したファイルを読み込むと、単語だけが移り、パックの分け方は無くなります。</li><li>1,000,000 バイトを超えるファイルは読み込めません。そのときは、<a href="troubleshooting.html#バックアップ">バックアップ</a>で移します。学習や設定など、ほかの中身も置き換わります。</li></ul>
+</main>
+<footer class="site-foot"><div class="wrap">
+<p><a href="./">Shitate IME</a> · <a href="privacy.html">プライバシーポリシー</a> · <a href="https://github.com/yamamo2shun1/shitate-ime">ソースコード (GitHub)</a> · <a href="https://github.com/yamamo2shun1/shitate-ime/issues">問い合わせ (Issues)</a></p>
+<p>© 2026 Shunichi Yamamoto</p>
+</div></footer>
+</body>
+</html>

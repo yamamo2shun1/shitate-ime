@@ -26,8 +26,46 @@ BLOB_URL = REPO_URL + "/blob/main/"
 SITE_URL = "https://shitate.jumbleq.io/"
 
 # (元の md, 出すページ, 上のナビでの名前, 検索や共有のときに出る説明)。ナビには、この順に並ぶ。
+# 名前が None のページは、作るがナビには出さない (ナビの「使い方」が開く、トップの説明書の一覧から開く)。
+# ナビを変えたら、手で書いている site/index.html のナビも同じにする。
 # romaji-table.html・keybindings.html・privacy.html はアプリからも開くので、出すページの名前 (URL) を変えない
 PAGES = [
+    (
+        "docs/conversion.md",
+        "conversion.html",
+        None,
+        "Shitate IME の変換のしかたと学習。文節の操作、予測、再変換、変換の学習、AI 学習、句読点や全角・半角の選び方を説明します。",
+    ),
+    (
+        "docs/user-dictionary.md",
+        "user-dictionary.html",
+        None,
+        "Shitate IME のユーザー辞書の使い方。単語の登録と品詞、パック分け、ファイルでの書き出しと読み込みを説明します。",
+    ),
+    (
+        "docs/touch-keyboard.md",
+        "touch-keyboard.html",
+        None,
+        "Shitate IME の画面のキーボードの使い方。フリック入力、英字・数字の面、変換中のキー、配色や大きさの選び方を説明します。",
+    ),
+    (
+        "docs/clipboard.md",
+        "clipboard.html",
+        None,
+        "Shitate IME の定型文とクリップボードの履歴の使い方。入れ方、残る時間と数、残さないコピー、ファイルの書き方を説明します。",
+    ),
+    (
+        "docs/launcher.md",
+        "launcher.html",
+        None,
+        "Shitate IME のランチャーの使い方。外付けキーボードだけで、名前を打ってアプリを探し、起動できます。",
+    ),
+    (
+        "docs/troubleshooting.md",
+        "troubleshooting.html",
+        None,
+        "Shitate IME がうまく動かないときに確かめることと、バックアップの書き出し・戻し方を説明します。",
+    ),
     (
         "docs/romaji-table.md",
         "romaji-table.html",
@@ -74,7 +112,7 @@ TEMPLATE = """\
 <!-- {source} から tools/build_site.py で作ったもの。ここは直接直さず、md を直して作り直す。 -->
 <header class="site-head"><div class="wrap">
 <a class="brand" href="./"><img src="img/icon.svg" alt="" width="34" height="34">Shitate IME</a>
-<nav>{nav}<a href="{repo_url}">GitHub</a></nav>
+<nav><a href="./#説明書">使い方</a>{nav}<a href="{repo_url}">GitHub</a></nav>
 </div></header>
 <main class="wrap doc">
 {body}
@@ -382,6 +420,8 @@ def build(source, page, description):
     doc = Page(source)
     nav = ""
     for _, other, name, _ in PAGES:
+        if name is None:
+            continue
         current = ' aria-current="page"' if other == page else ""
         nav += f'<a href="{other}"{current}>{name}</a>'
     return TEMPLATE.format(

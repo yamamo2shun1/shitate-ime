@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ランチャー | Shitate IME</title>
+<meta name="description" content="Shitate IME のランチャーの使い方。外付けキーボードだけで、名前を打ってアプリを探し、起動できます。">
+<link rel="icon" href="favicon.ico" sizes="32x32">
+<link rel="icon" href="img/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<meta name="theme-color" content="#3e3a39">
+<link rel="stylesheet" href="style.css">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Shitate IME">
+<meta property="og:locale" content="ja_JP">
+<meta property="og:title" content="ランチャー">
+<meta property="og:description" content="Shitate IME のランチャーの使い方。外付けキーボードだけで、名前を打ってアプリを探し、起動できます。">
+<meta property="og:url" content="https://shitate.jumbleq.io/launcher.html">
+<meta property="og:image" content="https://shitate.jumbleq.io/img/feature.png">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+<!-- docs/launcher.md から tools/build_site.py で作ったもの。ここは直接直さず、md を直して作り直す。 -->
+<header class="site-head"><div class="wrap">
+<a class="brand" href="./"><img src="img/icon.svg" alt="" width="34" height="34">Shitate IME</a>
+<nav><a href="./#説明書">使い方</a><a href="romaji-table.html">ローマ字テーブル</a><a href="keybindings.html">キーバインド設定</a><a href="privacy.html">プライバシー</a><a href="https://github.com/yamamo2shun1/shitate-ime">GitHub</a></nav>
+</div></header>
+<main class="wrap doc">
+<h1>ランチャー</h1>
+<p>外付けキーボードだけで、アプリを探して起動できます。ランチャーは、1.1.0 より後の版で使えます。</p>
+<h2 id="使い方">使い方</h2>
+<ol><li>何も打っていないときに Alt+X を押します。候補の帯に、アプリの名前が並びます。ホーム画面など、入力欄を選んでいない画面でも開けます。</li><li>名前を打って絞り込みます。</li><li>Enter で起動します。</li></ol>
+<p>開いている間は、帯の左端がアプリの印に変わり、上端に色の線が出ます。打った文字は、アプリの入力欄には入りません。</p>
+<div class="table"><table><thead><tr><th>キー</th><th>すること</th></tr></thead><tbody><tr><td>文字・数字・記号</td><td>絞り込みます</td></tr><tr><td>矢印・Tab・Shift+Tab</td><td>アプリを選びます</td></tr><tr><td>Enter</td><td>選んでいるアプリを起動します。アプリの名前を押しても起動できます</td></tr><tr><td>Backspace</td><td>打った文字を 1 字消します。何も打っていなければ閉じます</td></tr><tr><td>Esc、戻る、Alt+X</td><td>閉じます。アプリの画面に触れても閉じます</td></tr></tbody></table></div>
+<ul><li>一覧が表示されると、先頭のアプリが選ばれます。何も打たずに Enter を押すと、そのアプリが起動します。</li><li>帯の表示が変わってから、次のキーを押してください。Alt+X の直後 (0.1 秒ほど) に押した Enter や Esc は、アプリが先に受け取ることがあります。</li><li>Shitate IME の設定や動作確認の画面では、画面に触れても閉じません。Esc などのキーで閉じてください。</li></ul>
+<h2 id="探し方">探し方</h2>
+<ul><li>英字の名前は、そのまま打ちます (chr で Chrome)。</li><li>かなと漢字の名前は、ローマ字で打ちます (settei で「設定」)。直接入力のままでも探せます。</li><li>大文字と小文字、全角と半角、ひらがなとカタカナの違いは、気にしなくて構いません。</li><li>名前と違う呼び名では探せません。名前が「フォト」のアプリは、syasin では出ません。</li></ul>
+<h2 id="アプリの並び">アプリの並び</h2>
+<p>何も打っていないときは、最近ランチャーで起動したアプリから並びます。覚えるのは 20 個までです。起動した時刻や、打った文字は残しません。</p>
+<ul><li>設定の「最近起動したアプリを前に出す」で切れます。切ると、覚えた順も消えます。</li><li>覚えた順は、<a href="troubleshooting.html#バックアップ">バックアップ</a>には入りません。</li></ul>
+<p>いま画面に出ているアプリには、名前の後に色の丸が付きます。画面を分けて 2 つ出しているときは、使っている方だけに付きます。起動の入口が 2 つ以上あるアプリには付きません。</p>
+<h2 id="開くキーを変える">開くキーを変える</h2>
+<p>Alt+X は、キーバインド設定の <code>ShowLauncher</code> で変えられます (<a href="keybindings.html#ランチャーのキーを変える">例</a>)。変えたときは、そのキーで開いて閉じます。ランチャーの中で使うほかのキーは、変えられません。</p>
+<h2 id="開かないとき">開かないとき</h2>
+<ul><li>パスワードの欄・数字だけの欄・端末アプリでは開きません。キーをそのままアプリに渡すためです。</li><li>ロック画面では開きません。</li><li>Android や端末メーカーの機能が Alt+X を使っている端末では、開きません。別のキーに変えてください。</li><li>1.1.0 までの版には、ランチャーがありません。版は、アプリの設定の「このアプリについて」で確かめられます。</li></ul>
+</main>
+<footer class="site-foot"><div class="wrap">
+<p><a href="./">Shitate IME</a> · <a href="privacy.html">プライバシーポリシー</a> · <a href="https://github.com/yamamo2shun1/shitate-ime">ソースコード (GitHub)</a> · <a href="https://github.com/yamamo2shun1/shitate-ime/issues">問い合わせ (Issues)</a></p>
+<p>© 2026 Shunichi Yamamoto</p>
+</div></footer>
+</body>
+</html>

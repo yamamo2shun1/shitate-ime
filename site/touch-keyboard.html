@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>画面のキーボード | Shitate IME</title>
+<meta name="description" content="Shitate IME の画面のキーボードの使い方。フリック入力、英字・数字の面、変換中のキー、配色や大きさの選び方を説明します。">
+<link rel="icon" href="favicon.ico" sizes="32x32">
+<link rel="icon" href="img/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<meta name="theme-color" content="#3e3a39">
+<link rel="stylesheet" href="style.css">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Shitate IME">
+<meta property="og:locale" content="ja_JP">
+<meta property="og:title" content="画面のキーボード">
+<meta property="og:description" content="Shitate IME の画面のキーボードの使い方。フリック入力、英字・数字の面、変換中のキー、配色や大きさの選び方を説明します。">
+<meta property="og:url" content="https://shitate.jumbleq.io/touch-keyboard.html">
+<meta property="og:image" content="https://shitate.jumbleq.io/img/feature.png">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+<!-- docs/touch-keyboard.md から tools/build_site.py で作ったもの。ここは直接直さず、md を直して作り直す。 -->
+<header class="site-head"><div class="wrap">
+<a class="brand" href="./"><img src="img/icon.svg" alt="" width="34" height="34">Shitate IME</a>
+<nav><a href="./#説明書">使い方</a><a href="romaji-table.html">ローマ字テーブル</a><a href="keybindings.html">キーバインド設定</a><a href="privacy.html">プライバシー</a><a href="https://github.com/yamamo2shun1/shitate-ime">GitHub</a></nav>
+</div></header>
+<main class="wrap doc">
+<h1>画面のキーボード</h1>
+<p>外付けキーボードが無いときは、12 キーのフリック入力で打てます。変換のしかたと学習は、外付けキーボードと同じです (<a href="conversion.html">変換と学習</a>)。</p>
+<h2 id="キーの並び">キーの並び</h2>
+<p>真ん中の 3 列が文字のキー、左右の列が動作のキーです。かなの面は、次のように並びます。</p>
+<div class="table"><table><thead><tr><th>左</th><th>文字</th><th>文字</th><th>文字</th><th>右</th></tr></thead><tbody><tr><td>↶</td><td>あ</td><td>か</td><td>さ</td><td>⌫</td></tr><tr><td>◀</td><td>た</td><td>な</td><td>は</td><td>▶</td></tr><tr><td>記号</td><td>ま</td><td>や</td><td>ら</td><td>空白</td></tr><tr><td>あa1</td><td>゛゜小</td><td>わ</td><td>、</td><td>↵</td></tr></tbody></table></div>
+<p>文字のキーは、押すと真ん中の字、上下左右に払う (フリックする) と、その向きの字が入ります。押している間は、上下左右の字がキーのまわりに出て、いまの向きの色が変わります。</p>
+<h3 id="動作のキー">動作のキー</h3>
+<div class="table"><table><thead><tr><th>キー</th><th>すること</th></tr></thead><tbody><tr><td>↶</td><td>確定の直後に、確定を取り消します</td></tr><tr><td>◀ ▶</td><td>何も打っていないときは、カーソルを動かします。変換中は、文節を移ります</td></tr><tr><td>記号</td><td>記号と絵文字の一覧を開きます</td></tr><tr><td>あa1</td><td>かな・英字・数字の面を、順に切り替えます</td></tr><tr><td>⌫</td><td>1 字消します。変換中は、読みに戻ります</td></tr><tr><td>空白</td><td>空白を入れます。入力中は「変換」、変換中は「次候補」になります</td></tr><tr><td>↵</td><td>改行します。入力欄によっては「検索」「送信」などになります。入力中と変換中は「確定」になります</td></tr></tbody></table></div>
+<p>⌫・◀・▶ は、押し続けると繰り返します。</p>
+<h2 id="かなの面">かなの面</h2>
+<ul><li>「゛゜小」は、最後に打ったかなを変えます。押すたびに、小さい字・濁点・半濁点・元の字と、付けられるものを順に回ります。上フリックで半濁点、下フリックで小さい字にします。</li><li>「や」の左右で（）、「わ」の右で「ー」、「、」のフリックで「。」「？」「！」「…」を打てます。</li><li>「あa1」を上フリックすると、打った読みを残したまま、数字の面に移ります。「2000」に続けて「えん」と打ち、まとめて変換できます。</li></ul>
+<h2 id="英字の面">英字の面</h2>
+<p>打ちかけの英単語は、下線の付いた確定前の字になり、帯に予測が出ます。予測を押すと、その単語と空白が入ります。↵ では、打ったとおりに確定します。</p>
+<ul><li>予測の先頭には、頭だけ大文字にした形と、全部大文字にした形も出ます (goo なら Goo と GOO)。</li><li>「a/A」を押すと、最後に打った字の大文字・小文字が替わります。</li><li>打ちかけが無いときの「a/A」は、押すたびに、次の 1 字だけ大文字、ずっと大文字、小文字と切り替わります。</li><li>「a/A」の上フリックで、ずっと大文字にするか、しないかを切り替えます。</li></ul>
+<h2 id="数字の面">数字の面</h2>
+<p>かな入力の間は、打った数字が読みに入り、かなと一緒に変換できます。<code>+</code> や <code>%</code> などの記号は、そのまま入力欄に入ります。</p>
+<h2 id="変換中のキー">変換中のキー</h2>
+<div class="table"><table><thead><tr><th>操作</th><th>すること</th></tr></thead><tbody><tr><td>空白 (次候補)</td><td>次の候補を選びます</td></tr><tr><td>◀ ▶</td><td>文節を移ります</td></tr><tr><td>◀ を下フリック</td><td>文節を 1 字縮めます</td></tr><tr><td>▶ を上フリック</td><td>文節を 1 字伸ばします</td></tr><tr><td>↵ (確定)</td><td>全体を確定します</td></tr><tr><td>↵ を上フリック</td><td>先頭から、選んでいる文節までを確定します</td></tr></tbody></table></div>
+<p>「確定」を押したときと上フリックしたときの動きは、設定の「変換中の「確定」で、選んでいる文節までを確定する」で入れ替えられます。</p>
+<p>帯の右端の ▾ を押すと、キーボードの場所に候補が一覧で出ます。もう一度押すと閉じます。候補が無いときの右端は ⚙ で、設定を開きます。</p>
+<h2 id="記号と絵文字">記号と絵文字</h2>
+<p>「記号」を押すと、一覧が出ます。上の見出しで種類を選び、下の「記号」「絵文字」で切り替えます。「あいう」で、文字のキーに戻ります。</p>
+<p>最初の見出しには、最近使った字が 32 個まで並びます。変換の学習を切っているときと、パスワードの欄など<a href="conversion.html#変換の学習">学習しない欄</a>では、使った字を残しません。</p>
+<h2 id="見た目を変える">見た目を変える</h2>
+<p>アプリの設定の「配色・大きさ・置き場所」で変えられます。次に入力欄を選んだときから使われます。</p>
+<div class="table"><table><thead><tr><th>項目</th><th>選べるもの</th></tr></thead><tbody><tr><td>配色</td><td>標準・壁紙の色・墨と黄金・ライト・ダーク・カスタム。外付けキーボードのときの候補の帯にも使います</td></tr><tr><td>高さ</td><td>80〜130% (5% きざみ)。記号・絵文字の一覧と、候補の一覧の高さも変わります</td></tr><tr><td>キーの上下左右の字</td><td>かなと英字の面は、出さない・記号と数字だけ・すべて。数字の面は、出さない・すべて</td></tr><tr><td>広い画面での置き場所</td><td>右に寄せる (既定)・左に寄せる</td></tr><tr><td>候補の帯の字の大きさ</td><td>80〜150% (10% きざみ)。候補の一覧と、外付けキーボードのときの帯にも使います</td></tr></tbody></table></div>
+<ul><li>「標準」と「壁紙の色」は、端末のライト・ダークの表示に合わせて変わります。</li><li>「カスタム」では、背景・文字のキー・動作のキー・文字・差し色の 5 色を、<code>#RRGGBB</code> の形で決めます。</li><li>キーの上下左右の字は、初めは英字と数字の面にだけ出します (前の版から更新したときは、それまでの設定のままです)。キーが小さいときや、端末の文字が大きいときは、省くことがあります。</li></ul>
+<h3 id="押したときの反応">押したときの反応</h3>
+<div class="table"><table><thead><tr><th>設定</th><th>既定</th><th>補足</th></tr></thead><tbody><tr><td>押したキーの上下左右の字を出す</td><td>オン</td><td></td></tr><tr><td>キーを押したときに振動する</td><td>オン</td><td>端末の「キーボードの振動」の設定にも従います</td></tr><tr><td>キーを押したときに音を鳴らす</td><td>オフ</td><td>マナーモードのときは鳴りません</td></tr></tbody></table></div>
+<h3 id="設定の画面のテーマ">設定の画面のテーマ</h3>
+<p>設定の「画面のテーマ」では、このアプリの設定などの画面を、端末の設定に合わせるか、ライトかダークに決められます。キーボードの色は変わりません。</p>
+<h2 id="広い画面と横画面">広い画面と横画面</h2>
+<ul><li>折りたたみを開いたときや横画面など、幅が 600dp 以上の画面では、キーボードを縦持ちくらいの幅にして、右か左に寄せます。上の帯の代わりに、反対側の空いたところに、モード・候補・📋・⚙ を出します。</li><li>スマートフォンの横画面では、キーボードの高さを自動で低くします。キーボードで入力欄が隠れないように、打っている欄の中身を画面の上に大きく出します。</li></ul>
+</main>
+<footer class="site-foot"><div class="wrap">
+<p><a href="./">Shitate IME</a> · <a href="privacy.html">プライバシーポリシー</a> · <a href="https://github.com/yamamo2shun1/shitate-ime">ソースコード (GitHub)</a> · <a href="https://github.com/yamamo2shun1/shitate-ime/issues">問い合わせ (Issues)</a></p>
+<p>© 2026 Shunichi Yamamoto</p>
+</div></footer>
+</body>
+</html>
