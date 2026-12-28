@@ -15,6 +15,8 @@ import html
 import posixpath
 import re
 import sys
+from functools import lru_cache
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -108,6 +110,7 @@ UNSUPPORTED_LINE = re.compile(
 # 行の終わりの改行の印 (空白 2 つか \)
 HARD_BREAK = re.compile(r"(\s{2,}|\\)$")
 REFERENCE = re.compile(r"\s*\[[^\]]+\]:\s")
+COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 
 
 class BuildError(Exception):
@@ -392,6 +395,31 @@ def build(source, page, description):
     )
 
 
+class Tags(HTMLParser):
+    """HTML のタグから、リンクと画像の先 (行の番号, URL) と、id を集める。コメントと、文にした例 (&lt;a …) は拾わない。"""
+
+    def __init__(self, text):
+        super().__init__()
+        self.urls = []
+        self.ids = set()
+        self.feed(text)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        for name, value in attrs:
+            if value is None:
+                continue
+            if name in ("href", "src"):
+                self.urls.append((self.getpos()[0], value))
+            elif name == "id":
+                self.ids.add(value)
+
+
+@lru_cache(maxsize=None)
+def tags(text):
+    return Tags(text)
+
+
 def check_target(where, target, anchor, pages, errors):
     """リポジトリの中の target (と、その見出し) があるかを見る。作るページは、いまのファイルではなく pages で見る。"""
     page = target[len("site/"):] if target and target.startswith("site/") else None
@@ -401,7 +429,7 @@ def check_target(where, target, anchor, pages, errors):
     if not anchor:
         return
     if page in pages:
-        found = [html.unescape(i) for i in re.findall(r'\sid="([^"]+)"', pages[page])]
+        found = tags(pages[page]).ids
     elif target.endswith(".md"):
         found = github_anchors(read(target))
     else:
@@ -411,13 +439,11 @@ def check_target(where, target, anchor, pages, errors):
 
 
 def md_links(line):
-    """1 行の中のリンクと画像の先を返す。読めない書き方が残っていれば、2 つ目に理由を返す。"""
-    # コードの中のリンクは例なので見ない。消してしまうと [`x`](y) の表示名が空になるので、字に替える
-    line = CODE_OR_ESCAPE.sub("x", line)
-    urls = re.findall(r'(?:href|src)="([^"]+)"', line)
+    """1 行の中の [文](先) と画像の先を返す。読めない書き方が残っていれば、2 つ目に理由を返す。"""
+    urls = []
     # 画像にリンクを付けた [![x](y)](z) も読めるように、内側から順に字に替える
     while m := LINK.search(line):
-        urls.append(m[2])
+        urls.append(html.unescape(m[2]))
         line = line[:m.start()] + "x" + line[m.end():]
     if "](" in line:
         return urls, "確かめられないリンクの書き方 (題名付き・括弧や空白の入った URL・行をまたぐものなど)"
@@ -427,23 +453,29 @@ def md_links(line):
 
 
 def check_md_links(source, pages, errors):
+    # 例やコメントの中のリンクは見ない。行の番号が変わらないように、行は残して中身だけを除く
     in_code = False
-    for number, line in enumerate(read(source).splitlines(), 1):
+    lines = []
+    for line in read(source).splitlines():
         if FENCE.match(line):
             in_code = not in_code
-            continue
-        if in_code:
-            continue
-        where = f"{source}:{number}"
+            line = ""
+        # コードは、消してしまうと [`x`](y) の表示名が空になるので、字に替える
+        lines.append("" if in_code else CODE_OR_ESCAPE.sub("x", line))
+    text = COMMENT.sub(lambda m: "\n" * m[0].count("\n"), "\n".join(lines))
+
+    found = list(tags(text).urls)
+    for number, line in enumerate(text.split("\n"), 1):
         urls, problem = md_links(line)
         if problem:
-            errors.append(f"{where}: {problem}")
-        for url in urls:
-            parts = urlsplit(html.unescape(url))
-            if parts.scheme or parts.netloc:
-                continue
-            target = resolve(source, parts.path) if parts.path else source
-            check_target(where, target, unquote(parts.fragment), pages, errors)
+            errors.append(f"{source}:{number}: {problem}")
+        found += [(number, url) for url in urls]
+    for number, url in sorted(found):
+        parts = urlsplit(url)
+        if parts.scheme or parts.netloc:
+            continue
+        target = resolve(source, parts.path) if parts.path else source
+        check_target(f"{source}:{number}", target, unquote(parts.fragment), pages, errors)
 
 
 def published_images():
@@ -469,9 +501,8 @@ def published_file(page, path, images):
 
 
 def check_html_links(page, pages, images, errors):
-    where = f"site/{page}"
-    for url in re.findall(r'\s(?:href|src)="([^"]+)"', pages[page]):
-        url = html.unescape(url)
+    for number, url in tags(pages[page]).urls:
+        where = f"site/{page}:{number}"
         if url.startswith(BLOB_URL):
             path, _, anchor = url[len(BLOB_URL):].partition("#")
             check_target(where, unquote(path), unquote(anchor), pages, errors)

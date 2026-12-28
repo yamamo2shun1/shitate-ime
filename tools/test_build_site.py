@@ -208,6 +208,9 @@ class BuildSiteTest(unittest.TestCase):
             "[![図](docs/icon.svg)](nai.md)": "nai.md",
             "[![図](nai.png)](docs/guide.md)": "nai.png",
             '<img src="docs/nai.png">': "docs/nai.png",
+            "<img src = 'docs/nai.png'>": "docs/nai.png",
+            '<img\nsrc="docs/nai.png">': "docs/nai.png",
+            '<!-- 注 --> [x](nai.md)': "nai.md",
             '[x](docs/guide.md "題")': "確かめられないリンク",
             "[ref]: nai.md": "参照形式",
         }
@@ -225,6 +228,9 @@ class BuildSiteTest(unittest.TestCase):
             "[x](https://example.com/nai.md)",
             "例: `[x](nai.md)`",
             "```\n[x](nai.md)\n```",
+            '```\n<img src="nai.png">\n```',
+            '例: `<img src="nai.png">`',
+            '<!-- [x](nai.md)\n<img src="nai.png"> -->',
         ):
             with self.subTest(markdown):
                 self.write("README.md", f"# 見本\n\n{markdown}\n")
@@ -251,7 +257,48 @@ class BuildSiteTest(unittest.TestCase):
         for url, expected in cases.items():
             with self.subTest(url):
                 self.write("site/index.html", f'<main><a href="{url}">x</a></main>')
-                self.assert_fails("site/index.html: ", expected)
+                self.assert_fails("site/index.html:1: ", expected)
+
+    def test_html_attributes(self):
+        """属性の書き方が違っても、本物のタグのリンクは見て、例やコメントの中のものは見ない。"""
+        bad = {
+            "<a href='privacy.html#無い'>x</a>": "site/privacy.html#無い",
+            "<a href=nai.html>x</a>": "site/nai.html",
+            '<img src = "img/nai.png">': "site/img/nai.png",
+            '<IMG SRC="img/nai.png"/>': "site/img/nai.png",
+            '<a\nclass="x"\nhref="nai.html">x</a>': "site/nai.html",
+            '<a href="nai.html?a=1&amp;b=2">x</a>': "site/nai.html",
+            '<!-- <p id="例"></p> --><a href="#例">x</a>': "site/index.html#例",
+            '&lt;p id="例"&gt;<a href="#例">x</a>': "site/index.html#例",
+            '<p data-id="例"></p><a href="#例">x</a>': "site/index.html#例",
+        }
+        good = (
+            "<p id='foo'></p><a href=\"#foo\">x</a>",
+            "<p id = foo></p><a href='#foo'>x</a>",
+            '<p id="a&amp;b"></p><a href="#a&amp;b">x</a>',
+            '<!-- <a href="nai.html"><img src="nai.png"></a> -->',
+            '<pre>&lt;img src="nai.png"&gt; href="nai.html"</pre>',
+            '<a data-href="nai.html">x</a>',
+            "<a href>x</a>",
+        )
+        for markup, expected in bad.items():
+            with self.subTest(markup):
+                self.write("site/index.html", f"<main>\n{markup}</main>")
+                self.assert_fails("site/index.html:2: ", expected)
+        for markup in good:
+            with self.subTest(markup):
+                self.write("site/index.html", f"<main>\n{markup}</main>")
+                self.assertEqual(build_site.run(check=True), ([], []))
+
+    def test_html_example_in_generated_page(self):
+        for markdown in ('```\n<img src="nai.png">\n<p id="例">\n```\n', '`<a href="nai.html">` と書く\n'):
+            with self.subTest(markdown):
+                self.body(markdown)
+                self.assertEqual(build_site.run(check=True), ([], []))
+        # 例の中の id は、リンクの先にならない
+        self.write("README.md", "[x](site/guide.html#例)\n")
+        self.write(GUIDE, '# 説明書\n\n## 使い方\n\n```\n<p id="例">\n```\n')
+        self.assert_fails("README.md:1: ", "site/guide.html#例")
 
     def test_good_html_links(self):
         for url in (
