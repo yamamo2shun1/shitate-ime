@@ -426,6 +426,34 @@ class BackupStoreTest {
         assertTrue(prefs.disk["clip_history_ignore_up_to"] as Long >= now)
     }
 
+    private fun copies() = ClipHistoryStore.get(context).items.map { it.text }
+
+    /** パスワードなどの欄にいた間のコピーは、欄を離れた後に知らせが届いても履歴に入らない */
+    @Test fun lateNoticeOfSecretCopyStaysSkipped() {
+        val since = now - 1000
+        // 欄に入った後・入ったのと同じ時刻・時刻が分からないコピー
+        for (copiedAt in listOf(since + 1, since, 0L)) {
+            tearDown(); setUp()
+            ClipHistoryStore.leftSkipped(context, since, copiedAt)
+            assertTrue("$copiedAt", prefs.disk["clip_history_ignore_up_to"] as Long >= now)
+            // 遅れた知らせと、同じコピーの 2 度目の知らせ
+            repeat(2) { ClipHistoryStore.record(context, "秘密", copiedAt) }
+            assertEquals("$copiedAt", listOf("旧コピー"), copies())
+            // 離れた後のコピーは入る
+            ClipHistoryStore.record(context, "後のコピー", System.currentTimeMillis() + 1)
+            assertEquals("$copiedAt", listOf("後のコピー", "旧コピー"), copies())
+        }
+    }
+
+    /** 欄に入る前のコピーは、パスワードなどの欄を通っても、後から拾える */
+    @Test fun copyBeforeSecretFieldIsKept() {
+        val since = now - 1000
+        ClipHistoryStore.leftSkipped(context, since, since - 1)
+        assertEquals(5L, prefs.disk["clip_history_ignore_up_to"])
+        ClipHistoryStore.record(context, "前のコピー", since - 1)
+        assertEquals(listOf("前のコピー", "旧コピー"), copies())
+    }
+
     /** 印を読めない間は、復元の途中のファイルを元の中身として見せない */
     @Test fun unreadableMarkerNeverShowsNewFiles() {
         interrupt()

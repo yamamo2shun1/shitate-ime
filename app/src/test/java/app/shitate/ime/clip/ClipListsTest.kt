@@ -111,9 +111,12 @@ class ClipListsTest {
         assertFalse(h.add("cleared", 9000, copiedAt = 4000, ignoreUpTo = 5000))
         assertFalse(h.add("same time", 9000, copiedAt = 5000, ignoreUpTo = 5000))
         assertEquals(0, h.size)
-        // その後のコピーと、コピーした時刻が分からないものは足す
+        // コピーした時刻が分からないものは、消したコピーかもしれないので足さない
+        assertFalse(h.add("unknown time", 9000, copiedAt = 0, ignoreUpTo = 5000))
+        assertEquals(0, h.size)
+        // その後のコピーと、消したことが無いときの時刻が分からないものは足す
         assertTrue(h.add("later", 9000, copiedAt = 6000, ignoreUpTo = 5000))
-        assertTrue(h.add("unknown time", 9000, copiedAt = 0, ignoreUpTo = 5000))
+        assertTrue(h.add("unknown time", 9000, copiedAt = 0, ignoreUpTo = 0))
         assertEquals(listOf("unknown time", "later"), h.items.map { it.text })
     }
 
