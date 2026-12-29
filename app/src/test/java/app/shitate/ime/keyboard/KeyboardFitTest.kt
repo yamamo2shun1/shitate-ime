@@ -75,6 +75,35 @@ class KeyboardFitTest {
         assertNull("元から下限より小さい字は縮めない", KeyboardFit.placeLabels(84f, 34.5f, alpha, 1.2f, 1f))
     }
 
+    @Test fun narrowKeyFollowsTheOtherKeys() {
+        val key = KeyboardFit.KeyInk(small, small, small, small, small)
+        val base = place(34.5f)!!   // ほかのキーは縮めて端に寄せている
+        val p = KeyboardFit.placeNarrow(50f, 34.5f, key, base, 0.7f, 1f)!!
+        assertEquals("字の大きさをそろえる", base.scale, p.scale, 0f)
+        assertEquals(base.up, p.up, 0f)
+        assertEquals(base.down, p.down, 0f)
+        assertEquals("左右の字は狭い幅に合わせる", 50 * 0.34f, p.dx, 1e-4f)
+    }
+
+    @Test fun narrowKeyShrinksOnItsOwn() {
+        val key = KeyboardFit.KeyInk(g, small, small, small, small)
+        val base = place(60f)!!
+        val p = KeyboardFit.placeNarrow(26f, 60f, key, base, 0.7f, 1f)!!
+        assertTrue("${p.scale}", p.scale in 0.7f..0.99f)
+        assertNull("下限でも収まらなければ出さない", KeyboardFit.placeNarrow(20f, 60f, key, base, 0.7f, 1f))
+    }
+
+    @Test fun widerEnterTakesOnlyFromTheKeyOnItsLeft() {
+        val width = 590   // 左右の列は 100、真ん中の列は 130
+        fun edges(scale: Float) = (0..4).map { FlickKeyboardView.colBounds(width, it, scale) }
+        fun check(expected: List<Pair<Float, Float>>, actual: List<Pair<Float, Float>>) = expected.zip(actual).forEach { (e, a) ->
+            assertEquals(e.first, a.first, 1e-2f)
+            assertEquals(e.second, a.second, 1e-2f)
+        }
+        check(listOf(0f to 100f, 100f to 230f, 230f to 360f, 360f to 490f, 490f to 590f), edges(1f))
+        check(listOf(0f to 100f, 100f to 230f, 230f to 360f, 360f to 440f, 440f to 590f), edges(1.5f))
+    }
+
     @Test fun centerShrinksToTheKey() {
         assertEquals(1f, KeyboardFit.centerScale(84f, 60f, listOf(g, b), 1f), 0f)
         val wide = KeyboardFit.Ink(50f, 10f, 50f, 8f)   // 大きい字の「WXYZ」

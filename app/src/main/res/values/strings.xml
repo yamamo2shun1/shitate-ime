@@ -188,7 +188,7 @@
     <string name="menu_launcher_recent_desc">外付けキーボードの Alt+X (変えられます) で開くランチャーで、最近起動したアプリから並べます。切ると、覚えた順も消します。</string>
 
     <string name="menu_keyboard_appearance">配色・大きさ・置き場所</string>
-    <string name="menu_keyboard_appearance_desc">画面のキーボードと候補の帯の色、キーボードの高さと広い画面での置き場所、キーの上下左右の字の出し方、候補の帯の字の大きさを選びます。</string>
+    <string name="menu_keyboard_appearance_desc">画面のキーボードと候補の帯の色、キーボードの高さと ↵ の幅、広い画面での置き場所、キーの上下左右の字の出し方、候補の帯の字の大きさを選びます。</string>
 
     <!-- 画面のキーボードの見た目 -->
     <string name="kb_appearance_title">配色・大きさ・置き場所</string>
@@ -210,8 +210,11 @@
     <string name="kb_color_invalid">色は #RRGGBB の形で入れてください。</string>
     <string name="kb_height">高さ</string>
     <string name="kb_height_title">キーボードの高さ</string>
-    <string name="kb_height_value">%1$d%%</string>
+    <string name="kb_percent_value">%1$d%%</string>
     <string name="kb_height_desc">標準 (100%) に対する高さです。記号・絵文字の一覧と候補の一覧も同じ高さになります。</string>
+    <string name="kb_enter_width">エンターキー</string>
+    <string name="kb_enter_width_title">↵ の幅</string>
+    <string name="kb_enter_width_desc">標準 (100%) に対する幅です。広げた分だけ、左隣の「、」のキーが狭くなります。英字と数字の面でも同じです。</string>
     <string name="kb_labels">キーの上下左右の字</string>
     <string name="kb_labels_kana">かなの面</string>
     <string name="kb_labels_alpha">英字の面</string>

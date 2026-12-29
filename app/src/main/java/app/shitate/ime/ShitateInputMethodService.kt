@@ -1909,6 +1909,7 @@ class ShitateInputMethodService : InputMethodService() {
             // 設定の高さに、縦の空きが少ない画面 (スマートフォンの横画面) で低くする分を掛ける
             heightScale = KeyboardPrefs.heightPercent(this@ShitateInputMethodService) / 100f *
                 KeyboardFit.heightFit(resources.configuration.screenHeightDp, FlickKeyboardView.STANDARD_ROWS_HEIGHT_DP)
+            enterScale = KeyboardPrefs.enterWidthPercent(this@ShitateInputMethodService) / 100f
             showPreview = KeyboardPrefs.preview(this@ShitateInputMethodService)
             vibrate = KeyboardPrefs.vibrate(this@ShitateInputMethodService)
             sound = keySound
