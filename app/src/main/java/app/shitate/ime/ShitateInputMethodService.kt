@@ -49,6 +49,7 @@ import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
+import app.shitate.ime.clip.ClipSkip
 import app.shitate.ime.clip.ClipText
 import app.shitate.ime.clip.PhraseList
 import app.shitate.ime.config.ConfigKind
@@ -257,6 +258,9 @@ class ShitateInputMethodService : InputMethodService() {
     /** クリップボードのコピーの聞き手 (履歴に残す) */
     private var clipListener: ClipboardManager.OnPrimaryClipChangedListener? = null
 
+    /** コピーを履歴に残さない欄 (パスワードなど) にいるか */
+    private val clipSkip = ClipSkip()
+
     /** 候補の帯の下に空ける高さ (ナビゲーションバーの分。画面のキーボードを出しているときは 0) */
     private var barBottomInset = 0
     /** IME の窓の下端に重なるナビゲーションバーの高さ (帯に届いた最後の値) */
@@ -322,8 +326,8 @@ class ShitateInputMethodService : InputMethodService() {
             override fun hideNotice() = this@ShitateInputMethodService.showNotice(null)
         })
         syncUserDictionary()
-        // パスワードなどの欄に入力しているときのコピーは残さない
-        clipListener = ClipHistoryStore.watch(this) { passthrough }
+        // パスワードなどの欄に入力しているときのコピーは残さない (入力欄が無い画面でのコピーは残す)
+        clipListener = ClipHistoryStore.watch(this) { clipSkip.active }
     }
 
     /** 絵文字・顔文字の表 (初めて変換するときに assets から読む。読めなければ空) */
@@ -417,6 +421,8 @@ class ShitateInputMethodService : InputMethodService() {
     // ---- 入力欄の開始と終了 ----
 
     override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
+        // 下の読み直しなどの間のコピーも、この欄に入った後のものとして扱う
+        val startedAt = System.currentTimeMillis()
         super.onStartInput(attribute, restarting)
         if (noField()) windowRequested = false
         // 設定の画面でユーザーの表が保存されていたら読み直す (入力中の文字列は下で捨てるので、ここで差し替えてよい)
@@ -434,6 +440,8 @@ class ShitateInputMethodService : InputMethodService() {
         predictions = Predictions.EMPTY
         consumedKeys.clear()
         passthrough = isPassthrough(attribute)
+        // パスワードなどの欄を離れた: 欄にいた間のコピーの知らせが、まだ届いていないことがある
+        clipSkip.start(passthrough && !noField(), startedAt)?.let { ClipHistoryStore.leftSkipped(this, it) }
         composer.style = InputStyleStore.load(this)
         learningOn = LearningStore.isEnabled(this)
         learnAllowed = learningOn && !passthrough &&
@@ -2413,7 +2421,7 @@ class ShitateInputMethodService : InputMethodService() {
     // ---- ランチャー ----
 
     /**
-     * 入力欄にカーソルが無い画面か。端末アプリの欄も inputType は TYPE_NULL だが、欄の InputConnection がある。
+     * 入力欄にカーソルが無い画面か (クリップボードの履歴に残すかの判定でも使う)。端末アプリの欄も inputType は TYPE_NULL だが、欄の InputConnection がある。
      * 欄が無ければ、InputConnection は無いか、アプリとつないだときのもの (currentInputBinding) のまま
      */
     private fun noField(): Boolean {

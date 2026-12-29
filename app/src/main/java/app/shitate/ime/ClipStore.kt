@@ -122,8 +122,8 @@ object PhraseStore {
  *
  * クリップボードを読めるのは、いま選ばれている IME だけ (Android 10 以降)。IME が [watch] でコピーを聞き、文だけを残す。
  * ほかの IME を使っていた間のコピーは聞けないので、入力欄を選んだときに最後の 1 件だけを拾う ([captureCurrent])。
- * アプリが機密 (パスワードなど) と印を付けたもの (Android 13 以降の EXTRA_IS_SENSITIVE) と、
- * パスワードなどの欄に入力しているときのコピーは残さない。
+ * アプリが機密 (パスワードなど) と印を付けたもの ([EXTRA_IS_SENSITIVE]) と、
+ * パスワードなどの欄に入力しているときのコピーは残さない。入力欄が無い画面でのコピーは残す。
  */
 object ClipHistoryStore {
     const val FILE = "clip_history.tsv"
@@ -139,7 +139,7 @@ object ClipHistoryStore {
      */
     const val KEY_IGNORE_UP_TO = "clip_history_ignore_up_to"
 
-    /** Android 13 の ClipDescription.EXTRA_IS_SENSITIVE (古い SDK でも名前で引けるように文字で持つ) */
+    /** ClipDescription.EXTRA_IS_SENSITIVE と同じ名前。定数は Android 13 からだが、12 でも、アプリがこの名前で付けた印を見る */
     private const val EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
 
     private var cached: ClipHistory? = null
@@ -267,10 +267,35 @@ object ClipHistoryStore {
                 Log.w(TAG, "クリップボードを読めませんでした: $e")
                 return@OnPrimaryClipChangedListener
             }
-            if (get(context).add(text, System.currentTimeMillis(), time, ignoreUpTo(context))) save(context)
+            record(context, text, time)
         }
         cm.addPrimaryClipChangedListener(listener)
         return listener
+    }
+
+    /** [copiedAt] (分からなければ 0) にコピーした文を履歴に足して保存する。[KEY_IGNORE_UP_TO] までのものは足さない */
+    internal fun record(context: Context, text: String, copiedAt: Long) {
+        if (get(context).add(text, System.currentTimeMillis(), copiedAt, ignoreUpTo(context))) save(context)
+    }
+
+    /**
+     * パスワードなどの欄を離れたときに呼ぶ。[since] (欄に入った時刻) からのコピーを、後から拾わないようにする。
+     * 欄にいた間のコピーの知らせは、欄を移った後に届くことがあり、そのときの欄だけを見ると残してしまう。
+     * 欄に入る前のコピーには印を付けない (ほかの IME を使っていた間の最後の 1 件を、この後で拾えるように)
+     */
+    fun leftSkipped(context: Context, since: Long) {
+        val copiedAt = try {
+            context.getSystemService(ClipboardManager::class.java)?.primaryClipDescription?.timestamp ?: 0L
+        } catch (e: Exception) {
+            Log.w(TAG, "クリップボードの時刻を読めませんでした: $e")
+            0L
+        }
+        leftSkipped(context, since, copiedAt)
+    }
+
+    /** [copiedAt] はいまクリップボードにあるもののコピーした時刻。分からなければ (0)、残さない側に倒す */
+    internal fun leftSkipped(context: Context, since: Long, copiedAt: Long) {
+        if (copiedAt <= 0L || copiedAt >= since) ignoreCopiesUntilNow(context)
     }
 
     /**
